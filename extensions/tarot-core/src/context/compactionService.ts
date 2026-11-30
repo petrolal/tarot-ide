@@ -15,6 +15,8 @@ export interface ContextMeterSnapshot {
 export interface CompactionOptions {
 	readonly excludeMessages?: number;
 	readonly postCompactionContext?: string;
+	/** Optional explicit user directive for Guided Compaction (`/compact <guidance>`, M6.13). */
+	readonly guidance?: string;
 }
 
 export interface CompactionResult {
@@ -22,6 +24,58 @@ export interface CompactionResult {
 	readonly messages: SessionMessage[];
 	readonly removedCount: number;
 	readonly droppedSteering: readonly string[];
+	readonly guidedFocus?: string;
+	readonly preservedItems: readonly string[];
+	readonly condensedSummary: string;
+}
+
+const GUIDANCE_STOPWORDS = new Set([
+	'the', 'and', 'for', 'with', 'that', 'this', 'from', 'into', 'about', 'keep', 'preserve',
+	'que', 'com', 'para', 'por', 'das', 'dos', 'uma', 'uns', 'umas', 'como', 'mais', 'sobre', 'preserve', 'manter', 'mantenha',
+]);
+
+function extractGuidanceKeywords(guidance: string): string[] {
+	return [...new Set(
+		guidance
+			.toLowerCase()
+			.normalize('NFD')
+			.replace(/[\u0300-\u036f]/g, '')
+			.split(/[^a-z0-9_-]+/)
+			.filter(tok => tok.length >= 3 && !GUIDANCE_STOPWORDS.has(tok)),
+	)];
+}
+
+function collectGuidedExcerpts(messages: readonly SessionMessage[], guidance: string, maxExcerpts = 6): string[] {
+	const keywords = extractGuidanceKeywords(guidance);
+	if (keywords.length === 0) {
+		return [];
+	}
+	const scored: Array<{ text: string; score: number; idx: number }> = [];
+	const seen = new Set<string>();
+	let idx = 0;
+	for (const msg of messages) {
+		const lines = msg.content.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
+		for (const line of lines) {
+			const norm = line.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+			let hits = 0;
+			for (const kw of keywords) {
+				if (norm.includes(kw)) {
+					hits++;
+				}
+			}
+			if (hits > 0) {
+				const snippet = line.replace(/\s+/g, ' ').slice(0, 320);
+				if (!seen.has(snippet)) {
+					seen.add(snippet);
+					scored.push({ text: `[${msg.role}] ${snippet}`, score: hits, idx: idx++ });
+				}
+			}
+		}
+	}
+	return scored
+		.sort((a, b) => (b.score - a.score) || (a.idx - b.idx))
+		.slice(0, maxExcerpts)
+		.map(item => item.text);
 }
 
 const DEFAULT_WINDOW_TOKENS = 200_000;
@@ -86,7 +140,14 @@ export function compactConversationMessages(
 ): CompactionResult {
 	const keepCount = Math.max(1, options?.excludeMessages ?? 4);
 	if (messages.length <= keepCount + 1) {
-		return { compacted: false, messages: [...messages], removedCount: 0, droppedSteering: [] };
+		return {
+			compacted: false,
+			messages: [...messages],
+			removedCount: 0,
+			droppedSteering: [],
+			preservedItems: [],
+			condensedSummary: '',
+		};
 	}
 
 	const toCompact = messages.slice(0, messages.length - keepCount);
@@ -127,23 +188,45 @@ export function compactConversationMessages(
 		}
 	}
 
+	const guidedFocus = options?.guidance?.trim() || undefined;
+	const guidedExcerpts = guidedFocus ? collectGuidedExcerpts(toCompact, guidedFocus) : [];
+
 	const summaryLines: string[] = [
 		'## [Compacted Session Summary]',
 		`- **Compressed**: ${toCompact.length} earlier message(s) and ${compressedToolCalls} tool call(s).`,
 	];
 
+	const preservedItems: string[] = [];
+
+	if (guidedFocus) {
+		summaryLines.push('', '### Guided Focus', `- **Directive**: ${guidedFocus}`);
+		if (guidedExcerpts.length > 0) {
+			for (const excerpt of guidedExcerpts) {
+				summaryLines.push(`- ${excerpt}`);
+			}
+		} else {
+			summaryLines.push('- *(No direct earlier line matches; directive pinned for upcoming turns.)*');
+		}
+		summaryLines.push('');
+		preservedItems.push(`Guided Focus ("${guidedFocus}"${guidedExcerpts.length > 0 ? `, ${guidedExcerpts.length} matched excerpt(s)` : ''})`);
+	}
+
 	if (firstUser) {
 		summaryLines.push(`- **Original Intent**: ${firstUser.content.replace(/\s+/g, ' ').trim().slice(0, 300)}`);
+		preservedItems.push('Original user intent');
 	}
 	if (latestTaskProgress) {
 		const remaining = latestTaskProgress.items.filter(i => !i.completed).map(i => i.label).slice(0, 5);
 		summaryLines.push(`- **Task Status**: ${latestTaskProgress.title} (${latestTaskProgress.done}/${latestTaskProgress.total} completed)${remaining.length > 0 ? ` · Pending: ${remaining.join('; ')}` : ''}`);
+		preservedItems.push(`Task progress (${latestTaskProgress.done}/${latestTaskProgress.total})`);
 	}
 	if (modifiedFiles.size > 0) {
 		summaryLines.push(`- **Files Touched / Referenced**: ${[...modifiedFiles].slice(0, 20).join(', ')}`);
+		preservedItems.push(`${modifiedFiles.size} touched/referenced file(s)`);
 	}
 	if (decisions.length > 0) {
 		summaryLines.push(`- **Decisions & Constraints**: ${decisions.join('; ')}`);
+		preservedItems.push(`${decisions.length} decision(s)`);
 	}
 	if (lastUser && lastUser !== firstUser) {
 		summaryLines.push(`- **Latest Compacted Direction / Next Steps**: ${lastUser.content.replace(/\s+/g, ' ').trim().slice(0, 300)}`);
@@ -154,6 +237,17 @@ export function compactConversationMessages(
 	if (options?.postCompactionContext?.trim()) {
 		summaryLines.push('', '### PostCompaction Hook Context', options.postCompactionContext.trim());
 	}
+
+	preservedItems.push(`Last ${tail.length} literal message(s)`);
+	const condensedSummary = `${toCompact.length} earlier message(s), ${compressedToolCalls} tool call(s)`
+		+ (droppedSteering.size > 0 ? `, ${droppedSteering.size} steering/skill ref(s) noted for reload` : '');
+
+	summaryLines.push(
+		'',
+		'### Compaction Transparency (Preserved vs. Condensed)',
+		`- **Preserved**: ${preservedItems.join(' · ')}`,
+		`- **Condensed**: ${condensedSummary}`,
+	);
 
 	const summaryMessage: SessionMessage = {
 		id: `compacted-${Date.now()}`,
@@ -168,6 +262,9 @@ export function compactConversationMessages(
 		messages: [summaryMessage, ...tail],
 		removedCount: toCompact.length,
 		droppedSteering: [...droppedSteering],
+		guidedFocus,
+		preservedItems,
+		condensedSummary,
 	};
 }
 

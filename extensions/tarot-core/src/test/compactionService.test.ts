@@ -79,6 +79,40 @@ describe('compactionService.compactConversationMessages', () => {
 		assert.match(summary, /Keep strict TS\./);
 		assert.equal(res.messages[1].content, 'Latest question 1');
 		assert.equal(res.messages[2].content, 'Latest answer 1');
+		assert.equal(res.guidedFocus, undefined);
+		assert.doesNotMatch(summary, /### Guided Focus/);
+		assert.match(summary, /### Compaction Transparency \(Preserved vs\. Condensed\)/);
+		assert.ok(res.preservedItems.length > 0);
+		assert.match(res.condensedSummary, /4 earlier message\(s\)/);
+	});
+
+	it('preserves Guided Focus directive and matched earlier excerpts when /compact <guidance> is used (M6.13)', () => {
+		const msgs: SessionMessage[] = [
+			makeMsg({ role: 'user', content: 'Plan the database migration from SQLite to PostgreSQL' }),
+			makeMsg({
+				role: 'assistant',
+				content: 'Migration decision: use dual-write during phase 1.\nValidation step: run pnpm test:migration before cutover.\nUnrelated note about button color.',
+			}),
+			makeMsg({ role: 'user', content: 'Also update the footer CSS' }),
+			makeMsg({ role: 'assistant', content: 'Updated footer CSS padding.' }),
+			makeMsg({ role: 'user', content: 'Recent turn 1' }),
+			makeMsg({ role: 'assistant', content: 'Recent answer 1' }),
+		];
+
+		const res = compactConversationMessages(msgs, {
+			excludeMessages: 2,
+			guidance: 'Preserve migration decisions and validation steps',
+		});
+
+		assert.equal(res.compacted, true);
+		assert.equal(res.guidedFocus, 'Preserve migration decisions and validation steps');
+		const summary = res.messages[0].content;
+		assert.match(summary, /### Guided Focus/);
+		assert.match(summary, /Preserve migration decisions and validation steps/);
+		assert.match(summary, /dual-write during phase 1/);
+		assert.match(summary, /pnpm test:migration/);
+		assert.match(summary, /### Compaction Transparency \(Preserved vs\. Condensed\)/);
+		assert.ok(res.preservedItems.some(i => i.includes('Guided Focus')));
 	});
 });
 

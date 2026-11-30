@@ -550,7 +550,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		vscode.window.showInformationMessage(vscode.l10n.t('Exported session.json and messages.jsonl to {0}.', outDir));
 	}
 
-	async compactActiveSession(interactive = false): Promise<boolean> {
+	async compactActiveSession(interactive = false, guidance?: string): Promise<boolean> {
 		const session = this.sessionStore.getActiveSession(this.runtimeManager.getActiveAgentId(), this.mode, this.autonomy);
 		const cfg = vscode.workspace.getConfiguration('tarot.compaction');
 		const excludeMessages = cfg.get<number>('excludeMessages', 4);
@@ -561,11 +561,15 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			return false;
 		}
 
+		const trimmedGuidance = guidance?.trim() || undefined;
 		if (interactive) {
 			const compactLabel = vscode.l10n.t('Compact Now');
 			const exportFirstLabel = vscode.l10n.t('Export Chat First');
+			const promptMsg = trimmedGuidance
+				? vscode.l10n.t('Compaction summarizes earlier messages with Guided Focus ("{0}") and cannot be undone. Export the chat first?', trimmedGuidance)
+				: vscode.l10n.t('Compaction summarizes earlier messages and cannot be undone. Export the chat first?');
 			const choice = await vscode.window.showWarningMessage(
-				vscode.l10n.t('Compaction summarizes earlier messages and cannot be undone. Export the chat first?'),
+				promptMsg,
 				{ modal: true },
 				compactLabel,
 				exportFirstLabel,
@@ -598,16 +602,24 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			}
 		}
 
-		const result = compactConversationMessages(session.messages, { excludeMessages, postCompactionContext: postContext });
+		const result = compactConversationMessages(session.messages, {
+			excludeMessages,
+			postCompactionContext: postContext,
+			guidance: trimmedGuidance,
+		});
 		if (!result.compacted) {
 			return false;
 		}
 		session.messages = result.messages;
 		await this.sessionStore.saveSession(session);
 		this.postState();
-		this.outputChannel.appendLine(`[Compaction] Compacted ${result.removedCount} message(s) in ${session.id}.`);
+		this.outputChannel.appendLine(`[Compaction] Compacted ${result.removedCount} message(s) in ${session.id}${trimmedGuidance ? ` (Guided Focus: ${trimmedGuidance})` : ''}.`);
 		if (interactive) {
-			vscode.window.showInformationMessage(vscode.l10n.t('Compacted {0} earlier message(s).', result.removedCount));
+			vscode.window.showInformationMessage(
+				trimmedGuidance
+					? vscode.l10n.t('Compacted {0} earlier message(s) with Guided Focus. Preserved: {1}', result.removedCount, result.preservedItems.join(', '))
+					: vscode.l10n.t('Compacted {0} earlier message(s). Preserved: {1}', result.removedCount, result.preservedItems.join(', ')),
+			);
 		}
 		return true;
 	}
@@ -1725,8 +1737,8 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 					this.postState();
 				}
 			},
-			compactSession: async () => {
-				await this.compactActiveSession(true);
+			compactSession: async (guidance?: string) => {
+				await this.compactActiveSession(true, guidance);
 			},
 			recapSession: async () => {
 				const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
