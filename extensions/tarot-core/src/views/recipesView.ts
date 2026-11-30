@@ -207,18 +207,19 @@ export class TarotRecipePreviewPanel implements vscode.Disposable {
 <meta charset="UTF-8" />
 <meta http-equiv="Content-Security-Policy" content="${csp}" />
 <style nonce="${nonce}">
-	body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); background: var(--vscode-editor-background); padding: 24px 30px; max-width: 820px; line-height: 1.5; }
-	.head { border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 16px; margin-bottom: 20px; }
-	.title-row { display: flex; align-items: center; gap: 10px; }
-	h1 { margin: 0; font-size: 22px; }
-	.badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
-	.desc { color: var(--vscode-descriptionForeground); margin: 6px 0 14px; font-size: 13px; }
-	.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+	* { box-sizing: border-box; }
+	body { margin: 0; font-family: var(--vscode-font-family); color: var(--vscode-foreground); background: var(--vscode-editor-background); padding: 28px 36px 40px; max-width: 860px; line-height: 1.5; }
+	.head { border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 20px; margin-bottom: 24px; }
+	.title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+	h1 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.25; }
+	.badge { display: inline-flex; align-items: center; font-size: 11px; font-weight: 500; line-height: 1; padding: 4px 10px; border-radius: 999px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+	.desc { color: var(--vscode-descriptionForeground); margin: 10px 0 18px; font-size: 13px; }
+	.actions { display: flex; gap: 10px; flex-wrap: wrap; }
 	button { border: none; border-radius: 6px; padding: 7px 14px; cursor: pointer; font-size: 12px; font-weight: 500; background: #7C3AED; color: #FFFFFF; }
 	button:hover { background: #6D28D9; }
 	button.secondary { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
-	h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--vscode-descriptionForeground); margin: 0 0 12px; }
-	.row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 6px; position: relative; }
+	h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--vscode-descriptionForeground); margin: 0 0 14px; }
+	.row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 6px; position: relative; }
 	.row.nested::before { content: ''; position: absolute; left: var(--cx, 20px); top: -4px; bottom: -4px; width: 1.5px; background: var(--vscode-panel-border); }
 	.num { width: 22px; height: 22px; border-radius: 999px; border: 1.5px solid var(--vscode-panel-border); display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: var(--vscode-descriptionForeground); }
 	.dot { width: 16px; text-align: center; color: var(--vscode-descriptionForeground); }
