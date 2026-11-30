@@ -238,6 +238,8 @@ export function activate(context: vscode.ExtensionContext): void {
 			attachImage: payload => agentPanelProvider.attachImagePayload(payload),
 			attachDroppedUris: uris => agentPanelProvider.attachDroppedUris(uris),
 			attachDroppedFile: (fileName, content) => agentPanelProvider.attachDroppedFile(fileName, content),
+			attachDroppedBinaryFile: (fileName, mimeType, base64Data) => agentPanelProvider.attachDroppedBinaryFile(fileName, mimeType, base64Data),
+			attachDroppedFolder: (folderName, listing) => agentPanelProvider.attachDroppedFolder(folderName, listing),
 			removeAttachment: index => agentPanelProvider.removeAttachmentAt(index),
 			queryMentions: query => agentPanelProvider.queryInlineMentions(query),
 			attachMention: (kind, relativePath, label) => agentPanelProvider.attachInlineMention(kind, relativePath, label),

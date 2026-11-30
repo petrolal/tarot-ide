@@ -415,8 +415,11 @@
 
 	const focusAttachmentsEl = document.getElementById('focus-attachments');
 	const focusComposerBoxEl = document.querySelector('.composer-box');
-	const FOCUS_ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+	const FOCUS_ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 	const FOCUS_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+	const FOCUS_MAX_DROPPED_TEXT_BYTES = 2 * 1024 * 1024;
+	const FOCUS_MAX_DROPPED_BINARY_BYTES = 20 * 1024 * 1024;
+	const FOCUS_BINARY_DOC_EXT_RE = /\.(?:pdf|docx?|xlsx?|pptx?|zip|tar|gz|7z|rar|wasm|bmp|ico|avif|tiff?|mp3|mp4|wav|ogg|webm|mov|sqlite|db)$/i;
 
 	function renderFocusAttachments() {
 		if (!focusAttachmentsEl) { return; }
@@ -425,7 +428,7 @@
 		focusAttachmentsEl.classList.toggle('hidden', list.length === 0);
 		list.forEach((att, idx) => {
 			const chip = document.createElement('span');
-			const isImage = att.kind === 'image' && typeof att.previewDataUrl === 'string' && /^data:image\/(?:png|jpeg|webp);base64,/i.test(att.previewDataUrl);
+			const isImage = att.kind === 'image' && typeof att.previewDataUrl === 'string' && /^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(att.previewDataUrl);
 			chip.className = isImage ? 'focus-att-chip image-chip' : 'focus-att-chip';
 			if (isImage) {
 				const img = document.createElement('img');
@@ -447,18 +450,106 @@
 		});
 	}
 
-	const FOCUS_MAX_DROPPED_TEXT_BYTES = 512 * 1024;
-
 	function resolveFocusImageMime(file) {
 		const raw = String((file && file.type) || '').trim().toLowerCase();
 		if (raw === 'image/png' || raw === 'image/x-png') { return 'image/png'; }
 		if (raw === 'image/jpeg' || raw === 'image/jpg' || raw === 'image/pjpeg') { return 'image/jpeg'; }
 		if (raw === 'image/webp') { return 'image/webp'; }
+		if (raw === 'image/gif') { return 'image/gif'; }
 		const name = String((file && file.name) || '').trim().toLowerCase();
 		if (name.endsWith('.png')) { return 'image/png'; }
 		if (name.endsWith('.jpg') || name.endsWith('.jpeg')) { return 'image/jpeg'; }
 		if (name.endsWith('.webp')) { return 'image/webp'; }
+		if (name.endsWith('.gif')) { return 'image/gif'; }
 		return '';
+	}
+
+	function isFocusBinaryDocumentFile(file) {
+		const mime = String((file && file.type) || '').trim().toLowerCase();
+		if (mime === 'application/pdf' || mime.startsWith('audio/') || mime.startsWith('video/') || mime.includes('zip') || mime.includes('officedocument') || mime === 'application/msword') {
+			return true;
+		}
+		return FOCUS_BINARY_DOC_EXT_RE.test(String((file && file.name) || ''));
+	}
+
+	function sendFocusBinaryFile(file) {
+		if (!file) { return false; }
+		if (file.size > FOCUS_MAX_DROPPED_BINARY_BYTES) {
+			vscode.postMessage({ type: 'attachDroppedBinaryFile', fileName: file.name || 'file.bin', mimeType: file.type || 'application/octet-stream', base64Data: '' });
+			return true;
+		}
+		const reader = new FileReader();
+		reader.onload = () => {
+			if (typeof reader.result === 'string') {
+				vscode.postMessage({
+					type: 'attachDroppedBinaryFile',
+					fileName: file.name || 'file.bin',
+					mimeType: file.type || 'application/octet-stream',
+					base64Data: reader.result,
+				});
+			}
+		};
+		reader.readAsDataURL(file);
+		return true;
+	}
+
+	function attachFocusNonImageFile(file) {
+		if (!file) { return false; }
+		if (typeof file.path === 'string' && file.path.trim()) {
+			vscode.postMessage({ type: 'attachDroppedUris', uris: [file.path.trim()] });
+			return true;
+		}
+		if (isFocusBinaryDocumentFile(file)) {
+			return sendFocusBinaryFile(file);
+		}
+		if (file.size <= FOCUS_MAX_DROPPED_TEXT_BYTES) {
+			const reader = new FileReader();
+			reader.onload = () => {
+				if (typeof reader.result === 'string') {
+					if (reader.result.includes('\u0000')) {
+						sendFocusBinaryFile(file);
+					} else {
+						vscode.postMessage({
+							type: 'attachDroppedFile',
+							fileName: file.name || 'dropped-file.txt',
+							content: reader.result,
+						});
+					}
+				}
+			};
+			reader.readAsText(file);
+			return true;
+		}
+		return sendFocusBinaryFile(file);
+	}
+
+	function readFocusDroppedDirectoryEntry(dirEntry) {
+		const reader = dirEntry.createReader();
+		const lines = [];
+		const readBatch = () => {
+			reader.readEntries(entries => {
+				if (!entries || entries.length === 0 || lines.length >= 100) {
+					vscode.postMessage({
+						type: 'attachDroppedFolder',
+						folderName: dirEntry.name || 'folder',
+						listing: lines.join('\n') || '(empty folder)',
+					});
+					return;
+				}
+				for (const entry of entries) {
+					if (lines.length >= 100) { break; }
+					lines.push(`${entry.isDirectory ? '[dir]' : '[file]'} ${entry.name}`);
+				}
+				readBatch();
+			}, () => {
+				vscode.postMessage({
+					type: 'attachDroppedFolder',
+					folderName: dirEntry.name || 'folder',
+					listing: lines.join('\n') || '(empty folder)',
+				});
+			});
+		};
+		readBatch();
 	}
 
 	function sendFocusImageBlob(blob, mime, fileName) {
@@ -542,16 +633,24 @@
 			void tryReadFocusImageFromAsyncClipboard();
 			return;
 		}
-		const files = collectFocusDataTransferFiles(dt);
-		if (files.length > 0 && handleFocusImageFiles(files)) {
-			e.preventDefault();
-			return;
-		}
 		const pastedUris = extractFocusDroppedUris(dt);
 		if (pastedUris.length > 0) {
 			vscode.postMessage({ type: 'attachDroppedUris', uris: pastedUris });
 			e.preventDefault();
 			return;
+		}
+		const files = collectFocusDataTransferFiles(dt);
+		if (files.length > 0) {
+			let handled = handleFocusImageFiles(files);
+			for (const file of files) {
+				if (!resolveFocusImageMime(file) && attachFocusNonImageFile(file)) {
+					handled = true;
+				}
+			}
+			if (handled) {
+				e.preventDefault();
+				return;
+			}
 		}
 		const plainText = dt.getData('text/plain');
 		if (!plainText) {
@@ -580,17 +679,25 @@
 				uris.push(val);
 			}
 		};
-		const uriList = dt.getData('text/uri-list');
-		if (uriList) {
-			for (const line of uriList.split(/\r?\n/)) { pushUri(line); }
+		for (const listKey of ['application/vnd.code.uri-list', 'text/uri-list']) {
+			const uriList = dt.getData(listKey);
+			if (uriList) {
+				for (const line of uriList.split(/\r?\n/)) { pushUri(line); }
+			}
 		}
-		for (const key of ['resourceurls', 'codefiles']) {
+		for (const key of ['resourceurls', 'codefiles', 'codeeditors']) {
 			const rawJson = dt.getData(key);
 			if (rawJson) {
 				try {
 					const parsed = JSON.parse(rawJson);
 					if (Array.isArray(parsed)) {
-						for (const item of parsed) { pushUri(item); }
+						for (const item of parsed) {
+							if (typeof item === 'string') {
+								pushUri(item);
+							} else if (item && typeof item === 'object' && typeof item.resource === 'string') {
+								pushUri(item.resource);
+							}
+						}
 					}
 				} catch {
 					pushUri(rawJson);
@@ -605,8 +712,10 @@
 		const types = Array.from(dt.types || []).map(t => String(t).toLowerCase());
 		return types.includes('files')
 			|| types.includes('text/uri-list')
+			|| types.includes('application/vnd.code.uri-list')
 			|| types.includes('resourceurls')
-			|| types.includes('codefiles');
+			|| types.includes('codefiles')
+			|| types.includes('codeeditors');
 	}
 
 	let focusDragDepth = 0;
@@ -639,34 +748,32 @@
 		const uris = extractFocusDroppedUris(dt);
 		if (uris.length > 0) {
 			vscode.postMessage({ type: 'attachDroppedUris', uris });
-			handled = true;
+			e.preventDefault();
+			return;
 		}
-		const files = collectFocusDataTransferFiles(dt);
-		if (files.length > 0 && uris.length === 0) {
-			if (handleFocusImageFiles(files)) { handled = true; }
-			const extraPaths = [];
-			for (const file of files) {
-				if (resolveFocusImageMime(file)) { continue; }
-				if (typeof file.path === 'string' && file.path.trim()) {
-					extraPaths.push(file.path.trim());
-				} else if (file.size <= FOCUS_MAX_DROPPED_TEXT_BYTES) {
+		const regularFiles = [];
+		if (dt.items && dt.items.length > 0) {
+			for (const item of Array.from(dt.items)) {
+				if (item.kind !== 'file') { continue; }
+				const entry = typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null;
+				if (entry && entry.isDirectory) {
+					readFocusDroppedDirectoryEntry(entry);
 					handled = true;
-					const reader = new FileReader();
-					reader.onload = () => {
-						if (typeof reader.result === 'string' && !reader.result.includes('\u0000')) {
-							vscode.postMessage({
-								type: 'attachDroppedFile',
-								fileName: file.name || 'dropped-file.txt',
-								content: reader.result,
-							});
-						}
-					};
-					reader.readAsText(file);
+					continue;
 				}
+				const f = item.getAsFile();
+				if (f) { regularFiles.push(f); }
 			}
-			if (extraPaths.length > 0) {
-				vscode.postMessage({ type: 'attachDroppedUris', uris: extraPaths });
-				handled = true;
+		} else if (dt.files && dt.files.length > 0) {
+			for (const f of Array.from(dt.files)) {
+				regularFiles.push(f);
+			}
+		}
+		if (regularFiles.length > 0) {
+			if (handleFocusImageFiles(regularFiles)) { handled = true; }
+			for (const file of regularFiles) {
+				if (resolveFocusImageMime(file)) { continue; }
+				if (attachFocusNonImageFile(file)) { handled = true; }
 			}
 		}
 		if (handled) { e.preventDefault(); }

@@ -8,15 +8,17 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { sanitizeSlug } from '../common/ids';
 
-export const ALLOWED_IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
+export const ALLOWED_IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const;
 export type AllowedImageMimeType = (typeof ALLOWED_IMAGE_MIME_TYPES)[number];
 
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_BINARY_ATTACHMENT_BYTES = 20 * 1024 * 1024; // 20 MB (PDFs, Office docs, archives)
 
 const MIME_TO_EXT: Readonly<Record<AllowedImageMimeType, string>> = {
 	'image/png': '.png',
 	'image/jpeg': '.jpg',
 	'image/webp': '.webp',
+	'image/gif': '.gif',
 };
 
 export interface ImageAttachmentPayload {
@@ -58,6 +60,10 @@ function hasValidMagicBytes(mimeType: AllowedImageMimeType, buf: Buffer): boolea
 		return buf.length >= 12
 			&& buf.toString('ascii', 0, 4) === 'RIFF'
 			&& buf.toString('ascii', 8, 12) === 'WEBP';
+	}
+	if (mimeType === 'image/gif') {
+		const header = buf.length >= 6 ? buf.toString('ascii', 0, 6) : '';
+		return header === 'GIF87a' || header === 'GIF89a';
 	}
 	return false;
 }
@@ -165,6 +171,79 @@ export async function saveImageAttachment(
 			mimeType: validated.data.mimeType,
 			byteLength: validated.data.buffer.byteLength,
 			previewDataUrl: validated.data.previewDataUrl,
+		},
+	};
+}
+
+export interface BinaryAttachmentPayload {
+	readonly fileName: string;
+	readonly mimeType?: string;
+	readonly base64Data: string;
+}
+
+export interface SavedBinaryAttachment {
+	readonly absPath: string;
+	readonly relativePath: string;
+	readonly fileName: string;
+	readonly mimeType: string;
+	readonly byteLength: number;
+}
+
+/**
+ * Persists a dropped binary/document file (e.g. `.pdf`, `.docx`, `.xlsx`, `.zip`) into
+ * `<workspaceRoot>/.tarot/attachments/` up to 20 MB so BYOA agent CLIs can read it directly.
+ */
+export async function saveBinaryAttachment(
+	workspaceRoot: string,
+	payload: BinaryAttachmentPayload,
+): Promise<{ readonly ok: true; readonly attachment: SavedBinaryAttachment } | { readonly ok: false; readonly error: string }> {
+	let b64 = (payload.base64Data || '').trim();
+	const dataUrlMatch = /^data:([^;]*);base64,(.+)$/i.exec(b64);
+	if (dataUrlMatch) {
+		b64 = dataUrlMatch[2].trim();
+	}
+	if (!b64 || !/^[A-Za-z0-9+/=\r\n]+$/.test(b64)) {
+		return { ok: false, error: 'Invalid base64 file data.' };
+	}
+	const normalizedB64 = b64.replace(/\s+/g, '');
+	const estimatedBytes = Math.floor((normalizedB64.length * 3) / 4);
+	if (estimatedBytes > MAX_BINARY_ATTACHMENT_BYTES + 4) {
+		return { ok: false, error: 'File exceeds the 20 MB maximum size limit.' };
+	}
+	const buffer = Buffer.from(normalizedB64, 'base64');
+	if (buffer.byteLength === 0) {
+		return { ok: false, error: 'File payload is empty.' };
+	}
+	if (buffer.byteLength > MAX_BINARY_ATTACHMENT_BYTES) {
+		return { ok: false, error: 'File exceeds the 20 MB maximum size limit.' };
+	}
+
+	const rawBase = path.basename((payload.fileName || '').trim()) || 'attachment.bin';
+	const rawExt = path.extname(rawBase).toLowerCase().replace(/[^a-z0-9.]/g, '').slice(0, 12);
+	const rawStem = path.basename(rawBase, path.extname(rawBase));
+	const cleanStem = sanitizeSlug(rawStem).slice(0, 40) || 'file';
+	const suffix = `${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+	const savedName = `${cleanStem}-${suffix}${rawExt || '.bin'}`;
+
+	const attachmentsDir = path.join(workspaceRoot, '.tarot', 'attachments');
+	await fs.mkdir(attachmentsDir, { recursive: true });
+	const absPath = path.resolve(attachmentsDir, savedName);
+	const dirResolved = path.resolve(attachmentsDir);
+	if (!absPath.startsWith(dirResolved + path.sep)) {
+		return { ok: false, error: 'Invalid attachment destination path.' };
+	}
+
+	await fs.writeFile(absPath, buffer);
+	const relativePath = path.relative(workspaceRoot, absPath).replace(/\\/g, '/');
+
+	return {
+		ok: true,
+		attachment: {
+			absPath,
+			relativePath,
+			fileName: rawBase,
+			mimeType: (payload.mimeType || 'application/octet-stream').trim() || 'application/octet-stream',
+			byteLength: buffer.byteLength,
 		},
 	};
 }

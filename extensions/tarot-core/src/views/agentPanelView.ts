@@ -34,7 +34,7 @@ import {
 } from '../context/activeFileContext';
 import { compactConversationMessages, computeContextMeter, formatSessionExportBundle, formatSessionExportMarkdown } from '../context/compactionService';
 import { resolveContextProvider } from '../context/contextProviders';
-import { ImageAttachmentPayload, saveImageAttachment } from '../context/imageAttachmentService';
+import { ImageAttachmentPayload, saveBinaryAttachment, saveImageAttachment } from '../context/imageAttachmentService';
 import {
 	InlineMentionItem,
 	InlineMentionKind,
@@ -1053,6 +1053,16 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 					this.attachDroppedFile(msg.fileName, msg.content);
 				}
 				break;
+			case 'attachDroppedBinaryFile':
+				if (typeof msg.fileName === 'string' && typeof msg.base64Data === 'string') {
+					await this.attachDroppedBinaryFile(msg.fileName, typeof msg.mimeType === 'string' ? msg.mimeType : undefined, msg.base64Data);
+				}
+				break;
+			case 'attachDroppedFolder':
+				if (typeof msg.folderName === 'string') {
+					this.attachDroppedFolder(msg.folderName, typeof msg.listing === 'string' ? msg.listing : '');
+				}
+				break;
 			case 'dismissAutoActiveFile': {
 				const snap = this.captureActiveFileSnapshot();
 				this.autoContextDismissedForPath = snap?.fsPath;
@@ -1462,7 +1472,13 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			'.jpg': 'image/jpeg',
 			'.jpeg': 'image/jpeg',
 			'.webp': 'image/webp',
+			'.gif': 'image/gif',
 		};
+		const binaryDocExts = new Set([
+			'.pdf', '.docx', '.doc', '.xlsx', '.xls', '.pptx', '.ppt',
+			'.zip', '.tar', '.gz', '.7z', '.rar', '.wasm', '.bmp', '.ico', '.avif', '.tiff',
+			'.mp3', '.mp4', '.wav', '.ogg', '.webm', '.mov', '.sqlite', '.db',
+		]);
 
 		for (const raw of rawUris.slice(0, 10)) {
 			const trimmed = raw.trim();
@@ -1519,7 +1535,23 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				const label = root && fsPath.startsWith(path.resolve(root) + path.sep)
 					? path.relative(root, fsPath).replace(/\\/g, '/')
 					: path.basename(fsPath);
-				const rawText = await fs.readFile(fsPath, 'utf8').catch(() => '');
+				const buf = await fs.readFile(fsPath).catch(() => undefined);
+				if (!buf) {
+					continue;
+				}
+				const sampleLen = Math.min(buf.length, 4096);
+				const hasNulByte = buf.subarray(0, sampleLen).includes(0);
+				if (binaryDocExts.has(ext) || hasNulByte) {
+					const sizeKb = Math.max(1, Math.round(stat.size / 1024));
+					this.addAttachment({
+						kind: 'file',
+						label,
+						path: fsPath,
+						content: `[Document/Binary file attached at: ${fsPath} (${sizeKb} KB, ${ext || 'binary'}). Read directly from disk with your file/PDF tools.]`,
+					});
+					continue;
+				}
+				const rawText = buf.toString('utf8');
 				const truncated = rawText.length > 32_000 ? `${rawText.slice(0, 32_000)}\n... [truncated]` : rawText;
 				this.addAttachment({
 					kind: 'file',
@@ -1542,6 +1574,44 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			kind: 'file',
 			label: cleanName,
 			content: truncated,
+		});
+	}
+
+	async attachDroppedBinaryFile(fileName: string, mimeType: string | undefined, base64Data: string): Promise<void> {
+		if (!vscode.workspace.isTrusted) {
+			void vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before dropping files into Tarot.'));
+			return;
+		}
+		const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+		if (!workspaceRoot) {
+			void vscode.window.showWarningMessage(vscode.l10n.t('Open a workspace folder before attaching files.'));
+			return;
+		}
+		const saved = await saveBinaryAttachment(workspaceRoot, { fileName, mimeType, base64Data });
+		if (!saved.ok) {
+			void vscode.window.showWarningMessage(vscode.l10n.t('Could not attach file: {0}', saved.error));
+			return;
+		}
+		const sizeKb = Math.max(1, Math.round(saved.attachment.byteLength / 1024));
+		this.addAttachment({
+			kind: 'file',
+			label: saved.attachment.fileName,
+			path: saved.attachment.absPath,
+			mimeType: saved.attachment.mimeType,
+			content: `[Document/Binary file attached at: ${saved.attachment.absPath} (${sizeKb} KB, ${saved.attachment.mimeType}). Read directly from disk with your file/PDF tools.]`,
+		});
+	}
+
+	attachDroppedFolder(folderName: string, listing: string): void {
+		if (!vscode.workspace.isTrusted) {
+			void vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before dropping folders into Tarot.'));
+			return;
+		}
+		const cleanName = path.basename(folderName.trim()) || 'folder';
+		this.addAttachment({
+			kind: 'folder',
+			label: cleanName,
+			content: listing.trim() || '(empty folder)',
 		});
 	}
 

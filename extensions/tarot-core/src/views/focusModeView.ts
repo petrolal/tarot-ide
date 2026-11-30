@@ -38,6 +38,8 @@ export interface FocusModeActions {
 	readonly attachImage: (payload: ImageAttachmentPayload) => Promise<boolean>;
 	readonly attachDroppedUris: (uris: readonly string[]) => Promise<void>;
 	readonly attachDroppedFile: (fileName: string, content: string) => void;
+	readonly attachDroppedBinaryFile: (fileName: string, mimeType: string | undefined, base64Data: string) => Promise<void>;
+	readonly attachDroppedFolder: (folderName: string, listing: string) => void;
 	readonly removeAttachment: (index: number) => void;
 	readonly queryMentions: (query: string) => Promise<InlineMentionItem[]>;
 	readonly attachMention: (kind: InlineMentionKind, relativePath: string, label?: string) => Promise<void>;
@@ -332,6 +334,18 @@ export class TarotFocusModeManager implements vscode.Disposable {
 			case 'attachDroppedFile':
 				if (typeof msg.fileName === 'string' && typeof msg.content === 'string') {
 					this.actions.attachDroppedFile(msg.fileName, msg.content);
+					await this.postState();
+				}
+				break;
+			case 'attachDroppedBinaryFile':
+				if (typeof msg.fileName === 'string' && typeof msg.base64Data === 'string') {
+					await this.actions.attachDroppedBinaryFile(msg.fileName, typeof msg.mimeType === 'string' ? msg.mimeType : undefined, msg.base64Data);
+					await this.postState();
+				}
+				break;
+			case 'attachDroppedFolder':
+				if (typeof msg.folderName === 'string') {
+					this.actions.attachDroppedFolder(msg.folderName, typeof msg.listing === 'string' ? msg.listing : '');
 					await this.postState();
 				}
 				break;
