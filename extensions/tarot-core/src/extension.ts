@@ -237,6 +237,8 @@ export function activate(context: vscode.ExtensionContext): void {
 			getAttachments: () => agentPanelProvider.getAttachments(),
 			attachImage: payload => agentPanelProvider.attachImagePayload(payload),
 			removeAttachment: index => agentPanelProvider.removeAttachmentAt(index),
+			queryMentions: query => agentPanelProvider.queryInlineMentions(query),
+			attachMention: (kind, relativePath, label) => agentPanelProvider.attachInlineMention(kind, relativePath, label),
 		},
 	);
 

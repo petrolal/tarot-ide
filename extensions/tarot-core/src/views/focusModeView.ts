@@ -12,6 +12,7 @@ import { TarotSessionStore } from '../agents/sessionStore';
 import { AgentId, AgentMode, AutonomyMode } from '../agents/types';
 import { SlashCommandItem } from '../commands/slashCommandRegistry';
 import { ImageAttachmentPayload } from '../context/imageAttachmentService';
+import { InlineMentionItem, InlineMentionKind } from '../context/inlineMentionService';
 import { TarotGitReviewService } from '../git/gitReviewService';
 import { TarotWorktreeManager } from '../git/worktreeManager';
 import { TarotSpecService } from '../specs/specService';
@@ -36,6 +37,8 @@ export interface FocusModeActions {
 	readonly getAttachments: () => ReadonlyArray<{ readonly kind: string; readonly label: string; readonly previewDataUrl?: string }>;
 	readonly attachImage: (payload: ImageAttachmentPayload) => Promise<boolean>;
 	readonly removeAttachment: (index: number) => void;
+	readonly queryMentions: (query: string) => Promise<InlineMentionItem[]>;
+	readonly attachMention: (kind: InlineMentionKind, relativePath: string, label?: string) => Promise<void>;
 }
 
 /**
@@ -324,6 +327,23 @@ export class TarotFocusModeManager implements vscode.Disposable {
 					await this.postState();
 				}
 				break;
+			case 'queryMentions': {
+				const query = typeof msg.query === 'string' ? msg.query : '';
+				const requestId = typeof msg.requestId === 'number' ? msg.requestId : 0;
+				const items = await this.actions.queryMentions(query);
+				void this.panel?.webview.postMessage({ type: 'mentionResults', requestId, items });
+				break;
+			}
+			case 'attachMention':
+				if (typeof msg.kind === 'string' && typeof msg.relativePath === 'string') {
+					await this.actions.attachMention(
+						msg.kind as InlineMentionKind,
+						msg.relativePath,
+						typeof msg.label === 'string' ? msg.label : undefined,
+					);
+					await this.postState();
+				}
+				break;
 			case 'openDiff':
 				if (typeof msg.relativePath === 'string') {
 					await this.actions.openFileDiff(msg.relativePath);
@@ -457,6 +477,7 @@ export class TarotFocusModeManager implements vscode.Disposable {
 
 			<div class="composer-area">
 				<div id="focus-slash-menu" class="slash-popup hidden" role="menu"></div>
+				<div id="focus-mention-menu" class="slash-popup hidden" role="menu"></div>
 				<div class="composer-box">
 					<div id="focus-attachments" class="focus-attachments hidden"></div>
 					<textarea id="focus-prompt" rows="2" placeholder="${s.composerPlaceholder}"></textarea>

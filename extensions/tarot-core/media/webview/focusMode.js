@@ -643,16 +643,145 @@
 		vscode.postMessage({ type: 'send', prompt: text });
 	}
 
+	const focusMentionMenuEl = document.getElementById('focus-mention-menu');
+	let focusMentionSeq = 0;
+	let focusMentionItems = [];
+	let focusMentionIndex = 0;
+	let focusMentionRange = null;
+
+	function extractFocusMentionAtCursor() {
+		const pos = typeof promptInput.selectionStart === 'number' ? promptInput.selectionStart : promptInput.value.length;
+		const before = promptInput.value.slice(0, pos);
+		const m = /(?:^|\s)([@#])([^\s@#]*)$/.exec(before);
+		if (!m) { return null; }
+		const query = m[2] || '';
+		return { trigger: m[1], query, startOffset: pos - query.length - 1, endOffset: pos };
+	}
+
+	function closeFocusMentionMenu() {
+		if (focusMentionMenuEl) {
+			focusMentionMenuEl.classList.add('hidden');
+		}
+		focusMentionItems = [];
+		focusMentionRange = null;
+	}
+
+	function updateFocusMentionHighlight() {
+		if (!focusMentionMenuEl) { return; }
+		const buttons = focusMentionMenuEl.querySelectorAll('.slash-menu-item');
+		buttons.forEach((btn, idx) => {
+			const selected = idx === focusMentionIndex;
+			btn.classList.toggle('is-selected', selected);
+			btn.setAttribute('aria-selected', selected ? 'true' : 'false');
+			if (selected) {
+				btn.scrollIntoView({ block: 'nearest' });
+			}
+		});
+	}
+
+	function selectFocusMentionItem(item) {
+		if (!item) { return; }
+		if (focusMentionRange) {
+			const val = promptInput.value;
+			promptInput.value = (val.slice(0, focusMentionRange.startOffset) + val.slice(focusMentionRange.endOffset)).replace(/\s{2,}/g, ' ').trimStart();
+		}
+		closeFocusMentionMenu();
+		vscode.postMessage({
+			type: 'attachMention',
+			kind: item.kind,
+			relativePath: item.relativePath,
+			label: item.label,
+		});
+		promptInput.focus();
+	}
+
+	function renderFocusMentionResults(items) {
+		if (!focusMentionMenuEl || !focusMentionRange) { return; }
+		focusMentionMenuEl.textContent = '';
+		focusMentionItems = Array.isArray(items) ? items : [];
+		focusMentionIndex = 0;
+		if (focusMentionItems.length === 0) {
+			closeFocusMentionMenu();
+			return;
+		}
+		const header = document.createElement('div');
+		header.className = 'slash-popup-header';
+		header.textContent = 'Files, Folders, Specs & Symbols';
+		focusMentionMenuEl.appendChild(header);
+
+		const kindBadge = { file: '📄', folder: '📁', spec: '✦', symbol: 'λ' };
+		focusMentionItems.forEach((item, idx) => {
+			const btn = document.createElement('button');
+			btn.className = 'slash-menu-item';
+			btn.type = 'button';
+			btn.setAttribute('role', 'menuitem');
+
+			const tag = document.createElement('span');
+			tag.className = 'slash-menu-tag';
+			tag.textContent = `${kindBadge[item.kind] || '•'} ${item.label}`;
+
+			const desc = document.createElement('span');
+			desc.className = 'slash-menu-desc';
+			desc.textContent = item.detail || item.relativePath;
+
+			btn.appendChild(tag);
+			btn.appendChild(desc);
+			btn.addEventListener('mouseenter', () => {
+				focusMentionIndex = idx;
+				updateFocusMentionHighlight();
+			});
+			btn.addEventListener('click', () => selectFocusMentionItem(item));
+			focusMentionMenuEl.appendChild(btn);
+		});
+		focusMentionMenuEl.classList.remove('hidden');
+		updateFocusMentionHighlight();
+	}
+
 	sendBtn.addEventListener('click', submit);
 	promptInput.addEventListener('input', () => {
 		const val = promptInput.value;
 		if (val.startsWith('/') && !val.includes(' ')) {
+			closeFocusMentionMenu();
 			renderFocusSlashMenu(val);
+			return;
 		} else {
 			closeFocusSlashMenu();
 		}
+		const mention = extractFocusMentionAtCursor();
+		if (mention) {
+			focusMentionRange = mention;
+			const reqId = ++focusMentionSeq;
+			vscode.postMessage({ type: 'queryMentions', query: mention.query, requestId: reqId });
+		} else {
+			closeFocusMentionMenu();
+		}
 	});
 	promptInput.addEventListener('keydown', e => {
+		const mentionOpen = focusMentionMenuEl && !focusMentionMenuEl.classList.contains('hidden') && focusMentionItems.length > 0;
+		if (mentionOpen) {
+			if (e.key === 'ArrowDown') {
+				e.preventDefault();
+				focusMentionIndex = (focusMentionIndex + 1) % focusMentionItems.length;
+				updateFocusMentionHighlight();
+				return;
+			}
+			if (e.key === 'ArrowUp') {
+				e.preventDefault();
+				focusMentionIndex = (focusMentionIndex - 1 + focusMentionItems.length) % focusMentionItems.length;
+				updateFocusMentionHighlight();
+				return;
+			}
+			if ((e.key === 'Tab' && !e.shiftKey) || (e.key === 'Enter' && !e.shiftKey && !e.isComposing)) {
+				e.preventDefault();
+				selectFocusMentionItem(focusMentionItems[focusMentionIndex]);
+				return;
+			}
+			if (e.key === 'Escape') {
+				e.preventDefault();
+				closeFocusMentionMenu();
+				return;
+			}
+		}
 		const slashOpen = focusSlashMenuEl && !focusSlashMenuEl.classList.contains('hidden') && focusSlashVisibleItems.length > 0;
 		if (slashOpen) {
 			if (e.key === 'ArrowDown') {
@@ -691,6 +820,9 @@
 	document.addEventListener('click', e => {
 		if (focusSlashMenuEl && !focusSlashMenuEl.contains(e.target) && e.target !== promptInput) {
 			closeFocusSlashMenu();
+		}
+		if (focusMentionMenuEl && !focusMentionMenuEl.contains(e.target) && e.target !== promptInput) {
+			closeFocusMentionMenu();
 		}
 	});
 
@@ -751,6 +883,10 @@
 			renderComposerControls();
 			renderFocusAttachments();
 			renderInspector();
+		} else if (msg.type === 'mentionResults') {
+			if (msg.requestId === focusMentionSeq) {
+				renderFocusMentionResults(msg.items);
+			}
 		} else if (msg.type === 'stream') {
 			handleLiveStream(msg.payload);
 		}

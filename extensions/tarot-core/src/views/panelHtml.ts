@@ -98,6 +98,7 @@ export function buildAgentPanelHtml(webview: vscode.Webview, extensionUri: vscod
 			</div>
 
 			<div id="slash-menu" class="context-popup slash-popup-scroll hidden" role="menu"></div>
+			<div id="mention-menu" class="context-popup slash-popup-scroll hidden" role="menu"></div>
 
 			<div id="model-menu" class="context-popup model-popover hidden" role="menu">
 				<div class="popover-section">

@@ -35,6 +35,13 @@ import {
 import { compactConversationMessages, computeContextMeter, formatSessionExportBundle, formatSessionExportMarkdown } from '../context/compactionService';
 import { resolveContextProvider } from '../context/contextProviders';
 import { ImageAttachmentPayload, saveImageAttachment } from '../context/imageAttachmentService';
+import {
+	InlineMentionItem,
+	InlineMentionKind,
+	isExcludedMentionPath,
+	scanWorkspaceMentionCandidates,
+	searchMentionCandidates,
+} from '../context/inlineMentionService';
 import { ChangedFileInfo, TarotGitReviewService } from '../git/gitReviewService';
 import { TarotWorktree, TarotWorktreeManager } from '../git/worktreeManager';
 import { runHooksForTrigger, selectHooksForTrigger, TarotHookEngine } from '../hooks/hookEngine';
@@ -84,6 +91,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	private runningSessionId: string | undefined;
 	private readonly queuedHookPrompts: string[] = [];
 	private readonly turnDiscoveryCache = new TurnDiscoveryCache();
+	private mentionScanCache: { root: string; trusted: boolean; at: number; items: InlineMentionItem[] } | undefined;
 	private reviewSessionService: TarotReviewSessionService | undefined;
 	private lastActiveFileEditor: vscode.TextEditor | undefined;
 	private autoContextDismissedForPath: string | undefined;
@@ -1035,6 +1043,18 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 					}
 				}
 				break;
+			case 'queryMentions': {
+				const query = typeof msg.query === 'string' ? msg.query : '';
+				const requestId = typeof msg.requestId === 'number' ? msg.requestId : 0;
+				const items = await this.queryInlineMentions(query);
+				this.postMessage({ type: 'mentionResults', requestId, items });
+				break;
+			}
+			case 'attachMention':
+				if (msg.kind && typeof msg.relativePath === 'string') {
+					await this.attachInlineMention(msg.kind, msg.relativePath, typeof msg.label === 'string' ? msg.label : undefined);
+				}
+				break;
 			case 'removeAttachment':
 				if (typeof msg.index === 'number' && msg.index >= 0 && msg.index < this.attachments.length) {
 					this.attachments.splice(msg.index, 1);
@@ -1199,6 +1219,123 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				}
 				break;
 		}
+	}
+
+	async queryInlineMentions(query: string): Promise<InlineMentionItem[]> {
+		const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+		if (!root) {
+			return [];
+		}
+		const trusted = vscode.workspace.isTrusted;
+		const now = Date.now();
+		if (
+			!this.mentionScanCache
+			|| this.mentionScanCache.root !== root
+			|| this.mentionScanCache.trusted !== trusted
+			|| now - this.mentionScanCache.at > 10_000
+		) {
+			const items = await scanWorkspaceMentionCandidates(root, { trusted });
+			this.mentionScanCache = { root, trusted, at: now, items };
+		}
+
+		const baseMatches = searchMentionCandidates(this.mentionScanCache.items, query, 14);
+		const trimmed = query.trim();
+		if (trimmed.length < 2) {
+			return baseMatches;
+		}
+
+		// Optionally include workspace symbols matching query (>= 2 chars)
+		try {
+			const symbols = await vscode.commands.executeCommand<vscode.SymbolInformation[]>(
+				'vscode.executeWorkspaceSymbolProvider',
+				trimmed,
+			);
+			if (Array.isArray(symbols) && symbols.length > 0) {
+				const symbolItems: InlineMentionItem[] = [];
+				for (const sym of symbols.slice(0, 6)) {
+					if (sym.location.uri.scheme !== 'file') {
+						continue;
+					}
+					const rel = path.relative(root, sym.location.uri.fsPath).replace(/\\/g, '/');
+					if (rel.startsWith('..') || path.isAbsolute(rel) || isExcludedMentionPath(rel, trusted)) {
+						continue;
+					}
+					symbolItems.push({
+						kind: 'symbol',
+						label: sym.name,
+						relativePath: rel,
+						absPath: sym.location.uri.fsPath,
+						detail: `${rel}:${sym.location.range.start.line + 1}`,
+					});
+				}
+				return [...baseMatches.slice(0, 10), ...symbolItems].slice(0, 15);
+			}
+		} catch {
+			// Symbol provider unavailable; return file/folder/spec matches
+		}
+		return baseMatches;
+	}
+
+	async attachInlineMention(kind: InlineMentionKind, relativePath: string, label?: string): Promise<void> {
+		const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+		if (!root) {
+			return;
+		}
+		const trusted = vscode.workspace.isTrusted;
+		if (isExcludedMentionPath(relativePath, trusted)) {
+			return;
+		}
+		const absPath = path.resolve(root, relativePath);
+		const rootResolved = path.resolve(root);
+		if (!absPath.startsWith(rootResolved + path.sep) && absPath !== rootResolved) {
+			return;
+		}
+
+		if (kind === 'spec') {
+			if (!trusted) {
+				return;
+			}
+			const parts: string[] = [];
+			for (const name of ['requirements.md', 'bugfix.md', 'design.md', 'tasks.md']) {
+				const txt = await fs.readFile(path.join(absPath, name), 'utf8').catch(() => '');
+				if (txt.trim()) {
+					parts.push(`#### ${name}\n${txt.slice(0, 10_000)}`);
+				}
+			}
+			this.addAttachment({
+				kind: 'spec',
+				label: `spec/${label || path.basename(absPath)}`,
+				path: absPath,
+				content: parts.join('\n\n') || `(Empty spec: ${relativePath})`,
+			});
+			return;
+		}
+
+		if (kind === 'folder') {
+			const entries = await fs.readdir(absPath, { withFileTypes: true }).catch(() => []);
+			const listing = entries
+				.filter(e => !isExcludedMentionPath(`${relativePath}/${e.name}`, trusted))
+				.slice(0, 60)
+				.map(e => `${e.isDirectory() ? '[dir]' : '[file]'} ${e.name}`)
+				.join('\n');
+			this.addAttachment({
+				kind: 'folder',
+				label: relativePath,
+				path: absPath,
+				content: listing || '(empty folder)',
+			});
+			return;
+		}
+
+		// file or symbol
+		const raw = await fs.readFile(absPath, 'utf8').catch(() => '');
+		const truncated = raw.length > 32_000 ? `${raw.slice(0, 32_000)}\n... [truncated]` : raw;
+		this.addAttachment({
+			kind: 'file',
+			label: kind === 'symbol' && label ? `${label} (${path.basename(relativePath)})` : relativePath,
+			path: absPath,
+			content: truncated,
+		});
 	}
 
 	getAttachments(): ReadonlyArray<{ readonly kind: string; readonly label: string; readonly previewDataUrl?: string }> {

@@ -19,6 +19,8 @@ export type WebviewIncomingMessage =
 	| { readonly type: 'attachImage'; readonly mimeType?: string; readonly base64Data?: string; readonly fileName?: string }
 	| { readonly type: 'dismissAutoActiveFile' }
 	| { readonly type: 'pickContextProvider'; readonly kind?: ContextProviderKind }
+	| { readonly type: 'queryMentions'; readonly query?: string; readonly requestId?: number }
+	| { readonly type: 'attachMention'; readonly kind?: 'file' | 'folder' | 'spec' | 'symbol'; readonly relativePath?: string; readonly label?: string }
 	| { readonly type: 'removeAttachment'; readonly index?: number }
 	| { readonly type: 'newSession' }
 	| { readonly type: 'selectSession'; readonly sessionId?: string }
