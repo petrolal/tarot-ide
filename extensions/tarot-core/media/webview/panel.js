@@ -1142,28 +1142,105 @@
 		setOpenPopover(contextMenuEl, force);
 	}
 
-	function toggleSlashMenu(force, filterText) {
-		const show = setOpenPopover(slashMenuEl, force);
-		if (show) {
-			const q = (filterText || '').toLowerCase();
-			for (const item of slashMenuEl.querySelectorAll('.slash-menu-item')) {
-				const cmd = (item.dataset.cmd || '').toLowerCase();
-				item.classList.toggle('hidden', q.length > 0 && !cmd.startsWith(q));
-			}
+	let slashSelectedIndex = 0;
+	let slashVisibleItems = [];
+
+	function scoreSlashMatch(item, rawQuery) {
+		const cleaned = (rawQuery || '').trim().toLowerCase().replace(/^\/+/, '');
+		if (!cleaned) {
+			return 1;
 		}
+		const name = String(item.name || item.command || '').toLowerCase().replace(/^\/+/, '');
+		if (name === cleaned) { return 1000; }
+		if (name.startsWith(cleaned)) { return 800 - (name.length - cleaned.length); }
+		const aliases = Array.isArray(item.aliases) ? item.aliases : [];
+		for (const alias of aliases) {
+			const a = String(alias || '').toLowerCase().replace(/^\/+/, '');
+			if (a === cleaned) { return 950; }
+			if (a.startsWith(cleaned)) { return 750 - (a.length - cleaned.length); }
+		}
+		const subIdx = name.indexOf(cleaned);
+		if (subIdx !== -1) { return 600 - subIdx * 5; }
+		let qi = 0;
+		for (let i = 0; i < name.length && qi < cleaned.length; i++) {
+			if (name[i] === cleaned[qi]) { qi++; }
+		}
+		if (qi === cleaned.length) { return 400 - (name.length - cleaned.length); }
+		if (String(item.description || '').toLowerCase().includes(cleaned)) { return 200; }
+		return 0;
 	}
 
-	function renderManualSteeringSlashItems() {
-		for (const old of slashMenuEl.querySelectorAll('[data-dynamic="steering"]')) {
-			old.remove();
+	function getSlashCatalog() {
+		return Array.isArray(state.slashCommands) ? state.slashCommands : [];
+	}
+
+	function executeSlashSelection(item, autocompleteOnly) {
+		if (!item) { return; }
+		toggleSlashMenu(false);
+		if (autocompleteOnly && item.takesArgs) {
+			promptInput.value = `${item.command} `;
+			autoResizeInput();
+			updateSendButtonState();
+			promptInput.focus();
+			return;
 		}
-		const commands = Array.isArray(state.manualSteeringCommands) ? state.manualSteeringCommands : [];
-		for (const entry of commands) {
+		promptInput.value = '';
+		autoResizeInput();
+		updateSendButtonState();
+		vscode.postMessage({ type: 'runSlashCommand', slashCommand: item.command });
+	}
+
+	function updateSlashSelectionHighlight() {
+		const buttons = slashMenuEl.querySelectorAll('.slash-menu-item');
+		buttons.forEach((btn, idx) => {
+			const selected = idx === slashSelectedIndex;
+			btn.classList.toggle('is-selected', selected);
+			btn.setAttribute('aria-selected', selected ? 'true' : 'false');
+			if (selected) {
+				btn.scrollIntoView({ block: 'nearest' });
+			}
+		});
+	}
+
+	function renderSlashMenuItems(filterText) {
+		slashMenuEl.textContent = '';
+		const catalog = getSlashCatalog();
+		const cleaned = (filterText || '').trim().replace(/^\/+/, '');
+		const filtered = cleaned
+			? catalog
+				.map((item, idx) => ({ item, score: scoreSlashMatch(item, cleaned), idx }))
+				.filter(e => e.score > 0)
+				.sort((a, b) => (b.score - a.score) || (a.idx - b.idx))
+				.map(e => e.item)
+			: catalog;
+
+		slashVisibleItems = filtered;
+		if (slashSelectedIndex >= slashVisibleItems.length) {
+			slashSelectedIndex = 0;
+		}
+
+		if (filtered.length === 0) {
+			const empty = document.createElement('div');
+			empty.className = 'context-popup-header';
+			empty.textContent = t('slashCommandsTitle');
+			slashMenuEl.appendChild(empty);
+			return;
+		}
+
+		let lastCategory = '';
+		filtered.forEach((entry, idx) => {
+			if (!cleaned && entry.categoryLabel && entry.categoryLabel !== lastCategory) {
+				lastCategory = entry.categoryLabel;
+				const header = document.createElement('div');
+				header.className = 'context-popup-header';
+				header.textContent = entry.categoryLabel;
+				slashMenuEl.appendChild(header);
+			}
 			const btn = document.createElement('button');
 			btn.className = 'slash-menu-item';
 			btn.type = 'button';
+			btn.setAttribute('role', 'menuitem');
 			btn.dataset.cmd = entry.command;
-			btn.dataset.dynamic = 'steering';
 
 			const tag = document.createElement('span');
 			tag.className = 'ctx-tag';
@@ -1171,19 +1248,42 @@
 
 			const desc = document.createElement('span');
 			desc.className = 'ctx-desc';
-			desc.textContent = entry.description || entry.id;
+			desc.textContent = entry.description || entry.name;
 
 			btn.appendChild(tag);
 			btn.appendChild(desc);
-			btn.addEventListener('click', () => {
-				toggleSlashMenu(false);
-				promptInput.value = '';
-				autoResizeInput();
-				updateSendButtonState();
-				vscode.postMessage({ type: 'runSlashCommand', slashCommand: entry.command });
+			btn.addEventListener('mouseenter', () => {
+				slashSelectedIndex = idx;
+				updateSlashSelectionHighlight();
 			});
+			btn.addEventListener('click', () => executeSlashSelection(entry, false));
 			slashMenuEl.appendChild(btn);
+		});
+		updateSlashSelectionHighlight();
+	}
+
+	function toggleSlashMenu(force, filterText) {
+		const show = setOpenPopover(slashMenuEl, force);
+		if (show) {
+			slashSelectedIndex = 0;
+			renderSlashMenuItems(filterText || '');
 		}
+	}
+
+	function renderManualSteeringSlashItems() {
+		if (!slashMenuEl.classList.contains('hidden')) {
+			renderSlashMenuItems(promptInput.value);
+		}
+	}
+
+	function isCatalogSlashCommand(rawText) {
+		const firstToken = rawText.split(/\s+/, 1)[0].toLowerCase();
+		if (!firstToken.startsWith('/')) { return false; }
+		const catalog = getSlashCatalog();
+		return catalog.some(item =>
+			String(item.command || '').toLowerCase() === firstToken
+			|| (Array.isArray(item.aliases) && item.aliases.some(a => String(a || '').toLowerCase() === firstToken)),
+		);
 	}
 
 	function sendPrompt() {
@@ -1198,12 +1298,7 @@
 		toggleContextMenu(false);
 		toggleSlashMenu(false);
 
-		const knownSlash = ['/spec', '/quick-spec', '/generate-spec', '/bugfix', '/plan', '/steering', '/review', '/workflow-run', '/focus', '/clear'];
-		const firstToken = text.split(/\s+/, 1)[0].toLowerCase();
-		const manualCommands = Array.isArray(state.manualSteeringCommands)
-			? state.manualSteeringCommands.map(c => String(c.command || '').toLowerCase())
-			: [];
-		if (knownSlash.includes(text.toLowerCase()) || manualCommands.includes(firstToken)) {
+		if (isCatalogSlashCommand(text)) {
 			promptInput.value = '';
 			autoResizeInput();
 			updateSendButtonState();
@@ -1318,6 +1413,31 @@
 	});
 
 	promptInput.addEventListener('keydown', e => {
+		const slashOpen = !slashMenuEl.classList.contains('hidden') && slashVisibleItems.length > 0;
+		if (slashOpen) {
+			if (e.key === 'ArrowDown') {
+				e.preventDefault();
+				slashSelectedIndex = (slashSelectedIndex + 1) % slashVisibleItems.length;
+				updateSlashSelectionHighlight();
+				return;
+			}
+			if (e.key === 'ArrowUp') {
+				e.preventDefault();
+				slashSelectedIndex = (slashSelectedIndex - 1 + slashVisibleItems.length) % slashVisibleItems.length;
+				updateSlashSelectionHighlight();
+				return;
+			}
+			if (e.key === 'Tab' && !e.shiftKey) {
+				e.preventDefault();
+				executeSlashSelection(slashVisibleItems[slashSelectedIndex], true);
+				return;
+			}
+			if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+				e.preventDefault();
+				executeSlashSelection(slashVisibleItems[slashSelectedIndex], false);
+				return;
+			}
+		}
 		if (e.key === 'Escape') {
 			toggleContextMenu(false);
 			toggleSlashMenu(false);

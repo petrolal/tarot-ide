@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { BUILT_IN_AGENT_PROFILES, CustomAgentProfile } from '../agents/customAgentService';
+import { buildSlashCommandCatalog, BUILT_IN_SLASH_COMMANDS, SlashCommandItem } from '../commands/slashCommandRegistry';
 
 export interface ManualSteeringCommand {
 	readonly command: string;
@@ -14,6 +15,7 @@ export interface ManualSteeringCommand {
 export interface DynamicCatalogSnapshot {
 	readonly agentProfiles: CustomAgentProfile[];
 	readonly manualSteeringCommands: ManualSteeringCommand[];
+	readonly slashCommands: SlashCommandItem[];
 }
 
 export interface DynamicCatalogSkillItem {
@@ -48,6 +50,7 @@ export async function resolveDynamicCatalogs(
 		return {
 			agentProfiles: [...BUILT_IN_AGENT_PROFILES],
 			manualSteeringCommands: [],
+			slashCommands: [...BUILT_IN_SLASH_COMMANDS],
 		};
 	}
 
@@ -94,5 +97,10 @@ export async function resolveDynamicCatalogs(
 	return {
 		agentProfiles,
 		manualSteeringCommands,
+		slashCommands: buildSlashCommandCatalog({
+			agentProfiles,
+			skills,
+			steeringDocs: docs,
+		}),
 	};
 }

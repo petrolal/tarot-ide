@@ -97,17 +97,7 @@ export function buildAgentPanelHtml(webview: vscode.Webview, extensionUri: vscod
 				<button class="context-menu-item" type="button" data-kind="docs"><span class="ctx-tag">#Docs</span><span class="ctx-desc">${s.contextDocsDesc}</span></button>
 			</div>
 
-			<div id="slash-menu" class="context-popup hidden" role="menu">
-				<div class="context-popup-header">${s.slashCommandsTitle}</div>
-				<button class="slash-menu-item" type="button" data-cmd="/spec"><span class="ctx-tag">/spec</span><span class="ctx-desc">${s.slashSpecDesc}</span></button>
-				<button class="slash-menu-item" type="button" data-cmd="/quick-spec"><span class="ctx-tag">/quick-spec</span><span class="ctx-desc">${s.slashQuickSpecDesc}</span></button>
-				<button class="slash-menu-item" type="button" data-cmd="/generate-spec"><span class="ctx-tag">/generate-spec</span><span class="ctx-desc">${s.slashGenerateSpecDesc}</span></button>
-				<button class="slash-menu-item" type="button" data-cmd="/plan"><span class="ctx-tag">/plan</span><span class="ctx-desc">${s.slashPlanDesc}</span></button>
-				<button class="slash-menu-item" type="button" data-cmd="/steering"><span class="ctx-tag">/steering</span><span class="ctx-desc">${s.slashSteeringDesc}</span></button>
-				<button class="slash-menu-item" type="button" data-cmd="/review"><span class="ctx-tag">/review</span><span class="ctx-desc">${s.slashReviewDesc}</span></button>
-				<button class="slash-menu-item" type="button" data-cmd="/focus"><span class="ctx-tag">/focus</span><span class="ctx-desc">${s.slashFocusDesc}</span></button>
-				<button class="slash-menu-item" type="button" data-cmd="/clear"><span class="ctx-tag">/clear</span><span class="ctx-desc">${s.slashClearDesc}</span></button>
-			</div>
+			<div id="slash-menu" class="context-popup slash-popup-scroll hidden" role="menu"></div>
 
 			<div id="model-menu" class="context-popup model-popover hidden" role="menu">
 				<div class="popover-section">

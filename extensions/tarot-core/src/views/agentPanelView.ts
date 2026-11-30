@@ -25,6 +25,7 @@ import {
 import { CheckpointDiffEntry, TarotCheckpointService } from '../checkpoints/checkpointService';
 import { reviewFileWritesForTurn } from '../review/fileWriteReviewGate';
 import { TarotReviewSessionService } from '../review/reviewSessionService';
+import { BUILT_IN_SLASH_COMMANDS, SlashCommandItem } from '../commands/slashCommandRegistry';
 import { getTarotConfig } from '../config/tarotConfig';
 import {
 	ActiveFileSnapshot,
@@ -75,6 +76,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	private agentProfiles: CustomAgentProfile[] = [...BUILT_IN_AGENT_PROFILES];
 	private activeProfileId = 'default';
 	private manualSteeringCommands: ManualSteeringCommand[] = [];
+	private slashCommands: SlashCommandItem[] = [...BUILT_IN_SLASH_COMMANDS];
 	private attachments: AttachedContext[] = [];
 	private changedFiles: ChangedFileInfo[] = [];
 	private activeCancellation: vscode.CancellationTokenSource | undefined;
@@ -1293,11 +1295,21 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		return [...files];
 	}
 
+	getSlashCommands(): readonly SlashCommandItem[] {
+		return this.slashCommands;
+	}
+
+	async runSlashCommand(rawCmd: string): Promise<void> {
+		await this.handleSlashCommand(rawCmd);
+	}
+
 	private async handleSlashCommand(rawCmd: string): Promise<void> {
 		const activeAgent = this.runtimeManager.getActiveAgentId();
 		await dispatchSlashCommand(rawCmd, {
 			isTrusted: vscode.workspace.isTrusted,
 			workspaceRoot: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+			slashCommands: this.slashCommands,
+			agentProfiles: this.agentProfiles,
 			executeCommand: async (commandId: string) => {
 				await vscode.commands.executeCommand(commandId);
 			},
@@ -1314,6 +1326,151 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			runPrompt: (prompt, options) => this.runPrompt(prompt, options),
 			discoverSkills: (root, trusted) => this.skillsService.discover(root, trusted),
 			discoverSteering: (root) => this.steeringService.discover(root),
+			selectAgentProfile: (profileId) => this.selectAgentProfile(profileId),
+			openDiff: async () => {
+				if (this.reviewSessionService?.hasPendingReview()) {
+					await this.reviewSessionService.openActiveDiff();
+				} else {
+					await vscode.commands.executeCommand('tarot.git.prePrReview');
+				}
+			},
+			rewindSession: async () => {
+				const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
+				const turns = session.messages
+					.filter(m => m.role === 'user')
+					.map((m, idx) => ({
+						label: `Turn ${idx + 1}: ${m.content.replace(/\s+/g, ' ').slice(0, 72)}`,
+						description: m.checkpointId ? vscode.l10n.t('Checkpoint available') : vscode.l10n.t('Conversation only'),
+						detail: m.timestamp,
+						message: m,
+					}))
+					.reverse();
+				if (turns.length === 0) {
+					void vscode.window.showInformationMessage(vscode.l10n.t('No previous turns available to rewind in this session.'));
+					return;
+				}
+				const picked = await vscode.window.showQuickPick(turns, {
+					placeHolder: vscode.l10n.t('Select a turn to rewind or fork from'),
+				});
+				if (!picked) {
+					return;
+				}
+				const actions: Array<vscode.QuickPickItem & { action: 'fork' | 'restore' }> = [
+					{ label: vscode.l10n.t('Fork Conversation'), description: vscode.l10n.t('Start a new session from this turn without touching files'), action: 'fork' },
+				];
+				if (picked.message.checkpointId) {
+					actions.unshift({
+						label: vscode.l10n.t('Restore Checkpoint + Rewind'),
+						description: vscode.l10n.t('Revert workspace files and truncate conversation to this turn'),
+						action: 'restore',
+					});
+				}
+				const choice = await vscode.window.showQuickPick(actions, {
+					placeHolder: vscode.l10n.t('Choose rewind action'),
+				});
+				if (!choice) {
+					return;
+				}
+				if (choice.action === 'fork') {
+					await this.sessionStore.forkSession(session, picked.message.id);
+					this.attachments = [];
+					this.postState();
+				} else if (picked.message.checkpointId) {
+					const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+					if (cwd) {
+						const restored = await this.checkpointService.restoreCheckpoint(cwd, session.id, picked.message.checkpointId);
+						if (restored) {
+							await this.sessionStore.truncateBeforeCheckpoint(session, picked.message.checkpointId);
+							await this.refreshChangedFiles();
+							this.postState();
+						}
+					}
+				}
+			},
+			undoLastCheckpoint: async () => {
+				const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+				const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
+				const lastWithCheckpoint = [...session.messages].reverse().find(m => Boolean(m.checkpointId));
+				if (!cwd || !lastWithCheckpoint?.checkpointId) {
+					void vscode.window.showInformationMessage(vscode.l10n.t('No checkpoint available to undo in this session.'));
+					return;
+				}
+				const restored = await this.checkpointService.restoreCheckpoint(cwd, session.id, lastWithCheckpoint.checkpointId);
+				if (restored) {
+					await this.sessionStore.truncateBeforeCheckpoint(session, lastWithCheckpoint.checkpointId);
+					await this.refreshChangedFiles();
+					this.postState();
+				}
+			},
+			compactSession: async () => {
+				await this.compactActiveSession(true);
+			},
+			recapSession: async () => {
+				const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
+				const userTurns = session.messages.filter(m => m.role === 'user');
+				const checkpoints = session.messages.filter(m => Boolean(m.checkpointId)).length;
+				const lastUser = userTurns[userTurns.length - 1]?.content.replace(/\s+/g, ' ').slice(0, 140) || vscode.l10n.t('(none yet)');
+				const changedList = this.changedFiles.slice(0, 8).map(f => `\`${f.relativePath}\` (+${f.added}/-${f.removed})`).join(', ');
+				const recapLines = [
+					`### Session Recap — ${session.title}`,
+					`- **Agent**: \`${activeAgent}\` · **Model**: \`${this.selectedModel}\` · **Mode**: \`${this.mode}\``,
+					`- **Turns**: ${userTurns.length} user / ${session.messages.length} total messages · **Checkpoints**: ${checkpoints}`,
+					`- **Latest request**: ${lastUser}`,
+					`- **Changed files (${this.changedFiles.length})**: ${changedList || 'none'}`,
+				];
+				session.messages.push({
+					id: `recap-${Date.now()}`,
+					role: 'assistant',
+					agentId: activeAgent,
+					mode: this.mode,
+					content: recapLines.join('\n'),
+					timestamp: new Date().toISOString(),
+				});
+				this.postState();
+			},
+			openContextPicker: () => this.pickContextFromUi(),
+			exportSession: () => this.exportActiveSession(),
+			showHelp: async (markdown: string) => {
+				const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
+				session.messages.push({
+					id: `help-${Date.now()}`,
+					role: 'assistant',
+					agentId: activeAgent,
+					mode: this.mode,
+					content: markdown,
+					timestamp: new Date().toISOString(),
+				});
+				this.postState();
+			},
+			pickModel: async (modelArg?: string) => {
+				await this.refreshAvailableModels();
+				const candidates: Array<{ id: string; label: string; description?: string }> = [
+					{ id: 'auto', label: 'Auto', description: vscode.l10n.t('Let the CLI pick its default model') },
+					...this.availableModels.map(m => ({ id: m.id, label: m.label, description: m.id })),
+				];
+				let targetId: string | undefined;
+				if (modelArg) {
+					const q = modelArg.trim().toLowerCase();
+					const direct = candidates.find(c => c.id.toLowerCase() === q || c.label.toLowerCase() === q);
+					targetId = direct?.id;
+				}
+				if (!targetId) {
+					const picked = await vscode.window.showQuickPick(
+						candidates.map(c => ({
+							label: c.label,
+							description: c.id === this.selectedModel ? vscode.l10n.t('(current)') : c.description,
+							id: c.id,
+						})),
+						{ placeHolder: vscode.l10n.t('Select model for {0}', activeAgent) },
+					);
+					targetId = picked?.id;
+				}
+				if (targetId) {
+					this.selectedModel = targetId;
+					await this.context.globalState.update(SELECTED_MODEL_STATE_KEY, targetId);
+					this.postState();
+				}
+			},
 		});
 	}
 
@@ -1859,6 +2016,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		);
 		this.agentProfiles = snapshot.agentProfiles;
 		this.manualSteeringCommands = snapshot.manualSteeringCommands;
+		this.slashCommands = snapshot.slashCommands;
 	}
 
 	/**
@@ -1964,6 +2122,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			attachments: this.attachments.map(a => ({ kind: a.kind, label: a.label })),
 			autoActiveFile: this.getActiveAutoChip(),
 			manualSteeringCommands: this.manualSteeringCommands,
+			slashCommands: this.slashCommands,
 			changedFiles: this.changedFiles,
 			pendingReviewFiles: this.reviewSessionService?.getPendingFiles().map(f => f.relativePath) ?? [],
 			messages: activeSession.messages,

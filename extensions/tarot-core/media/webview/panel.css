@@ -999,8 +999,14 @@ body.vscode-light .transcript-link:hover {
 }
 
 .context-menu-item:hover,
-.slash-menu-item:hover {
+.slash-menu-item:hover,
+.slash-menu-item.is-selected {
 	background: #241642;
+}
+
+.slash-popup-scroll {
+	max-height: 280px;
+	overflow-y: auto;
 }
 
 .tabbar-add-btn.active-focus {
@@ -1962,6 +1968,7 @@ body.vscode-light .msg-error {
 
 body.vscode-light .context-menu-item:hover,
 body.vscode-light .slash-menu-item:hover,
+body.vscode-light .slash-menu-item.is-selected,
 body.vscode-light .review-file-link:hover,
 body.vscode-light .review-mini-btn:hover {
 	background: #EFEAF8;

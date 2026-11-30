@@ -10,6 +10,7 @@ import { createNonce } from '../common/ids';
 import { AgentRuntimeManager } from '../agents/runtimeManager';
 import { TarotSessionStore } from '../agents/sessionStore';
 import { AgentId, AgentMode, AutonomyMode } from '../agents/types';
+import { SlashCommandItem } from '../commands/slashCommandRegistry';
 import { TarotGitReviewService } from '../git/gitReviewService';
 import { TarotWorktreeManager } from '../git/worktreeManager';
 import { TarotSpecService } from '../specs/specService';
@@ -29,6 +30,8 @@ export interface FocusModeActions {
 	readonly getRunningSessionId: () => string | undefined;
 	readonly getActiveMode: () => AgentMode;
 	readonly getActiveAutonomy: () => AutonomyMode;
+	readonly getSlashCommands: () => readonly SlashCommandItem[];
+	readonly runSlashCommand: (rawCmd: string) => Promise<void>;
 }
 
 /**
@@ -192,6 +195,7 @@ export class TarotFocusModeManager implements vscode.Disposable {
 			specs: specs.map(s => ({ slug: s.slug, kind: s.kind, dirPath: s.dirPath, done: s.taskSummary.done, total: s.taskSummary.total })),
 			changedFiles: changedFiles.map(f => ({ relativePath: f.relativePath, status: f.status, added: f.added, removed: f.removed })),
 			workflowRuns: workflowRuns.map(r => ({ id: r.id, recipeName: r.recipeName, status: r.status, pauseReason: r.pauseReason })),
+			slashCommands: this.actions.getSlashCommands(),
 		});
 	}
 
@@ -224,6 +228,13 @@ export class TarotFocusModeManager implements vscode.Disposable {
 			case 'send':
 				if (typeof msg.prompt === 'string' && msg.prompt.trim()) {
 					await this.actions.sendPrompt(msg.prompt.trim());
+					this.sessionsProvider.refresh();
+					await this.postState();
+				}
+				break;
+			case 'runSlashCommand':
+				if (typeof msg.slashCommand === 'string' && msg.slashCommand.trim()) {
+					await this.actions.runSlashCommand(msg.slashCommand.trim());
 					this.sessionsProvider.refresh();
 					await this.postState();
 				}
@@ -424,6 +435,7 @@ export class TarotFocusModeManager implements vscode.Disposable {
 			</div>
 
 			<div class="composer-area">
+				<div id="focus-slash-menu" class="slash-popup hidden" role="menu"></div>
 				<div class="composer-box">
 					<textarea id="focus-prompt" rows="2" placeholder="${s.composerPlaceholder}"></textarea>
 					<div class="composer-toolbar">

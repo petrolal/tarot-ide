@@ -413,6 +413,134 @@
 	modeSelect.addEventListener('change', () => vscode.postMessage({ type: 'setMode', mode: modeSelect.value }));
 	autonomySelect.addEventListener('change', () => vscode.postMessage({ type: 'setAutonomy', autonomy: autonomySelect.value }));
 
+	const focusSlashMenuEl = document.getElementById('focus-slash-menu');
+	let focusSlashSelectedIndex = 0;
+	let focusSlashVisibleItems = [];
+
+	function scoreFocusSlashMatch(item, rawQuery) {
+		const cleaned = (rawQuery || '').trim().toLowerCase().replace(/^\/+/, '');
+		if (!cleaned) { return 1; }
+		const name = String(item.name || item.command || '').toLowerCase().replace(/^\/+/, '');
+		if (name === cleaned) { return 1000; }
+		if (name.startsWith(cleaned)) { return 800 - (name.length - cleaned.length); }
+		const aliases = Array.isArray(item.aliases) ? item.aliases : [];
+		for (const alias of aliases) {
+			const a = String(alias || '').toLowerCase().replace(/^\/+/, '');
+			if (a === cleaned) { return 950; }
+			if (a.startsWith(cleaned)) { return 750 - (a.length - cleaned.length); }
+		}
+		const subIdx = name.indexOf(cleaned);
+		if (subIdx !== -1) { return 600 - subIdx * 5; }
+		let qi = 0;
+		for (let i = 0; i < name.length && qi < cleaned.length; i++) {
+			if (name[i] === cleaned[qi]) { qi++; }
+		}
+		if (qi === cleaned.length) { return 400 - (name.length - cleaned.length); }
+		if (String(item.description || '').toLowerCase().includes(cleaned)) { return 200; }
+		return 0;
+	}
+
+	function getFocusSlashCatalog() {
+		return (state && Array.isArray(state.slashCommands)) ? state.slashCommands : [];
+	}
+
+	function closeFocusSlashMenu() {
+		if (focusSlashMenuEl) {
+			focusSlashMenuEl.classList.add('hidden');
+		}
+		focusSlashVisibleItems = [];
+	}
+
+	function updateFocusSlashHighlight() {
+		if (!focusSlashMenuEl) { return; }
+		const buttons = focusSlashMenuEl.querySelectorAll('.slash-menu-item');
+		buttons.forEach((btn, idx) => {
+			const selected = idx === focusSlashSelectedIndex;
+			btn.classList.toggle('is-selected', selected);
+			btn.setAttribute('aria-selected', selected ? 'true' : 'false');
+			if (selected) {
+				btn.scrollIntoView({ block: 'nearest' });
+			}
+		});
+	}
+
+	function executeFocusSlashItem(item, autocompleteOnly) {
+		if (!item) { return; }
+		closeFocusSlashMenu();
+		if (autocompleteOnly && item.takesArgs) {
+			promptInput.value = `${item.command} `;
+			promptInput.focus();
+			return;
+		}
+		promptInput.value = '';
+		vscode.postMessage({ type: 'runSlashCommand', slashCommand: item.command });
+	}
+
+	function renderFocusSlashMenu(filterText) {
+		if (!focusSlashMenuEl) { return; }
+		const catalog = getFocusSlashCatalog();
+		const cleaned = (filterText || '').trim().replace(/^\/+/, '');
+		const filtered = cleaned
+			? catalog
+				.map((item, idx) => ({ item, score: scoreFocusSlashMatch(item, cleaned), idx }))
+				.filter(e => e.score > 0)
+				.sort((a, b) => (b.score - a.score) || (a.idx - b.idx))
+				.map(e => e.item)
+			: catalog;
+
+		focusSlashVisibleItems = filtered;
+		focusSlashSelectedIndex = 0;
+		focusSlashMenuEl.textContent = '';
+
+		if (filtered.length === 0) {
+			closeFocusSlashMenu();
+			return;
+		}
+
+		let lastCategory = '';
+		filtered.forEach((entry, idx) => {
+			if (!cleaned && entry.categoryLabel && entry.categoryLabel !== lastCategory) {
+				lastCategory = entry.categoryLabel;
+				const header = document.createElement('div');
+				header.className = 'slash-popup-header';
+				header.textContent = entry.categoryLabel;
+				focusSlashMenuEl.appendChild(header);
+			}
+			const btn = document.createElement('button');
+			btn.className = 'slash-menu-item';
+			btn.type = 'button';
+			btn.setAttribute('role', 'menuitem');
+
+			const tag = document.createElement('span');
+			tag.className = 'slash-menu-tag';
+			tag.textContent = entry.command;
+
+			const desc = document.createElement('span');
+			desc.className = 'slash-menu-desc';
+			desc.textContent = entry.description || entry.name;
+
+			btn.appendChild(tag);
+			btn.appendChild(desc);
+			btn.addEventListener('mouseenter', () => {
+				focusSlashSelectedIndex = idx;
+				updateFocusSlashHighlight();
+			});
+			btn.addEventListener('click', () => executeFocusSlashItem(entry, false));
+			focusSlashMenuEl.appendChild(btn);
+		});
+		focusSlashMenuEl.classList.remove('hidden');
+		updateFocusSlashHighlight();
+	}
+
+	function isFocusSlashCommand(rawText) {
+		const firstToken = rawText.split(/\s+/, 1)[0].toLowerCase();
+		if (!firstToken.startsWith('/')) { return false; }
+		return getFocusSlashCatalog().some(item =>
+			String(item.command || '').toLowerCase() === firstToken
+			|| (Array.isArray(item.aliases) && item.aliases.some(a => String(a || '').toLowerCase() === firstToken)),
+		);
+	}
+
 	function submit() {
 		if (state && state.isRunning) {
 			vscode.postMessage({ type: 'cancel' });
@@ -420,15 +548,63 @@
 		}
 		const text = promptInput.value.trim();
 		if (!text) { return; }
+		closeFocusSlashMenu();
 		promptInput.value = '';
+		if (isFocusSlashCommand(text)) {
+			vscode.postMessage({ type: 'runSlashCommand', slashCommand: text });
+			return;
+		}
 		vscode.postMessage({ type: 'send', prompt: text });
 	}
 
 	sendBtn.addEventListener('click', submit);
+	promptInput.addEventListener('input', () => {
+		const val = promptInput.value;
+		if (val.startsWith('/') && !val.includes(' ')) {
+			renderFocusSlashMenu(val);
+		} else {
+			closeFocusSlashMenu();
+		}
+	});
 	promptInput.addEventListener('keydown', e => {
+		const slashOpen = focusSlashMenuEl && !focusSlashMenuEl.classList.contains('hidden') && focusSlashVisibleItems.length > 0;
+		if (slashOpen) {
+			if (e.key === 'ArrowDown') {
+				e.preventDefault();
+				focusSlashSelectedIndex = (focusSlashSelectedIndex + 1) % focusSlashVisibleItems.length;
+				updateFocusSlashHighlight();
+				return;
+			}
+			if (e.key === 'ArrowUp') {
+				e.preventDefault();
+				focusSlashSelectedIndex = (focusSlashSelectedIndex - 1 + focusSlashVisibleItems.length) % focusSlashVisibleItems.length;
+				updateFocusSlashHighlight();
+				return;
+			}
+			if (e.key === 'Tab' && !e.shiftKey) {
+				e.preventDefault();
+				executeFocusSlashItem(focusSlashVisibleItems[focusSlashSelectedIndex], true);
+				return;
+			}
+			if (e.key === 'Escape') {
+				e.preventDefault();
+				closeFocusSlashMenu();
+				return;
+			}
+			if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+				e.preventDefault();
+				executeFocusSlashItem(focusSlashVisibleItems[focusSlashSelectedIndex], false);
+				return;
+			}
+		}
 		if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
 			e.preventDefault();
 			submit();
+		}
+	});
+	document.addEventListener('click', e => {
+		if (focusSlashMenuEl && !focusSlashMenuEl.contains(e.target) && e.target !== promptInput) {
+			closeFocusSlashMenu();
 		}
 	});
 

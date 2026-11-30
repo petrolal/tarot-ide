@@ -95,4 +95,64 @@ describe('views.slashCommandDispatcher (TD-17)', () => {
 		// `always` steering docs are not manually invocable via slash command
 		assert.equal(await dispatchSlashCommand('/always-doc', trusted.host), false);
 	});
+
+	it('dispatches all M6.2 built-in commands (/diff, /permissions, /model, /recap, /compact, /hook, /schedule, /mcp, /help, /vibe, /workflow, /<agent>)', async () => {
+		const events: string[] = [];
+		const ctx = createMockHost({
+			agentProfiles: [
+				{ id: 'default', name: 'Default', origin: 'builtIn' },
+				{ id: 'sec-auditor', name: 'Security Auditor', origin: 'workspace' },
+			],
+			openDiff: async () => { events.push('openDiff'); },
+			rewindSession: async () => { events.push('rewind'); },
+			undoLastCheckpoint: async () => { events.push('undo'); },
+			compactSession: async (guidance) => { events.push(`compact:${guidance ?? ''}`); },
+			recapSession: async () => { events.push('recap'); },
+			openContextPicker: async () => { events.push('context'); },
+			exportSession: async () => { events.push('export'); },
+			showHelp: async (md) => { events.push(`help:${md.includes('/permissions')}`); },
+			pickModel: async (arg) => { events.push(`model:${arg ?? ''}`); },
+			selectAgentProfile: async (id) => { events.push(`profile:${id}`); },
+		});
+
+		assert.equal(await dispatchSlashCommand('/diff', ctx.host), true);
+		assert.equal(await dispatchSlashCommand('/permissions', ctx.host), true);
+		assert.equal(await dispatchSlashCommand('/model sonnet', ctx.host), true);
+		assert.equal(await dispatchSlashCommand('/recap', ctx.host), true);
+		assert.equal(await dispatchSlashCommand('/compact keep tests', ctx.host), true);
+		assert.equal(await dispatchSlashCommand('/hook', ctx.host), true);
+		assert.equal(await dispatchSlashCommand('/schedule', ctx.host), true);
+		assert.equal(await dispatchSlashCommand('/mcp', ctx.host), true);
+		assert.equal(await dispatchSlashCommand('/help', ctx.host), true);
+		assert.equal(await dispatchSlashCommand('/vibe', ctx.host), true);
+		assert.equal(await dispatchSlashCommand('/workflow', ctx.host), true);
+		assert.equal(await dispatchSlashCommand('/rewind', ctx.host), true);
+		assert.equal(await dispatchSlashCommand('/undo', ctx.host), true);
+		assert.equal(await dispatchSlashCommand('/context', ctx.host), true);
+		assert.equal(await dispatchSlashCommand('/export', ctx.host), true);
+		assert.equal(await dispatchSlashCommand('/sec-auditor check auth', ctx.host), true);
+
+		assert.deepEqual(ctx.commands, [
+			'tarot.permissions.openWorkspacePermissions',
+			'tarot.hooks.openEditor',
+			'tarot.schedule.openEditor',
+			'tarot.mcp.openConfig',
+			'tarot.workflows.run',
+		]);
+		assert.deepEqual(ctx.modes, ['vibe']);
+		assert.deepEqual(events, [
+			'openDiff',
+			'model:sonnet',
+			'recap',
+			'compact:keep tests',
+			'help:true',
+			'rewind',
+			'undo',
+			'context',
+			'export',
+			'profile:sec-auditor',
+		]);
+		assert.equal(ctx.prompts.length, 1);
+		assert.equal(ctx.prompts[0].prompt, 'check auth');
+	});
 });

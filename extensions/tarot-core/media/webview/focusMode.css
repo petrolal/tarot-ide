@@ -397,6 +397,66 @@ html, body {
 .subtle-btn:hover, .icon-btn:hover { border-color: var(--tarot-accent); color: var(--tarot-fg); }
 .empty-note, .empty-transcript { color: var(--tarot-muted); font-size: 12px; padding: 12px; text-align: center; }
 
+.composer-area { position: relative; }
+.slash-popup {
+	position: absolute;
+	left: 16px;
+	right: 16px;
+	bottom: calc(100% + 4px);
+	max-height: 280px;
+	overflow-y: auto;
+	background: var(--vscode-editorWidget-background, #140E26);
+	border: 1px solid var(--tarot-border);
+	border-radius: 8px;
+	padding: 6px;
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	z-index: 40;
+}
+.slash-popup.hidden { display: none; }
+.slash-popup-header {
+	font-size: 10px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	color: var(--tarot-accent);
+	padding: 4px 8px 2px;
+}
+.slash-menu-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	width: 100%;
+	padding: 5px 8px;
+	border: none;
+	border-radius: 5px;
+	background: transparent;
+	color: var(--tarot-fg);
+	font-size: 12px;
+	cursor: pointer;
+	text-align: left;
+}
+.slash-menu-item:hover,
+.slash-menu-item.is-selected {
+	background: var(--vscode-list-hoverBackground, rgba(124, 58, 237, 0.18));
+}
+.slash-menu-tag {
+	font-family: var(--vscode-editor-font-family, monospace);
+	font-weight: 600;
+	color: var(--tarot-accent);
+	white-space: nowrap;
+}
+.slash-menu-desc {
+	color: var(--tarot-muted);
+	font-size: 11px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 body.vscode-high-contrast .session-card,
 body.vscode-high-contrast-light .session-card,
 body.vscode-high-contrast .composer-box,

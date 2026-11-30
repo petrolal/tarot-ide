@@ -222,6 +222,8 @@ export function activate(context: vscode.ExtensionContext): void {
 			getRunningSessionId: () => agentPanelProvider.getRunningSessionId(),
 			getActiveMode: () => agentPanelProvider.getMode(),
 			getActiveAutonomy: () => agentPanelProvider.getAutonomy(),
+			getSlashCommands: () => agentPanelProvider.getSlashCommands(),
+			runSlashCommand: async rawCmd => { await agentPanelProvider.runSlashCommand(rawCmd); },
 		},
 	);
 
