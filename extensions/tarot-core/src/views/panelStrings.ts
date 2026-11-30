@@ -127,6 +127,13 @@ export interface TarotPanelStrings {
 	readonly reviewOpenDiff: string;
 	readonly currentFileBadge: string;
 	readonly dismissCurrentFile: string;
+	readonly promptQueueHeader: string;
+	readonly promptQueueEdit: string;
+	readonly promptQueueRemove: string;
+	readonly promptQueueRunNext: string;
+	readonly promptQueueClear: string;
+	readonly promptQueuePlaceholder: string;
+	readonly promptQueueSendTitle: string;
 }
 
 /** Builds the localized webview string catalog for the current UI language. */
@@ -243,5 +250,12 @@ export function getPanelStrings(): TarotPanelStrings {
 		reviewOpenDiff: vscode.l10n.t('Review Diff'),
 		currentFileBadge: vscode.l10n.t('current'),
 		dismissCurrentFile: vscode.l10n.t('Exclude current file from this turn'),
+		promptQueueHeader: vscode.l10n.t('Queued ({0})'),
+		promptQueueEdit: vscode.l10n.t('Edit queued prompt'),
+		promptQueueRemove: vscode.l10n.t('Remove from queue'),
+		promptQueueRunNext: vscode.l10n.t('Move to next'),
+		promptQueueClear: vscode.l10n.t('Clear'),
+		promptQueuePlaceholder: vscode.l10n.t('Queue a follow-up prompt while Tarot is working...'),
+		promptQueueSendTitle: vscode.l10n.t('Add to queue (Enter)'),
 	};
 }

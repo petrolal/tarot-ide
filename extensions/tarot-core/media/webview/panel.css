@@ -1028,6 +1028,110 @@ body.vscode-light .transcript-link:hover {
 	box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.25);
 }
 
+.prompt-queue {
+	border: 1px solid rgba(139, 92, 246, 0.28);
+	background: rgba(20, 14, 38, 0.85);
+	border-radius: 8px;
+	padding: 6px 8px;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+body.vscode-light .prompt-queue {
+	background: #F7F4FC;
+	border-color: #D4CBE8;
+}
+.prompt-queue-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+.prompt-queue-title {
+	font-size: 10.5px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	color: #C4B5FD;
+}
+body.vscode-light .prompt-queue-title { color: #5B21B6; }
+.prompt-queue-clear {
+	border: none;
+	background: transparent;
+	color: var(--vscode-descriptionForeground);
+	font-size: 11px;
+	cursor: pointer;
+	padding: 1px 4px;
+	border-radius: 4px;
+}
+.prompt-queue-clear:hover { color: #FCA5A5; background: rgba(248, 113, 113, 0.12); }
+.prompt-queue-list {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	max-height: 110px;
+	overflow-y: auto;
+}
+.prompt-queue-item {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 6px;
+	border-radius: 6px;
+	background: rgba(255, 255, 255, 0.03);
+	font-size: 12px;
+}
+body.vscode-light .prompt-queue-item { background: #FFFFFF; }
+.prompt-queue-index {
+	font-size: 10px;
+	font-weight: 700;
+	color: #D4AF37;
+	flex-shrink: 0;
+}
+.prompt-queue-text {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.prompt-queue-edit-input {
+	flex: 1;
+	min-width: 0;
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground);
+	border: 1px solid #8B5CF6;
+	border-radius: 4px;
+	padding: 2px 6px;
+	font: inherit;
+	font-size: 12px;
+}
+.prompt-queue-att {
+	font-size: 10.5px;
+	color: var(--vscode-descriptionForeground);
+	flex-shrink: 0;
+}
+.prompt-queue-actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	flex-shrink: 0;
+}
+.prompt-queue-btn {
+	border: none;
+	background: transparent;
+	color: var(--vscode-descriptionForeground);
+	cursor: pointer;
+	padding: 1px 5px;
+	border-radius: 4px;
+	font-size: 12px;
+	line-height: 1;
+}
+.prompt-queue-btn:hover {
+	color: var(--vscode-foreground);
+	background: rgba(139, 92, 246, 0.2);
+}
+
 .tabbar-add-btn.active-focus {
 	color: #F5E08E;
 	background: #2B1854;

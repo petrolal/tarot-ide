@@ -61,6 +61,7 @@ import { TarotSteeringService } from '../steering/steeringService';
 import { ManualSteeringCommand, resolveDynamicCatalogs } from './dynamicCatalogResolver';
 import { buildAgentPanelHtml } from './panelHtml';
 import { isWebviewIncomingMessage, WebviewIncomingMessage } from './panelProtocol';
+import { PromptQueueStore } from './promptQueue';
 import { dispatchSlashCommand } from './slashCommandDispatcher';
 import { assembleTurnSystemContext } from './turnContextBuilder';
 import { TurnDiscoveryCache } from './turnDiscoveryCache';
@@ -90,6 +91,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	private activeCancellation: vscode.CancellationTokenSource | undefined;
 	private runningSessionId: string | undefined;
 	private readonly queuedHookPrompts: string[] = [];
+	private readonly promptQueue = new PromptQueueStore();
 	private readonly turnDiscoveryCache = new TurnDiscoveryCache();
 	private mentionScanCache: { root: string; trusted: boolean; at: number; items: InlineMentionItem[] } | undefined;
 	private reviewSessionService: TarotReviewSessionService | undefined;
@@ -1087,6 +1089,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 					if (this.runningSessionId === msg.sessionId) {
 						this.cancelActiveRun();
 					}
+					this.promptQueue.clear(msg.sessionId);
 					const next = this.sessionStore.closeSession(msg.sessionId, activeAgent);
 					this.mode = next.mode;
 					this.autonomy = next.autonomy;
@@ -1215,12 +1218,64 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 					await this.selectAgentProfile(msg.profileId);
 				}
 				break;
-			case 'cancel':
+			case 'cancel': {
+				const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
 				this.cancelActiveRun();
+				const queuedCount = this.promptQueue.size(session.id);
+				if (queuedCount > 0) {
+					const clearLabel = vscode.l10n.t('Clear Queue ({0})', queuedCount);
+					const keepLabel = vscode.l10n.t('Keep Queue');
+					void vscode.window.showInformationMessage(
+						vscode.l10n.t('Turn cancelled. You have {0} queued follow-up prompt(s).', queuedCount),
+						keepLabel,
+						clearLabel,
+					).then(choice => {
+						if (choice === clearLabel) {
+							this.promptQueue.clear(session.id);
+							this.postState();
+						}
+					});
+				}
 				break;
+			}
+			case 'removeQueuedPrompt':
+				if (msg.queueItemId) {
+					const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
+					this.promptQueue.remove(session.id, msg.queueItemId);
+					this.postState();
+				}
+				break;
+			case 'editQueuedPrompt':
+				if (msg.queueItemId && typeof msg.prompt === 'string') {
+					const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
+					this.promptQueue.update(session.id, msg.queueItemId, msg.prompt);
+					this.postState();
+				}
+				break;
+			case 'promoteQueuedPrompt':
+				if (msg.queueItemId) {
+					const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
+					this.promptQueue.moveToFront(session.id, msg.queueItemId);
+					this.postState();
+				}
+				break;
+			case 'clearPromptQueue': {
+				const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
+				this.promptQueue.clear(session.id);
+				this.postState();
+				break;
+			}
 			case 'send':
 				if (msg.prompt && msg.prompt.trim().length > 0) {
-					await this.runPrompt(msg.prompt.trim());
+					const trimmed = msg.prompt.trim();
+					if (this.runningSessionId) {
+						const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
+						this.promptQueue.enqueue(session.id, trimmed, this.attachments);
+						this.attachments = [];
+						this.postState();
+					} else {
+						await this.runPrompt(trimmed);
+					}
 				}
 				break;
 		}
@@ -2135,9 +2190,30 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			if (!wasCancelled && workspaceHooks.length > 0) {
 				void this.runStopHooks(workspaceHooks, cwd, session.id);
 			}
+
+			if (!wasCancelled && this.promptQueue.size(session.id) > 0) {
+				queueMicrotask(() => {
+					void this.drainPromptQueue(session.id);
+				});
+			}
 		}
 
 		return runSucceeded;
+	}
+
+	private async drainPromptQueue(sessionId: string): Promise<void> {
+		if (this.runningSessionId) {
+			return;
+		}
+		const next = this.promptQueue.shift(sessionId);
+		if (!next) {
+			return;
+		}
+		if (next.attachments.length > 0) {
+			this.attachments = [...next.attachments];
+		}
+		this.postState();
+		await this.runPrompt(next.prompt);
 	}
 
 	private async runPreToolUseHook(hooks: readonly HookDefinition[], toolName: string, cwd: string, sessionId: string): Promise<void> {
@@ -2388,6 +2464,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			activeSessionId: activeSession.id,
 			sessions,
 			attachments: this.attachments.map(a => ({ kind: a.kind, label: a.label, previewDataUrl: a.previewDataUrl })),
+			promptQueue: this.promptQueue.toViewItems(activeSession.id),
 			autoActiveFile: this.getActiveAutoChip(),
 			manualSteeringCommands: this.manualSteeringCommands,
 			slashCommands: this.slashCommands,

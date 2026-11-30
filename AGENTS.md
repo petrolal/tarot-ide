@@ -50,7 +50,7 @@ O **Tarot IDE** é um fork do `microsoft/vscode` (Code - OSS `1.148.0`, branch d
 | `docs/MIGRATION_PLAN.md` | Registro concluído das Fases 1–5 (`M3.1–M3.10`, Fase 4 `.deb`/CI e Fase 5 Tarot Crew) e **matriz de conflitos de sincronização com o upstream**. |
 | `docs/KIRO_ARCHITECTURE_REFERENCE.md` | Ao tocar Specs, Steering, Hooks, Permissões, Workflows, Sessions ou UX do painel: referência validada da doc oficial do Kiro (Seção 4) e tabela Kiro × Tarot. |
 
-**Status do plano**: **Fases 1–5 100% concluídas** (`MIGRATION_PLAN.md`) · **Fase 6 ativa (`docs/EVOLUTION_PLAN_V2.md`)** — `M6.1`–`M6.7` ✅ e `M6.11` ✅ concluídos · próximo P0: **`M6.12` (Fila de Mensagens — Prompt Queue)**.
+**Status do plano**: **Fases 1–5 100% concluídas** (`MIGRATION_PLAN.md`) · **Fase 6 ativa (`docs/EVOLUTION_PLAN_V2.md`)** — `M6.1`–`M6.7` ✅, `M6.11` ✅ e `M6.12` ✅ concluídos · próximo P0: **`M6.13` (Guided Compaction `/compact <diretriz>`)**.
 Se este status divergir do `docs/EVOLUTION_PLAN_V2.md`, **o `EVOLUTION_PLAN_V2.md` vence**; atualize este arquivo.
 
 ## 4. Mapa Rápido do Repositório
@@ -62,7 +62,7 @@ Se este status divergir do `docs/EVOLUTION_PLAN_V2.md`, **o `EVOLUTION_PLAN_V2.m
 
 ## 5. Fluxos Padronizados (prompts reutilizáveis em `.github/prompts/`)
 
-- `tarot-execute-milestone.prompt.md` — executa o próximo marco pendente do `docs/EVOLUTION_PLAN_V2.md` (próximo P0: **M6.12**).
+- `tarot-execute-milestone.prompt.md` — executa o próximo marco pendente do `docs/EVOLUTION_PLAN_V2.md` (próximo P0: **M6.13**).
 - `tarot-new-feature.prompt.md` — nova funcionalidade isolada em `extensions/tarot-core/`.
 - `tarot-upstream-sync.prompt.md` — sincronização com tags do `microsoft/vscode` seguindo a matriz de conflitos.
 

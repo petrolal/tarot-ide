@@ -134,6 +134,8 @@ export function buildAgentPanelHtml(webview: vscode.Webview, extensionUri: vscod
 				<span id="status-indicator" class="status-text"></span>
 			</div>
 
+			<div id="prompt-queue" class="prompt-queue hidden"></div>
+
 			<div class="composer-card">
 				<div id="attachments" class="attachments-bar hidden"></div>
 

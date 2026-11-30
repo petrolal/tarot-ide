@@ -18,6 +18,7 @@
 	const contextMenuEl = document.getElementById('context-menu');
 	const slashMenuEl = document.getElementById('slash-menu');
 	const mentionMenuEl = document.getElementById('mention-menu');
+	const promptQueueEl = document.getElementById('prompt-queue');
 	const hashBtn = document.getElementById('btn-hash');
 	const attachBtn = document.getElementById('btn-attach');
 	const contextRingEl = document.getElementById('context-ring');
@@ -116,7 +117,9 @@
 	}
 
 	function updateSendButtonState() {
-		if (state.isRunning) {
+		const hasText = promptInput.value.trim().length > 0;
+		promptInput.placeholder = state.isRunning ? t('promptQueuePlaceholder') : t('promptPlaceholder');
+		if (state.isRunning && !hasText) {
 			sendBtn.disabled = false;
 			sendBtn.classList.add('stop');
 			sendBtn.title = t('stopExecution');
@@ -125,10 +128,115 @@
 			return;
 		}
 		sendBtn.classList.remove('stop');
-		sendBtn.title = t('send');
+		sendBtn.title = state.isRunning ? t('promptQueueSendTitle') : t('send');
 		iconSend.classList.remove('hidden');
 		iconStop.classList.add('hidden');
-		sendBtn.disabled = promptInput.value.trim().length === 0;
+		sendBtn.disabled = !hasText;
+	}
+
+	function renderPromptQueue() {
+		if (!promptQueueEl) { return; }
+		const items = Array.isArray(state.promptQueue) ? state.promptQueue : [];
+		promptQueueEl.textContent = '';
+		promptQueueEl.classList.toggle('hidden', items.length === 0);
+		if (items.length === 0) {
+			return;
+		}
+
+		const header = document.createElement('div');
+		header.className = 'prompt-queue-header';
+
+		const title = document.createElement('span');
+		title.className = 'prompt-queue-title';
+		title.textContent = t('promptQueueHeader', items.length);
+		header.appendChild(title);
+
+		const clearBtn = document.createElement('button');
+		clearBtn.type = 'button';
+		clearBtn.className = 'prompt-queue-clear';
+		clearBtn.textContent = t('promptQueueClear');
+		clearBtn.addEventListener('click', () => vscode.postMessage({ type: 'clearPromptQueue' }));
+		header.appendChild(clearBtn);
+		promptQueueEl.appendChild(header);
+
+		const list = document.createElement('div');
+		list.className = 'prompt-queue-list';
+		items.forEach((item, idx) => {
+			const row = document.createElement('div');
+			row.className = 'prompt-queue-item';
+
+			const badge = document.createElement('span');
+			badge.className = 'prompt-queue-index';
+			badge.textContent = `#${idx + 1}`;
+			row.appendChild(badge);
+
+			const textSpan = document.createElement('span');
+			textSpan.className = 'prompt-queue-text';
+			textSpan.textContent = item.prompt;
+			textSpan.title = item.prompt;
+			row.appendChild(textSpan);
+
+			if (item.attachmentCount > 0) {
+				const attBadge = document.createElement('span');
+				attBadge.className = 'prompt-queue-att';
+				attBadge.textContent = `📎 ${item.attachmentCount}`;
+				row.appendChild(attBadge);
+			}
+
+			const actions = document.createElement('span');
+			actions.className = 'prompt-queue-actions';
+
+			if (idx > 0) {
+				const upBtn = document.createElement('button');
+				upBtn.type = 'button';
+				upBtn.className = 'prompt-queue-btn';
+				upBtn.title = t('promptQueueRunNext');
+				upBtn.textContent = '↑';
+				upBtn.addEventListener('click', () => vscode.postMessage({ type: 'promoteQueuedPrompt', queueItemId: item.id }));
+				actions.appendChild(upBtn);
+			}
+
+			const editBtn = document.createElement('button');
+			editBtn.type = 'button';
+			editBtn.className = 'prompt-queue-btn';
+			editBtn.title = t('promptQueueEdit');
+			editBtn.textContent = '✎';
+			editBtn.addEventListener('click', () => {
+				const editInput = document.createElement('input');
+				editInput.type = 'text';
+				editInput.className = 'prompt-queue-edit-input';
+				editInput.value = item.prompt;
+				const commit = () => {
+					const val = editInput.value.trim();
+					if (val && val !== item.prompt) {
+						vscode.postMessage({ type: 'editQueuedPrompt', queueItemId: item.id, prompt: val });
+					} else {
+						renderPromptQueue();
+					}
+				};
+				editInput.addEventListener('keydown', ev => {
+					if (ev.key === 'Enter') { ev.preventDefault(); commit(); }
+					else if (ev.key === 'Escape') { ev.preventDefault(); renderPromptQueue(); }
+				});
+				editInput.addEventListener('blur', commit);
+				textSpan.replaceWith(editInput);
+				editInput.focus();
+				editInput.select();
+			});
+			actions.appendChild(editBtn);
+
+			const rmBtn = document.createElement('button');
+			rmBtn.type = 'button';
+			rmBtn.className = 'prompt-queue-btn';
+			rmBtn.title = t('promptQueueRemove');
+			rmBtn.textContent = '×';
+			rmBtn.addEventListener('click', () => vscode.postMessage({ type: 'removeQueuedPrompt', queueItemId: item.id }));
+			actions.appendChild(rmBtn);
+
+			row.appendChild(actions);
+			list.appendChild(row);
+		});
+		promptQueueEl.appendChild(list);
 	}
 
 	function renderSessionTabs() {
@@ -1297,18 +1405,19 @@
 	}
 
 	function sendPrompt() {
-		if (state.isRunning) {
+		const text = promptInput.value.trim();
+		if (state.isRunning && !text) {
 			vscode.postMessage({ type: 'cancel' });
 			return;
 		}
-		const text = promptInput.value.trim();
 		if (!text) {
 			return;
 		}
 		toggleContextMenu(false);
 		toggleSlashMenu(false);
+		closeMentionMenu();
 
-		if (isCatalogSlashCommand(text)) {
+		if (!state.isRunning && isCatalogSlashCommand(text)) {
 			promptInput.value = '';
 			autoResizeInput();
 			updateSendButtonState();
@@ -1783,6 +1892,7 @@
 				renderManualSteeringSlashItems();
 				renderContextRing();
 				renderAttachments();
+				renderPromptQueue();
 				renderReviewBar();
 				updateSendButtonState();
 				if (!state.isRunning) {

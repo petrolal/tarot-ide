@@ -48,6 +48,10 @@ export type WebviewIncomingMessage =
 	| { readonly type: 'openLink'; readonly url?: string }
 	| { readonly type: 'selectProfile'; readonly profileId?: string }
 	| { readonly type: 'openWorkflowRun'; readonly runId?: string }
+	| { readonly type: 'removeQueuedPrompt'; readonly queueItemId?: string }
+	| { readonly type: 'editQueuedPrompt'; readonly queueItemId?: string; readonly prompt?: string }
+	| { readonly type: 'promoteQueuedPrompt'; readonly queueItemId?: string }
+	| { readonly type: 'clearPromptQueue' }
 	| { readonly type: 'refreshAgents' };
 
 export function isWebviewIncomingMessage(value: unknown): value is WebviewIncomingMessage {
