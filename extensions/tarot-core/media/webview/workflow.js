@@ -20,7 +20,6 @@
 	const stepOutputEl = document.getElementById('wf-step-output');
 	const msgInput = document.getElementById('wf-msg-input');
 	const msgSendBtn = document.getElementById('wf-msg-send');
-	const fabEl = document.getElementById('wf-fab');
 
 	goActiveBtn.textContent = L.goToActive || 'Go to active';
 	followLbl.textContent = L.follow || 'Follow';
@@ -120,20 +119,7 @@
 		addLoopsBtn.classList.toggle('hidden', !(isPaused && currentRun.pauseReason === 'iteration_cap'));
 		stopBtn.disabled = !(isRunning || isPaused);
 
-		// Floating circular purple FAB (Pause when running, Resume when paused)
-		if (isRunning) {
-			fabEl.textContent = '⏸';
-			fabEl.title = L.pause || 'Pause';
-			fabEl.classList.remove('hidden');
-		} else if (isPaused) {
-			fabEl.textContent = '▶';
-			fabEl.title = L.resume || 'Resume';
-			fabEl.classList.remove('hidden');
-		} else {
-			fabEl.classList.add('hidden');
-		}
-
-		// Render Kiro-style vertical timeline
+		// Render vertical timeline
 		treeEl.textContent = '';
 		let topIndex = 0;
 		for (let idx = 0; idx < currentTree.length; idx++) {
@@ -300,14 +286,6 @@
 	resumeBtn.addEventListener('click', () => vscode.postMessage({ type: 'resume' }));
 	addLoopsBtn.addEventListener('click', () => vscode.postMessage({ type: 'addLoops' }));
 	stopBtn.addEventListener('click', () => vscode.postMessage({ type: 'stop' }));
-	fabEl.addEventListener('click', () => {
-		if (!currentRun) { return; }
-		if (currentRun.status === 'running') {
-			vscode.postMessage({ type: 'pause' });
-		} else if (currentRun.status === 'paused') {
-			vscode.postMessage({ type: 'resume' });
-		}
-	});
 
 	function sendStepMessage() {
 		const text = msgInput.value.trim();

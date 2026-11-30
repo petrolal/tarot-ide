@@ -189,7 +189,6 @@ export class TarotWorkflowRunEditorManager implements vscode.Disposable {
 			<main class="wf-timeline-pane">
 				<div id="wf-steps-heading" class="wf-steps-heading"></div>
 				<div id="wf-step-tree" class="wf-timeline" role="tree"></div>
-				<button id="wf-fab" class="wf-fab hidden" type="button" aria-label="Workflow Action"></button>
 			</main>
 			<aside id="wf-inspector" class="wf-transcript-pane hidden">
 				<div class="wf-step-header-bar">
