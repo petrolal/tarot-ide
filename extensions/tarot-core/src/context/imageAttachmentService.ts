@@ -81,7 +81,12 @@ export function validateImagePayload(
 	const dataUrlMatch = /^data:([^;]+);base64,(.+)$/i.exec(b64);
 	if (dataUrlMatch) {
 		const embeddedMime = dataUrlMatch[1].trim().toLowerCase();
-		if (embeddedMime !== rawMime) {
+		const normalizedEmbedded = embeddedMime === 'image/jpg'
+			? 'image/jpeg'
+			: embeddedMime === 'image/x-png'
+				? 'image/png'
+				: embeddedMime;
+		if (normalizedEmbedded !== rawMime && normalizedEmbedded !== 'application/octet-stream') {
 			return { ok: false, error: 'Image MIME type does not match data URL header.' };
 		}
 		b64 = dataUrlMatch[2].trim();

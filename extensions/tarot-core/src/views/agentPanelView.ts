@@ -1048,6 +1048,11 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 					await this.attachDroppedUris(msg.uris.filter((u): u is string => typeof u === 'string'));
 				}
 				break;
+			case 'attachDroppedFile':
+				if (typeof msg.fileName === 'string' && typeof msg.content === 'string') {
+					this.attachDroppedFile(msg.fileName, msg.content);
+				}
+				break;
 			case 'dismissAutoActiveFile': {
 				const snap = this.captureActiveFileSnapshot();
 				this.autoContextDismissedForPath = snap?.fsPath;
@@ -1524,6 +1529,20 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				});
 			}
 		}
+	}
+
+	attachDroppedFile(fileName: string, content: string): void {
+		if (!vscode.workspace.isTrusted) {
+			void vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before dropping files into Tarot.'));
+			return;
+		}
+		const cleanName = path.basename(fileName.trim()) || 'dropped-file.txt';
+		const truncated = content.length > 32_000 ? `${content.slice(0, 32_000)}\n... [truncated]` : content;
+		this.addAttachment({
+			kind: 'file',
+			label: cleanName,
+			content: truncated,
+		});
 	}
 
 	private addAttachment(att: AttachedContext): void {

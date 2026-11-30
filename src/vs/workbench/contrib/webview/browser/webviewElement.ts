@@ -608,7 +608,18 @@ export class WebviewElement extends Disposable implements IWebviewElement, Webvi
 		});
 	}
 
+	private static readonly _tarotDirectDropViewTypes = new Set([
+		'tarot.views.agentPanel',
+		'tarot.agentEditorTab',
+		'tarot.agentFocusMode',
+	]);
+
 	private _startBlockingIframeDragEvents() {
+		// Tarot IDE: allow direct drag-and-drop of files/images into the Tarot chat webviews
+		// without requiring the user to hold Shift.
+		if (this.providedViewType && WebviewElement._tarotDirectDropViewTypes.has(this.providedViewType)) {
+			return;
+		}
 		if (this.element) {
 			this.element.style.pointerEvents = 'none';
 		}

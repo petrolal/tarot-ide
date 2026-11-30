@@ -1517,39 +1517,126 @@
 
 	const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 	const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+	const MAX_DROPPED_TEXT_BYTES = 512 * 1024;
+
+	function resolveImageMime(file) {
+		const raw = String((file && file.type) || '').trim().toLowerCase();
+		if (raw === 'image/png' || raw === 'image/x-png') { return 'image/png'; }
+		if (raw === 'image/jpeg' || raw === 'image/jpg' || raw === 'image/pjpeg') { return 'image/jpeg'; }
+		if (raw === 'image/webp') { return 'image/webp'; }
+		const name = String((file && file.name) || '').trim().toLowerCase();
+		if (name.endsWith('.png')) { return 'image/png'; }
+		if (name.endsWith('.jpg') || name.endsWith('.jpeg')) { return 'image/jpeg'; }
+		if (name.endsWith('.webp')) { return 'image/webp'; }
+		return '';
+	}
+
+	function sendImageBlob(blob, mime, fileName) {
+		if (!blob || !ALLOWED_IMAGE_MIMES.has(mime)) { return false; }
+		const resolvedName = fileName || `paste.${mime === 'image/jpeg' ? 'jpg' : mime.split('/')[1]}`;
+		if (blob.size > MAX_IMAGE_BYTES) {
+			vscode.postMessage({ type: 'attachImage', mimeType: mime, base64Data: '', fileName: resolvedName });
+			return true;
+		}
+		const reader = new FileReader();
+		reader.onload = () => {
+			if (typeof reader.result === 'string') {
+				vscode.postMessage({
+					type: 'attachImage',
+					mimeType: mime,
+					base64Data: reader.result,
+					fileName: resolvedName,
+				});
+			}
+		};
+		reader.readAsDataURL(blob);
+		return true;
+	}
+
+	function collectDataTransferFiles(dt) {
+		if (!dt) { return []; }
+		const files = [];
+		if (dt.items && dt.items.length > 0) {
+			for (const item of Array.from(dt.items)) {
+				if (item.kind === 'file') {
+					const f = item.getAsFile();
+					if (f) { files.push(f); }
+				}
+			}
+		}
+		if (files.length === 0 && dt.files && dt.files.length > 0) {
+			for (const f of Array.from(dt.files)) {
+				files.push(f);
+			}
+		}
+		return files;
+	}
 
 	function handleImageFiles(fileList) {
 		if (!fileList || fileList.length === 0) { return false; }
 		let handled = false;
 		for (const file of Array.from(fileList)) {
-			const mime = String(file.type || '').toLowerCase();
-			if (!ALLOWED_IMAGE_MIMES.has(mime)) { continue; }
-			handled = true;
-			if (file.size > MAX_IMAGE_BYTES) {
-				vscode.postMessage({ type: 'attachImage', mimeType: mime, base64Data: '', fileName: file.name });
-				continue;
+			const mime = resolveImageMime(file);
+			if (!mime) { continue; }
+			if (sendImageBlob(file, mime, file.name)) {
+				handled = true;
 			}
-			const reader = new FileReader();
-			reader.onload = () => {
-				if (typeof reader.result === 'string') {
-					vscode.postMessage({
-						type: 'attachImage',
-						mimeType: mime,
-						base64Data: reader.result,
-						fileName: file.name || `paste.${mime.split('/')[1]}`,
-					});
-				}
-			};
-			reader.readAsDataURL(file);
 		}
 		return handled;
 	}
 
-	promptInput.addEventListener('paste', e => {
+	async function tryReadImageFromAsyncClipboard() {
+		if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') { return false; }
+		try {
+			const items = await navigator.clipboard.read();
+			let attached = false;
+			for (const item of items) {
+				const mime = item.types.find(t => ALLOWED_IMAGE_MIMES.has(String(t).toLowerCase()));
+				if (!mime) { continue; }
+				const blob = await item.getType(mime);
+				if (sendImageBlob(blob, mime.toLowerCase(), '')) {
+					attached = true;
+				}
+			}
+			return attached;
+		} catch {
+			return false;
+		}
+	}
+
+	let lastPasteEventAt = 0;
+	document.addEventListener('paste', e => {
+		lastPasteEventAt = Date.now();
 		const dt = e.clipboardData;
-		if (!dt || !dt.files || dt.files.length === 0) { return; }
-		if (handleImageFiles(dt.files)) {
+		if (!dt) {
+			void tryReadImageFromAsyncClipboard();
+			return;
+		}
+		const files = collectDataTransferFiles(dt);
+		if (files.length > 0 && handleImageFiles(files)) {
 			e.preventDefault();
+			return;
+		}
+		const pastedUris = extractDroppedUris(dt);
+		if (pastedUris.length > 0) {
+			vscode.postMessage({ type: 'attachDroppedUris', uris: pastedUris });
+			e.preventDefault();
+			return;
+		}
+		const plainText = dt.getData('text/plain');
+		if (!plainText) {
+			void tryReadImageFromAsyncClipboard();
+		}
+	});
+
+	document.addEventListener('keydown', e => {
+		if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && String(e.key || '').toLowerCase() === 'v') {
+			const triggerTime = Date.now();
+			setTimeout(() => {
+				if (lastPasteEventAt < triggerTime) {
+					void tryReadImageFromAsyncClipboard();
+				}
+			}, 60);
 		}
 	});
 
@@ -1603,17 +1690,29 @@
 			vscode.postMessage({ type: 'attachDroppedUris', uris });
 			handled = true;
 		}
-		if (dt.files && dt.files.length > 0) {
-			if (handleImageFiles(dt.files)) {
+		const files = collectDataTransferFiles(dt);
+		if (files.length > 0 && uris.length === 0) {
+			if (handleImageFiles(files)) {
 				handled = true;
 			}
-			// Also support non-image OS files when Electron exposes file.path
 			const extraPaths = [];
-			for (const file of Array.from(dt.files)) {
-				const mime = String(file.type || '').toLowerCase();
-				if (ALLOWED_IMAGE_MIMES.has(mime)) { continue; }
+			for (const file of files) {
+				if (resolveImageMime(file)) { continue; }
 				if (typeof file.path === 'string' && file.path.trim()) {
 					extraPaths.push(file.path.trim());
+				} else if (file.size <= MAX_DROPPED_TEXT_BYTES) {
+					handled = true;
+					const reader = new FileReader();
+					reader.onload = () => {
+						if (typeof reader.result === 'string' && !reader.result.includes('\u0000')) {
+							vscode.postMessage({
+								type: 'attachDroppedFile',
+								fileName: file.name || 'dropped-file.txt',
+								content: reader.result,
+							});
+						}
+					};
+					reader.readAsText(file);
 				}
 			}
 			if (extraPaths.length > 0) {
