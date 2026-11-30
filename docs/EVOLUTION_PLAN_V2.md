@@ -317,9 +317,9 @@ Suportar colagem (`Ctrl+V`) e arraste (Drag & Drop) de screenshots/mockups (PNG,
 - `[NEW]` `extensions/tarot-core/src/test/imageAttachmentService.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [x] Validação estrita de MIME (`image/png`, `image/jpeg`, `image/webp`) e limite máximo de 10 MB.
-- [x] Preview seguro em thumbnail (DOM puro, zero `innerHTML`) com botão remover.
-- [x] Caminho absoluto da imagem repassado aos adaptadores `claude`/`agy`/`codex`.
+- [x] Validação estrita de MIME (`image/png`, `image/jpeg`, `image/webp`, `image/gif`) com *magic bytes* e limite máximo de 10 MB; suporte complementar a PDFs e documentos binários (até 20 MB em `.tarot/attachments/`), pastas (Explorer e SO via `webkitGetAsEntry`), abas de editor (`codeeditors`) e `application/vnd.code.uri-list`.
+- [x] Preview seguro em thumbnail (DOM puro, zero `innerHTML`) com botão remover, `Ctrl+V` com fallback `navigator.clipboard.read()` e Drag & Drop direto sem exigir `Shift` nas webviews do chat (`webviewElement.ts`).
+- [x] Caminho absoluto da imagem/documento repassado aos adaptadores `claude`/`agy`/`codex`.
 
 ---
 

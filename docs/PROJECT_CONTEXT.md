@@ -216,7 +216,9 @@ extensions/tarot-core/
 ├── tsconfig.json                       # Estende ../tsconfig.base.json + src/vscode-dts/vscode.d.ts
 └── src/
     ├── extension.ts                    # Bootstrap, composição de serviços, registro das 15 TreeViews (5 containers na Activity Bar) + WebviewView + comandos base + KeyedHookQueue
-    ├── commands/                       # Registradores de comandos por domínio (`workflowCommands.ts`, `specCommands.ts`, `scheduleAndLessonsCommands.ts`, `powersAndSkillsCommands.ts`, `crewCommands.ts`)
+    ├── common/                         # TD-18 — Helpers compartilhados puros (`html.ts`, `ids.ts`, `fs.ts`: escapeHtml, createNonce, sanitizeSlug, readJsonSafe)
+    ├── commands/                       # Registradores e lógica de comandos (`workflowCommands.ts`, `specCommands.ts`, `scheduleAndLessonsCommands.ts`, `powersAndSkillsCommands.ts`, `crewCommands.ts`, `slashCommandRegistry.ts` [M6.2], `nlConfigGenerator.ts` [M6.5], `nlToShellHelpers.ts` + `nlToShellCommand.ts` [M6.6])
+    ├── editors/                        # M6.3 — Inline Quick Edit (`Ctrl+K`, `inlineEditHelpers.ts`, `inlineEditService.ts`) e CodeActions (`✦ Fix/Explain/Refactor with Tarot`, `tarotCodeActionProvider.ts`)
     ├── config/tarotConfig.ts           # Leitura tipada de configurações tarot.agents.*
     ├── agents/
     │   ├── types.ts                    # Contratos AgentAdapter (com listModels), AgentStatus, AgentEvent, AgentModelOption, ReasoningEffort, ContextProviderKind
@@ -228,8 +230,8 @@ extensions/tarot-core/
     │   ├── runtimeManager.ts           # Auto-detecção (claude, agy, codex, custom CLI/ACP + catálogo ACP instalado no PATH), cache de listModelsForAgent() e Status Bar enxuta (Tarot · <agente>); agente ativo persiste em globalState
     │   ├── agentCatalog.ts             # M3.8b — Catálogo declarativo de CLIs ACP (agy-acp, kiro-cli, opencode, goose)
     │   ├── customAgentService.ts       # M3.8b — Descoberta e parse de Custom Agents (.tarot/agents/*.{md,json}, ~/.tarot/agents/, suporte a subpastas team/planner) + perfis Built-in
-    │   ├── subagentManager.ts          # M3.8b — Herança estrita de permissões (evaluateSubagentCapability), validação de DAG imutável/review loops e execução paralela por onda (runSubagentDag)
-    │   └── adapters/                   # claudeAdapter, agyAdapter (--mode auto/accept-edits/plan + agyStreamParser), codexAdapter, customAdapter, acpAdapter + acpParser (JSON-RPC 2.0 sobre stdio)
+    │   ├── subagentManager.ts          # M3.8b + TD-22 + M6.14b — Herança estrita de permissões (evaluateSubagentCapability), validação de DAG imutável/review loops estruturados e execução paralela por onda (runSubagentDag com callback onSubagentStop)
+    │   └── adapters/                   # claudeAdapter, agyAdapter (--mode auto/accept-edits/plan + agyStreamParser), codexAdapter, customAdapter, acpAdapter + acpParser (JSON-RPC 2.0 sobre stdio), detectBinary.ts (TD-19)
     ├── skills/
     │   └── skillsService.ts            # M3.8b + Activity Bar — Agent Skills (SKILL.md), progressive disclosure (/nome, $nome, match por tópico), criação de scaffold e importação por pasta local ou URL GitHub/GitLab
     ├── powers/
@@ -245,9 +247,11 @@ extensions/tarot-core/
     │   └── mcpConfigService.ts         # M3.8b — Descoberta hierárquica (.tarot/settings/mcp.json + ~/.tarot/settings/mcp.json), stdio + remote, redação de segredos em formatMcpContext
     ├── context/
     │   ├── activeFileContext.ts        # M6.1b — Helpers puros do chip automático de arquivo ativo (*Current File* + range de seleção + deduplicação contra anexos manuais)
+    │   ├── imageAttachmentService.ts   # M6.4 — Validação (MIME + magic bytes + 10 MB) e persistência de imagens (PNG/JPEG/WebP/GIF) e documentos binários/PDFs (até 20 MB) em `.tarot/attachments/`
+    │   ├── inlineMentionService.ts     # M6.11 — Autocomplete inline de `@`/`#` (arquivos, pastas, specs e símbolos do workspace)
     │   ├── contextProviders.ts         # Provedores # completos (#File, #Folder, #Problems, #Git Diff, #Terminal, #Codebase, #Steering, #Spec, #MCP, #Current, #Code, #URL, #Repository, #Docs)
     │   ├── urlSafety.ts                # Validação pura anti-SSRF para #URL (exige https://, bloqueia loopback/RFC1918/link-local/metadata)
-    │   └── compactionService.ts        # M3.8c — Medidor real de tokens (computeContextMeter), compaction estruturada (compactConversationMessages), forkSessionMessages e export Markdown/JSONL
+    │   └── compactionService.ts        # M3.8c + M6.13 — Medidor real de tokens (computeContextMeter), compaction estruturada e Guided Compaction (`/compact <diretriz>`) com relatório de transparência, forkSessionMessages e export Markdown/JSONL
     ├── checkpoints/
     │   └── checkpointService.ts        # Snapshots por turno em .tarot/checkpoints/<session>/<cp>/ (Git e non-Git com backup leve <= 512 KB), rollback 1-clique, classificação Git (`-uall`) e revert seletivo por arquivo (restoreCheckpointFiles)
     ├── review/                         # M6.1 + M6.7 — Cursor-style Inline Diff Review (Git & non-Git)
@@ -261,10 +265,10 @@ extensions/tarot-core/
     │   ├── cronParser.ts               # Avaliador cron 5 campos puro com timezone, excludeDates e jitter
     │   └── scheduleService.ts          # Descoberta `.tarot/schedules/*.json`, logs em `runs/` e digests Markdown em `digests/`
     ├── hooks/
-    │   ├── hookTypes.ts                # Schema `v1` puro: parse/validação, triggers canônicos + aliases, `*`/matcher/confirm
+    │   ├── hookTypes.ts                # Schema `v1` puro: parse/validação, triggers canônicos (incl. `SubagentStop` M6.14b) + aliases, `*`/matcher/confirm
     │   ├── hookMigration.ts            # Upconverte em memória o formato legado de hook para `v1` traduzindo `glob` para regex válida
     │   ├── hookRunner.ts               # Executa `action.command` via `/bin/sh -c`/`cmd.exe /c` (shell: false), STDIN JSON (com guarda EPIPE), timeout, exit 0/2/outro
-    │   └── hookEngine.ts               # Descoberta hierárquica com reporte deduplicado de erros (onLoadErrors), KeyedHookQueue (debounce 250ms + lock serial) e orquestração por trigger/matcher
+    │   └── hookEngine.ts               # Descoberta hierárquica com reporte deduplicado de erros (onLoadErrors), KeyedHookQueue (debounce 250ms + lock serial), offload de saída > 3.000 chars em `.tarot/hooks/output/` (M6.14) e orquestração por trigger/matcher
     ├── permissions/                    # M3.8a — Permissões Baseadas em Capacidades
     │   ├── permissionTypes.ts          # Capabilities/efeitos/escopos puros + parse/validação de `permissions.yaml`
     │   ├── yamlLite.ts                 # Parser YAML zero-dependência com block scalars (`|`/`>`) e rejeição explícita de âncoras/aliases/merge keys/flow mappings/multi-doc
@@ -294,7 +298,7 @@ extensions/tarot-core/
     │   ├── workflowViewHelpers.ts      # Helpers puros de classificação/busca de runs e flattening da árvore de steps (testados via `node --test`)
     │   └── workflowEngine.ts           # Execução com checkpoint por fronteira, pause cooperativa, retomada pós-reinício e `updateWorkflow`
     ├── test/
-    │   └── *.test.ts                   # 46 suítes / 146 testes unitários puros via `node --test` (sem importar `vscode`)
+    │   └── *.test.ts                   # 75 suítes / 239 testes unitários puros via `node --test` (sem importar `vscode`)
     ├── git/
     │   ├── gitReviewService.ts         # Review Queue (git status/diff --numstat, HEAD diff, revert) + AI Commit Message (✦)
     │   └── worktreeManager.ts          # Worktrees Git isolados com rollback automático se falhar escrita do manifesto, aplicado em Run Task / Run all Tasks e sessões em Focus Mode
@@ -308,8 +312,12 @@ extensions/tarot-core/
         ├── panelStrings.ts             # Catálogo de strings do painel (l10n.t) compartilhado host ↔ webview
         ├── panelProtocol.ts            # Union discriminada tipada + guarda runtime para protocolo postMessage do painel
         ├── panelHtml.ts                # Template HTML CSP-estrito com escapeHtml e catálogo l10n/Arcana do painel
+        ├── promptQueue.ts              # M6.12 — Fila de prompts por sessão enquanto o agente executa (auto-drain, reordenação, manter/descartar ao cancelar)
+        ├── slashCommandDispatcher.ts   # TD-17 + M6.2 — Dispatcher puro de comandos `/...` unificados
+        ├── dynamicCatalogResolver.ts   # TD-17 — Resolução de catálogos dinâmicos (perfis, skills, steering, powers)
+        ├── turnDiscoveryCache.ts       # TD-21 — Cache por turno de descoberta `.tarot/{powers,skills,mcp}`
         ├── turnContextBuilder.ts       # Montagem de systemContext por turno (Custom Agent + resources, Steering, Powers, Skills, MCP) com gate Workspace Trust
-        └── agentPanelView.ts           # WebviewView Kiro (abas, History, Fork, Restore arquivos+contexto, medidor real + compaction, links Markdown clicáveis, seletor agrupado de Custom Agents, Skills/Powers/Steering `/nome`, fallback de modelo morto, Pre-PR Review)
+        └── agentPanelView.ts           # WebviewView Kiro (abas, History, Fork, Restore arquivos+contexto, medidor real + Guided Compaction, links Markdown clicáveis, `@`/`#` autocomplete, drag-and-drop sem Shift de arquivos/pastas/PDFs/imagens + `Ctrl+V` imagens, Prompt Queue, Pre-PR Review)
 ```
 
 > **Contrato Webview ↔ Extension Host**: toda troca de estado e ações do `Tarot Agent` passa pelo protocolo `postMessage` centralizado em `src/views/agentPanelView.ts` (handler `_handleMessage` + `_postState`) e `media/webview/panel.js` (`window.addEventListener('message', ...)`). O catálogo de strings viaja no HTML inicial em `window.__tarotL10n` (ver §3.5).
@@ -346,7 +354,7 @@ pnpm run typecheck-client
 
 ### 7.2 Bateria de Testes Automatizados & Invariantes
 ```bash
-# 1. Suíte unitária pura do tarot-core (46 suítes / 146 testes, ~5s, sem importar vscode)
+# 1. Suíte unitária pura do tarot-core (75 suítes / 239 testes, ~5s, sem importar vscode)
 node --test "extensions/tarot-core/out/test/**/*.test.js"
 
 # 2. Rodar um arquivo de teste específico

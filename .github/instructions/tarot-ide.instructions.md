@@ -13,20 +13,25 @@ applyTo: "extensions/tarot-core/**,product.json,resources/**,.tarot/**,docs/**"
 
 | Pasta | Responsabilidade | Estado |
 | --- | --- | --- |
+| `common/` | Helpers puros compartilhados (`html.ts`, `ids.ts`, `fs.ts`) | ✅ |
 | `config/` | Leitura tipada de `tarot.*` (`tarotConfig.ts`) | ✅ |
-| `agents/` | Contratos (`types.ts`), `processRunner.ts` (`spawn` seguro, cancelamento, timeout), `runtimeManager.ts` (auto-detecção no PATH + Status Bar), `promptBuilder.ts`, `sessionStore.ts` (`.tarot/sessions/<id>.json`), `adapters/` (`claude`, `codex`, `agy`, `custom`) | ✅ |
-| `context/` | Provedores `#` (`#File`, `#Folder`, `#Problems`, `#Git Diff`, `#Terminal`, `#Codebase`, `#Steering`, `#Spec`) | ✅ (ampliar em M3.8c) |
+| `commands/` | Registradores por domínio, `slashCommandRegistry.ts`, `nlConfigGenerator.ts`, `nlToShellCommand.ts` | ✅ |
+| `editors/` | Inline Quick Edit (`Ctrl+K`) e CodeActions (`✦ Fix/Explain/Refactor with Tarot`) | ✅ |
+| `agents/` | Contratos (`types.ts`), `processRunner.ts` (`spawn` seguro, cancelamento, timeout), `runtimeManager.ts`, `promptBuilder.ts`, `sessionStore.ts`, `customAgentService.ts`, `subagentManager.ts` (DAG + `onSubagentStop`), `adapters/` (`claude`, `codex`, `agy`, `custom`, `acp`, `detectBinary.ts`) | ✅ |
+| `context/` | Provedores `#`, `activeFileContext.ts`, `imageAttachmentService.ts` (PNG/JPEG/WebP/GIF + PDFs/binários até 20 MB), `inlineMentionService.ts` (`@`/`#`), `compactionService.ts` (incl. Guided Compaction `/compact <diretriz>`) | ✅ |
 | `checkpoints/` | Snapshot por turno em `.tarot/checkpoints/<session>/<cp>/` e Restore | ✅ |
-| `steering/` | `AGENTS.md` + `~/.tarot/steering` + `.tarot/steering`, 4 modos (`always`/`fileMatch`/`auto`/`manual`) | ✅ |
-| `specs/` | `specService`, `specStepper`, `markdownReview`, `taskParser`, `taskCodeLensProvider` (EARS, Quick Spec, Analyze, Markdown Review, PBT) | ✅ (M3.6.7 estende ondas/sync) |
-| `git/` | `gitReviewService` (Review Queue, diff HEAD×working tree, revert, AI Commit Message) · `worktreeManager` (M3.6.7) · Pre-PR Review BYOA (M3.8c) | ✅ (estende em M3.6.7/M3.8c) |
-| `views/` | `tarotSidebarViews.ts` (TreeViews) e `agentPanelView.ts` (WebviewView do Tarot Agent) | ✅ |
-| `hooks/` | Engine de Agent Hooks `v1` | 📋 M3.7 |
-| `permissions/` | `permissions.yaml`, política, parser de shell, trust | 📋 M3.8a |
-| `skills/`, `powers/`, `mcp/` | Skills, Powers e `mcp.json` | 📋 M3.8b |
-| `workflows/` | Motor de Recipes (`step`/`sequence`/`repeat`/`parallel`/`watch`) | 📋 M3.9a |
+| `review/` | Cursor-style Inline Diff Review (`diffHunkEngine.ts`, `reviewSessionModel.ts`, `reviewSessionService.ts`, `fileWriteReviewGate.ts`) | ✅ |
+| `steering/` | `AGENTS.md` + `~/.tarot/steering` + `.tarot/steering`, 4 modos (`always`/`fileMatch`/`auto`/`manual`) e `lessonsService.ts` | ✅ |
+| `specs/` | `specService`, `specStepper`, `markdownReview`, `taskParser`, `taskGraph`, `taskRunner`, `taskCodeLensProvider`, `specSync` | ✅ |
+| `git/` | `gitReviewService` (Review Queue, diff HEAD×working tree, revert, AI Commit Message) e `worktreeManager` | ✅ |
+| `hooks/` | Engine de Agent Hooks `v1`, `KeyedHookQueue`, offload de saída `> 3.000` chars em `.tarot/hooks/output/` e trigger `SubagentStop` | ✅ |
+| `permissions/` | `permissions.yaml`, `policyEngine`, `shellParser`, `presets`, `trustService` | ✅ |
+| `skills/`, `powers/`, `mcp/` | Skills (`SKILL.md`), Powers (`plugin.json`/`POWER.md`) e `mcp.json` | ✅ |
+| `workflows/` | Motor de Recipes (`step`/`sequence`/`repeat`/`parallel`/`watch`, checkpoints e retomada) | ✅ |
+| `schedule/`, `crew/` | Agendamento Cron/Digests e Tarot Crew (crewmates, busca semântica híbrida, Heartbeat, Gateways, Crew Apps/SSH, Dev Servers) | ✅ |
+| `views/` | TreeViews, `agentPanelView.ts`, `focusModeView.ts`, `workflowRunEditor.ts`, `visualConfigEditors.ts`, `promptQueue.ts`, `slashCommandDispatcher.ts`, `dynamicCatalogResolver.ts`, `turnDiscoveryCache.ts`, `subagentsPanel.ts` | ✅ |
 
-UI do painel: `media/webview/{panel.js,panel.css}`. Temas/ícones: `themes/`, `icons/`. Marcos futuros criam as pastas marcadas 📋; consulte a especificação em `docs/MIGRATION_PLAN.md` antes de criá-las.
+UI dos painéis: `media/webview/{panel,focusMode,workflow}.{js,css}` + `safeMarkdown.js`. Temas/ícones: `themes/`, `icons/`. Roadmap ativo da Fase 6: `docs/EVOLUTION_PLAN_V2.md` (Fases 1–5 concluídas em `docs/MIGRATION_PLAN.md`).
 
 Convenções: TypeScript `strict`; módulos de lógica pura (parsers, grafos, políticas) **não importam `vscode`** para serem testáveis com `node --test`; serviços recebem dependências no construtor; descarte tudo via `vscode.Disposable`; cancele com `CancellationToken`.
 
@@ -66,10 +71,10 @@ Regra: **prefira os tokens CSS `--vscode-*`** (ex.: `--vscode-editor-background`
 
 ## 6. Checklist antes de concluir qualquer tarefa
 
-1. `pnpm exec gulp compile-extension:tarot-core` → **0 erros**.
+1. `pnpm exec gulp compile-extension:tarot-core` → **0 erros**, `node --test "extensions/tarot-core/out/test/**/*.test.js"` → **100% passando** e `node extensions/tarot-core/esbuild.mts` → OK.
 2. Se tocou `src/vs/`: `node build/next/index.ts transpile` e `pnpm run typecheck-client`, e registre o diff em `docs/PROJECT_CONTEXT.md` (Seção 5) + matriz de `docs/MIGRATION_PLAN.md`.
 3. Valide JSON/manifestos alterados (`python3 -m json.tool <arquivo>`): `package.json`, `package.nls.json`, `product.json`, temas.
 4. `rg "innerHTML|shell:\s*true" extensions/tarot-core/src extensions/tarot-core/media` → nenhuma ocorrência.
 5. Webview nova/alterada: CSP com `nonce`, `textContent`/DOM seguro, cores via `--vscode-*`.
-6. Atualize status e DoD do marco em `docs/MIGRATION_PLAN.md` (e `AGENTS.md` se o "próximo marco" mudar).
+6. Atualize status e DoD do marco em `docs/EVOLUTION_PLAN_V2.md` (e `AGENTS.md` / `docs/PROJECT_CONTEXT.md` se o "próximo marco" ou estrutura mudar).
 7. Commits atômicos em `tarot-main` (nunca em `main`).
