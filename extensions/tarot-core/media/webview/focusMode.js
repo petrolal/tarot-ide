@@ -481,23 +481,95 @@
 			e.preventDefault();
 		}
 	});
-	if (focusComposerBoxEl) {
-		focusComposerBoxEl.addEventListener('dragover', e => {
-			if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
-				e.preventDefault();
-				focusComposerBoxEl.classList.add('drag-over');
+	function extractFocusDroppedUris(dt) {
+		if (!dt) { return []; }
+		const uris = [];
+		const seen = new Set();
+		const pushUri = raw => {
+			const val = String(raw || '').trim();
+			if (val && !val.startsWith('#') && !seen.has(val)) {
+				seen.add(val);
+				uris.push(val);
 			}
-		});
-		focusComposerBoxEl.addEventListener('dragleave', () => focusComposerBoxEl.classList.remove('drag-over'));
-		focusComposerBoxEl.addEventListener('drop', e => {
-			focusComposerBoxEl.classList.remove('drag-over');
-			if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-				if (handleFocusImageFiles(e.dataTransfer.files)) {
-					e.preventDefault();
+		};
+		const uriList = dt.getData('text/uri-list');
+		if (uriList) {
+			for (const line of uriList.split(/\r?\n/)) { pushUri(line); }
+		}
+		for (const key of ['resourceurls', 'codefiles']) {
+			const rawJson = dt.getData(key);
+			if (rawJson) {
+				try {
+					const parsed = JSON.parse(rawJson);
+					if (Array.isArray(parsed)) {
+						for (const item of parsed) { pushUri(item); }
+					}
+				} catch {
+					pushUri(rawJson);
 				}
 			}
-		});
+		}
+		return uris;
 	}
+
+	function isFocusSupportedDrag(dt) {
+		if (!dt) { return false; }
+		const types = Array.from(dt.types || []).map(t => String(t).toLowerCase());
+		return types.includes('files')
+			|| types.includes('text/uri-list')
+			|| types.includes('resourceurls')
+			|| types.includes('codefiles');
+	}
+
+	let focusDragDepth = 0;
+	document.addEventListener('dragenter', e => {
+		if (isFocusSupportedDrag(e.dataTransfer)) {
+			e.preventDefault();
+			focusDragDepth++;
+			if (focusComposerBoxEl) { focusComposerBoxEl.classList.add('drag-over'); }
+		}
+	});
+	document.addEventListener('dragover', e => {
+		if (isFocusSupportedDrag(e.dataTransfer)) {
+			e.preventDefault();
+			if (e.dataTransfer) { e.dataTransfer.dropEffect = 'copy'; }
+			if (focusComposerBoxEl) { focusComposerBoxEl.classList.add('drag-over'); }
+		}
+	});
+	document.addEventListener('dragleave', () => {
+		focusDragDepth = Math.max(0, focusDragDepth - 1);
+		if (focusDragDepth === 0 && focusComposerBoxEl) {
+			focusComposerBoxEl.classList.remove('drag-over');
+		}
+	});
+	document.addEventListener('drop', e => {
+		focusDragDepth = 0;
+		if (focusComposerBoxEl) { focusComposerBoxEl.classList.remove('drag-over'); }
+		const dt = e.dataTransfer;
+		if (!dt) { return; }
+		let handled = false;
+		const uris = extractFocusDroppedUris(dt);
+		if (uris.length > 0) {
+			vscode.postMessage({ type: 'attachDroppedUris', uris });
+			handled = true;
+		}
+		if (dt.files && dt.files.length > 0) {
+			if (handleFocusImageFiles(dt.files)) { handled = true; }
+			const extraPaths = [];
+			for (const file of Array.from(dt.files)) {
+				const mime = String(file.type || '').toLowerCase();
+				if (FOCUS_ALLOWED_IMAGE_MIMES.has(mime)) { continue; }
+				if (typeof file.path === 'string' && file.path.trim()) {
+					extraPaths.push(file.path.trim());
+				}
+			}
+			if (extraPaths.length > 0) {
+				vscode.postMessage({ type: 'attachDroppedUris', uris: extraPaths });
+				handled = true;
+			}
+		}
+		if (handled) { e.preventDefault(); }
+	});
 
 	const focusSlashMenuEl = document.getElementById('focus-slash-menu');
 	let focusSlashSelectedIndex = 0;

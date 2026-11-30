@@ -236,6 +236,7 @@ export function activate(context: vscode.ExtensionContext): void {
 			runSlashCommand: async rawCmd => { await agentPanelProvider.runSlashCommand(rawCmd); },
 			getAttachments: () => agentPanelProvider.getAttachments(),
 			attachImage: payload => agentPanelProvider.attachImagePayload(payload),
+			attachDroppedUris: uris => agentPanelProvider.attachDroppedUris(uris),
 			removeAttachment: index => agentPanelProvider.removeAttachmentAt(index),
 			queryMentions: query => agentPanelProvider.queryInlineMentions(query),
 			attachMention: (kind, relativePath, label) => agentPanelProvider.attachInlineMention(kind, relativePath, label),

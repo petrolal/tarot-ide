@@ -17,6 +17,7 @@ export type WebviewIncomingMessage =
 	| { readonly type: 'setAutonomy'; readonly autonomy?: AutonomyMode }
 	| { readonly type: 'attachActiveFile' }
 	| { readonly type: 'attachImage'; readonly mimeType?: string; readonly base64Data?: string; readonly fileName?: string }
+	| { readonly type: 'attachDroppedUris'; readonly uris?: readonly string[] }
 	| { readonly type: 'dismissAutoActiveFile' }
 	| { readonly type: 'pickContextProvider'; readonly kind?: ContextProviderKind }
 	| { readonly type: 'queryMentions'; readonly query?: string; readonly requestId?: number }

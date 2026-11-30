@@ -36,6 +36,7 @@ export interface FocusModeActions {
 	readonly runSlashCommand: (rawCmd: string) => Promise<void>;
 	readonly getAttachments: () => ReadonlyArray<{ readonly kind: string; readonly label: string; readonly previewDataUrl?: string }>;
 	readonly attachImage: (payload: ImageAttachmentPayload) => Promise<boolean>;
+	readonly attachDroppedUris: (uris: readonly string[]) => Promise<void>;
 	readonly removeAttachment: (index: number) => void;
 	readonly queryMentions: (query: string) => Promise<InlineMentionItem[]>;
 	readonly attachMention: (kind: InlineMentionKind, relativePath: string, label?: string) => Promise<void>;
@@ -318,6 +319,12 @@ export class TarotFocusModeManager implements vscode.Disposable {
 						base64Data: msg.base64Data,
 						fileName: typeof msg.fileName === 'string' ? msg.fileName : undefined,
 					});
+					await this.postState();
+				}
+				break;
+			case 'attachDroppedUris':
+				if (Array.isArray(msg.uris) && msg.uris.length > 0) {
+					await this.actions.attachDroppedUris(msg.uris.filter((u): u is string => typeof u === 'string'));
 					await this.postState();
 				}
 				break;

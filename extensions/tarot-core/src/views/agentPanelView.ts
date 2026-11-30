@@ -1029,6 +1029,11 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 					});
 				}
 				break;
+			case 'attachDroppedUris':
+				if (Array.isArray(msg.uris) && msg.uris.length > 0) {
+					await this.attachDroppedUris(msg.uris.filter((u): u is string => typeof u === 'string'));
+				}
+				break;
 			case 'dismissAutoActiveFile': {
 				const snap = this.captureActiveFileSnapshot();
 				this.autoContextDismissedForPath = snap?.fsPath;
@@ -1372,6 +1377,86 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			previewDataUrl: saved.attachment.previewDataUrl,
 		});
 		return true;
+	}
+
+	async attachDroppedUris(rawUris: readonly string[]): Promise<void> {
+		if (!vscode.workspace.isTrusted) {
+			void vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before dropping files into Tarot.'));
+			return;
+		}
+		const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+		const extToMime: Record<string, string> = {
+			'.png': 'image/png',
+			'.jpg': 'image/jpeg',
+			'.jpeg': 'image/jpeg',
+			'.webp': 'image/webp',
+		};
+
+		for (const raw of rawUris.slice(0, 10)) {
+			const trimmed = raw.trim();
+			if (!trimmed || trimmed.startsWith('#')) {
+				continue;
+			}
+			let fsPath: string;
+			try {
+				const parsed = trimmed.includes('://') ? vscode.Uri.parse(trimmed) : vscode.Uri.file(trimmed);
+				if (parsed.scheme !== 'file') {
+					continue;
+				}
+				fsPath = parsed.fsPath;
+			} catch {
+				continue;
+			}
+
+			const stat = await fs.stat(fsPath).catch(() => undefined);
+			if (!stat) {
+				continue;
+			}
+
+			const ext = path.extname(fsPath).toLowerCase();
+			const imageMime = extToMime[ext];
+			if (stat.isFile() && imageMime) {
+				const buf = await fs.readFile(fsPath).catch(() => undefined);
+				if (buf) {
+					await this.attachImagePayload({
+						mimeType: imageMime,
+						base64Data: buf.toString('base64'),
+						fileName: path.basename(fsPath),
+					});
+				}
+				continue;
+			}
+
+			if (stat.isDirectory()) {
+				const label = root ? path.relative(root, fsPath).replace(/\\/g, '/') || path.basename(fsPath) : path.basename(fsPath);
+				const entries = await fs.readdir(fsPath, { withFileTypes: true }).catch(() => []);
+				const listing = entries
+					.slice(0, 60)
+					.map(e => `${e.isDirectory() ? '[dir]' : '[file]'} ${e.name}`)
+					.join('\n');
+				this.addAttachment({
+					kind: 'folder',
+					label,
+					path: fsPath,
+					content: listing || '(empty folder)',
+				});
+				continue;
+			}
+
+			if (stat.isFile()) {
+				const label = root && fsPath.startsWith(path.resolve(root) + path.sep)
+					? path.relative(root, fsPath).replace(/\\/g, '/')
+					: path.basename(fsPath);
+				const rawText = await fs.readFile(fsPath, 'utf8').catch(() => '');
+				const truncated = rawText.length > 32_000 ? `${rawText.slice(0, 32_000)}\n... [truncated]` : rawText;
+				this.addAttachment({
+					kind: 'file',
+					label,
+					path: fsPath,
+					content: truncated,
+				});
+			}
+		}
 	}
 
 	private addAttachment(att: AttachedContext): void {

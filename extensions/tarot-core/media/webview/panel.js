@@ -1444,26 +1444,106 @@
 		}
 	});
 
-	const composerCardEl = document.querySelector('.composer-card');
-	if (composerCardEl) {
-		composerCardEl.addEventListener('dragover', e => {
-			if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
-				e.preventDefault();
-				composerCardEl.classList.add('drag-over');
+	function extractDroppedUris(dt) {
+		if (!dt) { return []; }
+		const uris = [];
+		const seen = new Set();
+		const pushUri = raw => {
+			const val = String(raw || '').trim();
+			if (val && !val.startsWith('#') && !seen.has(val)) {
+				seen.add(val);
+				uris.push(val);
 			}
-		});
-		composerCardEl.addEventListener('dragleave', () => {
-			composerCardEl.classList.remove('drag-over');
-		});
-		composerCardEl.addEventListener('drop', e => {
-			composerCardEl.classList.remove('drag-over');
-			if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-				if (handleImageFiles(e.dataTransfer.files)) {
-					e.preventDefault();
+		};
+		const uriList = dt.getData('text/uri-list');
+		if (uriList) {
+			for (const line of uriList.split(/\r?\n/)) {
+				pushUri(line);
+			}
+		}
+		for (const key of ['resourceurls', 'codefiles']) {
+			const rawJson = dt.getData(key);
+			if (rawJson) {
+				try {
+					const parsed = JSON.parse(rawJson);
+					if (Array.isArray(parsed)) {
+						for (const item of parsed) { pushUri(item); }
+					}
+				} catch {
+					pushUri(rawJson);
 				}
 			}
-		});
+		}
+		return uris;
 	}
+
+	function isSupportedDragEvent(dt) {
+		if (!dt) { return false; }
+		const types = Array.from(dt.types || []).map(t => String(t).toLowerCase());
+		return types.includes('files')
+			|| types.includes('text/uri-list')
+			|| types.includes('resourceurls')
+			|| types.includes('codefiles');
+	}
+
+	function handleDropDataTransfer(dt) {
+		if (!dt) { return false; }
+		let handled = false;
+		const uris = extractDroppedUris(dt);
+		if (uris.length > 0) {
+			vscode.postMessage({ type: 'attachDroppedUris', uris });
+			handled = true;
+		}
+		if (dt.files && dt.files.length > 0) {
+			if (handleImageFiles(dt.files)) {
+				handled = true;
+			}
+			// Also support non-image OS files when Electron exposes file.path
+			const extraPaths = [];
+			for (const file of Array.from(dt.files)) {
+				const mime = String(file.type || '').toLowerCase();
+				if (ALLOWED_IMAGE_MIMES.has(mime)) { continue; }
+				if (typeof file.path === 'string' && file.path.trim()) {
+					extraPaths.push(file.path.trim());
+				}
+			}
+			if (extraPaths.length > 0) {
+				vscode.postMessage({ type: 'attachDroppedUris', uris: extraPaths });
+				handled = true;
+			}
+		}
+		return handled;
+	}
+
+	const composerCardEl = document.querySelector('.composer-card');
+	let dragDepth = 0;
+	document.addEventListener('dragenter', e => {
+		if (isSupportedDragEvent(e.dataTransfer)) {
+			e.preventDefault();
+			dragDepth++;
+			if (composerCardEl) { composerCardEl.classList.add('drag-over'); }
+		}
+	});
+	document.addEventListener('dragover', e => {
+		if (isSupportedDragEvent(e.dataTransfer)) {
+			e.preventDefault();
+			if (e.dataTransfer) { e.dataTransfer.dropEffect = 'copy'; }
+			if (composerCardEl) { composerCardEl.classList.add('drag-over'); }
+		}
+	});
+	document.addEventListener('dragleave', () => {
+		dragDepth = Math.max(0, dragDepth - 1);
+		if (dragDepth === 0 && composerCardEl) {
+			composerCardEl.classList.remove('drag-over');
+		}
+	});
+	document.addEventListener('drop', e => {
+		dragDepth = 0;
+		if (composerCardEl) { composerCardEl.classList.remove('drag-over'); }
+		if (handleDropDataTransfer(e.dataTransfer)) {
+			e.preventDefault();
+		}
+	});
 
 	let mentionRequestSeq = 0;
 	let mentionVisibleItems = [];
