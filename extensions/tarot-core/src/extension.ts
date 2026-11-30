@@ -22,6 +22,9 @@ import { TarotCrewService } from './crew/crewService';
 import { TarotDevServerService } from './crew/devServerService';
 import { TarotGatewayService } from './crew/gatewayService';
 import { TarotHeartbeatService } from './crew/heartbeatService';
+import { buildSelectionActionPrompt } from './editors/inlineEditHelpers';
+import { TarotInlineEditService } from './editors/inlineEditService';
+import { TarotCodeActionProvider } from './editors/tarotCodeActionProvider';
 import { TAROT_GIT_HEAD_SCHEME, TarotGitHeadContentProvider, TarotGitReviewService } from './git/gitReviewService';
 import { TarotWorktreeManager } from './git/worktreeManager';
 import { KeyedHookQueue, runHooksForTrigger, TarotHookEngine } from './hooks/hookEngine';
@@ -254,6 +257,18 @@ export function activate(context: vscode.ExtensionContext): void {
 		() => agentPanelProvider.refreshChangedFiles(),
 	);
 	agentPanelProvider.setReviewSessionService(reviewSessionService);
+	const inlineEditService = new TarotInlineEditService({
+		runtimeManager,
+		checkpointService,
+		permissionsService,
+		reviewSessionService,
+		outputChannel,
+	});
+	const codeActionRegistration = vscode.languages.registerCodeActionsProvider(
+		{ scheme: 'file' },
+		new TarotCodeActionProvider(),
+		{ providedCodeActionKinds: TarotCodeActionProvider.providedCodeActionKinds },
+	);
 	const devServerService = new TarotDevServerService();
 	const devServerTerminals = new Map<string, vscode.Terminal>();
 	const terminalCloseSub = vscode.window.onDidCloseTerminal(term => {
@@ -266,6 +281,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
 	context.subscriptions.push(
 		focusModeStatusBar,
+		codeActionRegistration,
 		subagentsDagPanel,
 		recipePreviewPanel,
 		hookVisualEditor,
@@ -583,6 +599,65 @@ export function activate(context: vscode.ExtensionContext): void {
 
 		vscode.commands.registerCommand('tarot.agent.quickAction.optimize', async () => {
 			await agentPanelProvider.runQuickEditorAction('optimize');
+		}),
+
+		vscode.commands.registerCommand('tarot.editor.inlineEdit', async (prefilledInstruction?: string) => {
+			await inlineEditService.runInlineEdit(vscode.window.activeTextEditor, typeof prefilledInstruction === 'string' ? prefilledInstruction : undefined);
+		}),
+
+		vscode.commands.registerCommand('tarot.editor.fixDiagnostic', async (uri?: vscode.Uri, range?: vscode.Range, diagnostics?: readonly vscode.Diagnostic[]) => {
+			const editor = vscode.window.activeTextEditor;
+			const targetUri = uri ?? editor?.document.uri;
+			if (!targetUri) {
+				return;
+			}
+			const targetRange = range ?? editor?.selection ?? new vscode.Range(0, 0, 0, 0);
+			const targetDiags = diagnostics && diagnostics.length > 0
+				? diagnostics
+				: vscode.languages.getDiagnostics(targetUri).filter(d =>
+					d.severity <= vscode.DiagnosticSeverity.Warning
+					&& Boolean(d.range.intersection(targetRange)),
+				);
+			if (targetDiags.length === 0) {
+				void vscode.window.showInformationMessage(vscode.l10n.t('No errors or warnings found at the current cursor position.'));
+				return;
+			}
+			await inlineEditService.runDiagnosticFix(targetUri, targetRange, targetDiags);
+		}),
+
+		vscode.commands.registerCommand('tarot.editor.explainSelection', async (uri?: vscode.Uri, range?: vscode.Range) => {
+			if (!vscode.workspace.isTrusted) {
+				void vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before asking Tarot to explain code.'));
+				return;
+			}
+			const editor = vscode.window.activeTextEditor;
+			const doc = uri ? await vscode.workspace.openTextDocument(uri) : editor?.document;
+			const targetRange = range ?? editor?.selection;
+			if (!doc || !targetRange || targetRange.isEmpty || doc.uri.scheme !== 'file') {
+				return;
+			}
+			const wsRoot = vscode.workspace.getWorkspaceFolder(doc.uri)?.uri.fsPath ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+			const relPath = wsRoot ? path.relative(wsRoot, doc.uri.fsPath).replace(/\\/g, '/') : path.basename(doc.uri.fsPath);
+			const prompt = buildSelectionActionPrompt('explain', {
+				relativePath: relPath,
+				languageId: doc.languageId,
+				range: { startLine: targetRange.start.line + 1, endLine: targetRange.end.line + 1 },
+				selectedText: doc.getText(targetRange),
+			});
+			await vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`);
+			await agentPanelProvider.runExternalPrompt(prompt);
+		}),
+
+		vscode.commands.registerCommand('tarot.editor.refactorSelection', async (uri?: vscode.Uri, range?: vscode.Range) => {
+			const editor = vscode.window.activeTextEditor;
+			if (uri && range && (!editor || editor.document.uri.toString() !== uri.toString())) {
+				const doc = await vscode.workspace.openTextDocument(uri);
+				const shown = await vscode.window.showTextDocument(doc);
+				shown.selection = new vscode.Selection(range.start, range.end);
+				await inlineEditService.runInlineEdit(shown, 'Refatore o trecho selecionado para melhorar legibilidade, tipagem e manutenibilidade sem alterar comportamento.');
+				return;
+			}
+			await inlineEditService.runInlineEdit(editor, 'Refatore o trecho selecionado para melhorar legibilidade, tipagem e manutenibilidade sem alterar comportamento.');
 		}),
 
 		vscode.commands.registerCommand('tarot.sessions.history', async () => {

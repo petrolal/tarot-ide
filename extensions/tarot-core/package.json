@@ -650,6 +650,12 @@
         "mac": "cmd+shift+m"
       },
       {
+        "command": "tarot.editor.inlineEdit",
+        "key": "ctrl+k",
+        "mac": "cmd+k",
+        "when": "editorTextFocus && !editorReadonly"
+      },
+      {
         "command": "tarot.review.acceptFile",
         "key": "alt+y",
         "mac": "alt+y",
@@ -1454,6 +1460,12 @@
         "icon": "$(git-compare)"
       },
       {
+        "command": "tarot.editor.inlineEdit",
+        "key": "ctrl+k",
+        "mac": "cmd+k",
+        "when": "editorTextFocus && !editorReadonly"
+      },
+      {
         "command": "tarot.review.acceptFile",
         "title": "%command.review.acceptFile.title%",
         "category": "Tarot IDE",
@@ -1491,6 +1503,27 @@
       {
         "command": "tarot.review.rejectHunk",
         "title": "%command.review.rejectHunk.title%",
+        "category": "Tarot IDE"
+      },
+      {
+        "command": "tarot.editor.inlineEdit",
+        "title": "%command.editor.inlineEdit.title%",
+        "category": "Tarot IDE",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "tarot.editor.fixDiagnostic",
+        "title": "%command.editor.fixDiagnostic.title%",
+        "category": "Tarot IDE"
+      },
+      {
+        "command": "tarot.editor.explainSelection",
+        "title": "%command.editor.explainSelection.title%",
+        "category": "Tarot IDE"
+      },
+      {
+        "command": "tarot.editor.refactorSelection",
+        "title": "%command.editor.refactorSelection.title%",
         "category": "Tarot IDE"
       }
     ],

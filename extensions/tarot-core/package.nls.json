@@ -166,5 +166,9 @@
 	"command.review.rejectAll.title": "Reject All Changes",
 	"command.review.nextFile.title": "Next Changed File",
 	"command.review.acceptHunk.title": "Accept Diff Hunk",
-	"command.review.rejectHunk.title": "Reject Diff Hunk"
+	"command.review.rejectHunk.title": "Reject Diff Hunk",
+	"command.editor.inlineEdit.title": "Inline Quick Edit (Ctrl+K)",
+	"command.editor.fixDiagnostic.title": "Fix with Tarot",
+	"command.editor.explainSelection.title": "Explain Selection with Tarot",
+	"command.editor.refactorSelection.title": "Refactor Selection with Tarot"
 }
