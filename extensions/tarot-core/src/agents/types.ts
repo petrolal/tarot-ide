@@ -37,7 +37,8 @@ export type ContextProviderKind =
 	| 'code'
 	| 'repository'
 	| 'current'
-	| 'docs';
+	| 'docs'
+	| 'image';
 
 export interface CustomAgentConfig {
 	readonly id: string;
@@ -65,6 +66,8 @@ export interface AttachedContext {
 	readonly path?: string;
 	readonly selection?: string;
 	readonly content?: string;
+	readonly mimeType?: string;
+	readonly previewDataUrl?: string;
 }
 
 export interface AgentRunRequest {

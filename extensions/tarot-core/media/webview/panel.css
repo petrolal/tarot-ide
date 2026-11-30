@@ -1009,6 +1009,25 @@ body.vscode-light .transcript-link:hover {
 	overflow-y: auto;
 }
 
+.attachment-chip.image-chip {
+	padding: 3px 6px 3px 4px;
+	gap: 6px;
+}
+
+.attachment-thumb {
+	width: 24px;
+	height: 24px;
+	object-fit: cover;
+	border-radius: 4px;
+	border: 1px solid rgba(212, 175, 55, 0.35);
+	flex-shrink: 0;
+}
+
+.composer-card.drag-over {
+	border-color: #D4AF37;
+	box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.25);
+}
+
 .tabbar-add-btn.active-focus {
 	color: #F5E08E;
 	background: #2B1854;

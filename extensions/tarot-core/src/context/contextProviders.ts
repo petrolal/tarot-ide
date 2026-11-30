@@ -464,5 +464,7 @@ export async function resolveContextProvider(kind: ContextProviderKind): Promise
 				content: truncate(raw),
 			};
 		}
+		case 'image':
+			return undefined;
 	}
 }

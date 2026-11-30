@@ -413,6 +413,92 @@
 	modeSelect.addEventListener('change', () => vscode.postMessage({ type: 'setMode', mode: modeSelect.value }));
 	autonomySelect.addEventListener('change', () => vscode.postMessage({ type: 'setAutonomy', autonomy: autonomySelect.value }));
 
+	const focusAttachmentsEl = document.getElementById('focus-attachments');
+	const focusComposerBoxEl = document.querySelector('.composer-box');
+	const FOCUS_ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+	const FOCUS_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+	function renderFocusAttachments() {
+		if (!focusAttachmentsEl) { return; }
+		focusAttachmentsEl.textContent = '';
+		const list = (state && Array.isArray(state.attachments)) ? state.attachments : [];
+		focusAttachmentsEl.classList.toggle('hidden', list.length === 0);
+		list.forEach((att, idx) => {
+			const chip = document.createElement('span');
+			const isImage = att.kind === 'image' && typeof att.previewDataUrl === 'string' && /^data:image\/(?:png|jpeg|webp);base64,/i.test(att.previewDataUrl);
+			chip.className = isImage ? 'focus-att-chip image-chip' : 'focus-att-chip';
+			if (isImage) {
+				const img = document.createElement('img');
+				img.className = 'focus-att-thumb';
+				img.src = att.previewDataUrl;
+				img.alt = att.label || 'image';
+				chip.appendChild(img);
+			}
+			const lbl = document.createElement('span');
+			lbl.textContent = isImage ? att.label : `#${att.label}`;
+			chip.appendChild(lbl);
+			const rm = document.createElement('button');
+			rm.type = 'button';
+			rm.className = 'focus-att-remove';
+			rm.textContent = '×';
+			rm.addEventListener('click', () => vscode.postMessage({ type: 'removeAttachment', index: idx }));
+			chip.appendChild(rm);
+			focusAttachmentsEl.appendChild(chip);
+		});
+	}
+
+	function handleFocusImageFiles(fileList) {
+		if (!fileList || fileList.length === 0) { return false; }
+		let handled = false;
+		for (const file of Array.from(fileList)) {
+			const mime = String(file.type || '').toLowerCase();
+			if (!FOCUS_ALLOWED_IMAGE_MIMES.has(mime)) { continue; }
+			handled = true;
+			if (file.size > FOCUS_MAX_IMAGE_BYTES) {
+				vscode.postMessage({ type: 'attachImage', mimeType: mime, base64Data: '', fileName: file.name });
+				continue;
+			}
+			const reader = new FileReader();
+			reader.onload = () => {
+				if (typeof reader.result === 'string') {
+					vscode.postMessage({
+						type: 'attachImage',
+						mimeType: mime,
+						base64Data: reader.result,
+						fileName: file.name || `paste.${mime.split('/')[1]}`,
+					});
+				}
+			};
+			reader.readAsDataURL(file);
+		}
+		return handled;
+	}
+
+	promptInput.addEventListener('paste', e => {
+		const dt = e.clipboardData;
+		if (!dt || !dt.files || dt.files.length === 0) { return; }
+		if (handleFocusImageFiles(dt.files)) {
+			e.preventDefault();
+		}
+	});
+	if (focusComposerBoxEl) {
+		focusComposerBoxEl.addEventListener('dragover', e => {
+			if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+				e.preventDefault();
+				focusComposerBoxEl.classList.add('drag-over');
+			}
+		});
+		focusComposerBoxEl.addEventListener('dragleave', () => focusComposerBoxEl.classList.remove('drag-over'));
+		focusComposerBoxEl.addEventListener('drop', e => {
+			focusComposerBoxEl.classList.remove('drag-over');
+			if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+				if (handleFocusImageFiles(e.dataTransfer.files)) {
+					e.preventDefault();
+				}
+			}
+		});
+	}
+
 	const focusSlashMenuEl = document.getElementById('focus-slash-menu');
 	let focusSlashSelectedIndex = 0;
 	let focusSlashVisibleItems = [];
@@ -663,6 +749,7 @@
 			renderSessions();
 			renderTranscript();
 			renderComposerControls();
+			renderFocusAttachments();
 			renderInspector();
 		} else if (msg.type === 'stream') {
 			handleLiveStream(msg.payload);

@@ -457,6 +457,46 @@ html, body {
 	white-space: nowrap;
 }
 
+.focus-attachments {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 6px 8px 0;
+}
+.focus-attachments.hidden { display: none; }
+.focus-att-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 2px 6px;
+	border-radius: 6px;
+	border: 1px solid var(--tarot-border);
+	background: rgba(124, 58, 237, 0.12);
+	font-size: 11px;
+	color: var(--tarot-fg);
+}
+.focus-att-thumb {
+	width: 24px;
+	height: 24px;
+	object-fit: cover;
+	border-radius: 4px;
+	border: 1px solid var(--tarot-border);
+}
+.focus-att-remove {
+	border: none;
+	background: transparent;
+	color: var(--tarot-muted);
+	cursor: pointer;
+	padding: 0 2px;
+	font-size: 13px;
+	line-height: 1;
+}
+.focus-att-remove:hover { color: var(--tarot-fg); }
+.composer-box.drag-over {
+	border-color: var(--tarot-accent);
+	box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.25);
+}
+
 body.vscode-high-contrast .session-card,
 body.vscode-high-contrast-light .session-card,
 body.vscode-high-contrast .composer-box,

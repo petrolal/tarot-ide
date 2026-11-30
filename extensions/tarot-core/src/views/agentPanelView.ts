@@ -34,6 +34,7 @@ import {
 } from '../context/activeFileContext';
 import { compactConversationMessages, computeContextMeter, formatSessionExportBundle, formatSessionExportMarkdown } from '../context/compactionService';
 import { resolveContextProvider } from '../context/contextProviders';
+import { ImageAttachmentPayload, saveImageAttachment } from '../context/imageAttachmentService';
 import { ChangedFileInfo, TarotGitReviewService } from '../git/gitReviewService';
 import { TarotWorktree, TarotWorktreeManager } from '../git/worktreeManager';
 import { runHooksForTrigger, selectHooksForTrigger, TarotHookEngine } from '../hooks/hookEngine';
@@ -1011,6 +1012,15 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			case 'attachActiveFile':
 				await this.attachActiveEditor();
 				break;
+			case 'attachImage':
+				if (typeof msg.mimeType === 'string' && typeof msg.base64Data === 'string') {
+					await this.attachImagePayload({
+						mimeType: msg.mimeType,
+						base64Data: msg.base64Data,
+						fileName: typeof msg.fileName === 'string' ? msg.fileName : undefined,
+					});
+				}
+				break;
 			case 'dismissAutoActiveFile': {
 				const snap = this.captureActiveFileSnapshot();
 				this.autoContextDismissedForPath = snap?.fsPath;
@@ -1189,6 +1199,42 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				}
 				break;
 		}
+	}
+
+	getAttachments(): ReadonlyArray<{ readonly kind: string; readonly label: string; readonly previewDataUrl?: string }> {
+		return this.attachments.map(a => ({ kind: a.kind, label: a.label, previewDataUrl: a.previewDataUrl }));
+	}
+
+	removeAttachmentAt(index: number): void {
+		if (index >= 0 && index < this.attachments.length) {
+			this.attachments.splice(index, 1);
+			this.postState();
+		}
+	}
+
+	async attachImagePayload(payload: ImageAttachmentPayload): Promise<boolean> {
+		if (!vscode.workspace.isTrusted) {
+			void vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before attaching images to Tarot.'));
+			return false;
+		}
+		const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+		if (!workspaceRoot) {
+			void vscode.window.showWarningMessage(vscode.l10n.t('Open a workspace folder before attaching images.'));
+			return false;
+		}
+		const saved = await saveImageAttachment(workspaceRoot, payload);
+		if (!saved.ok) {
+			void vscode.window.showWarningMessage(vscode.l10n.t('Could not attach image: {0}', saved.error));
+			return false;
+		}
+		this.addAttachment({
+			kind: 'image',
+			label: saved.attachment.fileName,
+			path: saved.attachment.absPath,
+			mimeType: saved.attachment.mimeType,
+			previewDataUrl: saved.attachment.previewDataUrl,
+		});
+		return true;
 	}
 
 	private addAttachment(att: AttachedContext): void {
@@ -2119,7 +2165,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			isRunning: Boolean(this.runningSessionId),
 			activeSessionId: activeSession.id,
 			sessions,
-			attachments: this.attachments.map(a => ({ kind: a.kind, label: a.label })),
+			attachments: this.attachments.map(a => ({ kind: a.kind, label: a.label, previewDataUrl: a.previewDataUrl })),
 			autoActiveFile: this.getActiveAutoChip(),
 			manualSteeringCommands: this.manualSteeringCommands,
 			slashCommands: this.slashCommands,

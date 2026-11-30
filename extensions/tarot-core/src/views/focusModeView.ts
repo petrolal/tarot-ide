@@ -11,6 +11,7 @@ import { AgentRuntimeManager } from '../agents/runtimeManager';
 import { TarotSessionStore } from '../agents/sessionStore';
 import { AgentId, AgentMode, AutonomyMode } from '../agents/types';
 import { SlashCommandItem } from '../commands/slashCommandRegistry';
+import { ImageAttachmentPayload } from '../context/imageAttachmentService';
 import { TarotGitReviewService } from '../git/gitReviewService';
 import { TarotWorktreeManager } from '../git/worktreeManager';
 import { TarotSpecService } from '../specs/specService';
@@ -32,6 +33,9 @@ export interface FocusModeActions {
 	readonly getActiveAutonomy: () => AutonomyMode;
 	readonly getSlashCommands: () => readonly SlashCommandItem[];
 	readonly runSlashCommand: (rawCmd: string) => Promise<void>;
+	readonly getAttachments: () => ReadonlyArray<{ readonly kind: string; readonly label: string; readonly previewDataUrl?: string }>;
+	readonly attachImage: (payload: ImageAttachmentPayload) => Promise<boolean>;
+	readonly removeAttachment: (index: number) => void;
 }
 
 /**
@@ -196,6 +200,7 @@ export class TarotFocusModeManager implements vscode.Disposable {
 			changedFiles: changedFiles.map(f => ({ relativePath: f.relativePath, status: f.status, added: f.added, removed: f.removed })),
 			workflowRuns: workflowRuns.map(r => ({ id: r.id, recipeName: r.recipeName, status: r.status, pauseReason: r.pauseReason })),
 			slashCommands: this.actions.getSlashCommands(),
+			attachments: this.actions.getAttachments(),
 		});
 	}
 
@@ -303,6 +308,22 @@ export class TarotFocusModeManager implements vscode.Disposable {
 			case 'pickContext':
 				await this.actions.pickContext();
 				break;
+			case 'attachImage':
+				if (typeof msg.mimeType === 'string' && typeof msg.base64Data === 'string') {
+					await this.actions.attachImage({
+						mimeType: msg.mimeType,
+						base64Data: msg.base64Data,
+						fileName: typeof msg.fileName === 'string' ? msg.fileName : undefined,
+					});
+					await this.postState();
+				}
+				break;
+			case 'removeAttachment':
+				if (typeof msg.index === 'number') {
+					this.actions.removeAttachment(msg.index);
+					await this.postState();
+				}
+				break;
 			case 'openDiff':
 				if (typeof msg.relativePath === 'string') {
 					await this.actions.openFileDiff(msg.relativePath);
@@ -381,7 +402,7 @@ export class TarotFocusModeManager implements vscode.Disposable {
 <html lang="${escapeHtml(vscode.env.language)}">
 <head>
 	<meta charset="UTF-8" />
-	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}'; img-src ${webview.cspSource};" />
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}'; img-src ${webview.cspSource} data:;" />
 	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 	<link rel="stylesheet" href="${cssUri}" />
 	<title>${escapeHtml(vscode.l10n.t('Tarot Agent Mode'))}</title>
@@ -437,6 +458,7 @@ export class TarotFocusModeManager implements vscode.Disposable {
 			<div class="composer-area">
 				<div id="focus-slash-menu" class="slash-popup hidden" role="menu"></div>
 				<div class="composer-box">
+					<div id="focus-attachments" class="focus-attachments hidden"></div>
 					<textarea id="focus-prompt" rows="2" placeholder="${s.composerPlaceholder}"></textarea>
 					<div class="composer-toolbar">
 						<div class="toolbar-left">

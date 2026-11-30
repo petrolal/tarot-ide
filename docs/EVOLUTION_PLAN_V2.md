@@ -190,7 +190,7 @@
 | **M6.1b** | **Auto-Contexto do Arquivo Atual no Chat (*Current File Chip* + Seleção ao Vivo)** | Cursor + Kiro + VS Code | P0 | `agentPanelView.ts`, `panel.js`, `activeFileContext.ts` | ✅ Concluído |
 | **M6.2** | **Sistema Unificado de Slash Commands (`/comando`) no Chat e Focus Mode** | Kiro + Claude Code | P0 | `agentPanelView.ts`, `focusModeView.ts` | ✅ Concluído |
 | **M6.3** | **Inline Quick Edit (`Ctrl+K`) + Quick Fix Agêntico (`Fix with Tarot`)** | Kiro + Cursor | P0 | `M6.1` | ✅ Concluído |
-| **M6.4** | **Colar & Arrastar Imagens no Chat e Focus Mode (`Ctrl+V` / Drag & Drop)** | Kiro | P0 | `panel.js`, `focusMode.js` | 📋 Planejado |
+| **M6.4** | **Colar & Arrastar Imagens no Chat e Focus Mode (`Ctrl+V` / Drag & Drop)** | Kiro | P0 | `panel.js`, `focusMode.js` | ✅ Concluído |
 | **M6.5** | **Criação em Linguagem Natural de Agent Hooks & Schedules (*"Ask Tarot to create..."*)** | Kiro | P0 | `visualConfigEditors.ts` | 📋 Planejado |
 | **M6.6** | **Natural Language to Shell no Terminal com Gate de Permissões** | Kiro | P0 | `permissionsService.ts` | 📋 Planejado |
 | **M6.7** | **Inline Code Diffs Coloridos (`+`/`-`) na Conversa + `Keep`/`Revert` por Arquivo** | Kiro + Cursor | P0 | `M6.1`, `panel.js` | ✅ Concluído |
@@ -317,9 +317,9 @@ Suportar colagem (`Ctrl+V`) e arraste (Drag & Drop) de screenshots/mockups (PNG,
 - `[NEW]` `extensions/tarot-core/src/test/imageAttachmentService.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] Validação estrita de MIME (`image/png`, `image/jpeg`, `image/webp`) e limite máximo de 10 MB.
-- [ ] Preview seguro em thumbnail (DOM puro, zero `innerHTML`) com botão remover.
-- [ ] Caminho absoluto da imagem repassado aos adaptadores `claude`/`agy`/`codex`.
+- [x] Validação estrita de MIME (`image/png`, `image/jpeg`, `image/webp`) e limite máximo de 10 MB.
+- [x] Preview seguro em thumbnail (DOM puro, zero `innerHTML`) com botão remover.
+- [x] Caminho absoluto da imagem repassado aos adaptadores `claude`/`agy`/`codex`.
 
 ---
 

@@ -69,6 +69,9 @@ export function buildEffectivePrompt(request: AgentRunRequest): string {
 
 	if (request.attachments && request.attachments.length > 0) {
 		const attachmentBlocks = request.attachments.map(att => {
+			if (att.kind === 'image' && att.path) {
+				return `### #Image: ${att.label}\nImage file path: ${att.path}\nInspect this attached image file from disk as visual context for the request.`;
+			}
 			if (att.selection && att.selection.trim().length > 0) {
 				return `### #${att.label}\nPath: ${att.path ?? 'workspace'}\n\`\`\`\n${truncateSection(att.selection, `#${att.label}`)}\n\`\`\``;
 			}

@@ -376,10 +376,19 @@
 
 		list.forEach((att, idx) => {
 			const chip = document.createElement('span');
-			chip.className = 'attachment-chip';
+			const isImage = att.kind === 'image' && typeof att.previewDataUrl === 'string' && /^data:image\/(?:png|jpeg|webp);base64,/i.test(att.previewDataUrl);
+			chip.className = isImage ? 'attachment-chip image-chip' : 'attachment-chip';
+
+			if (isImage) {
+				const img = document.createElement('img');
+				img.className = 'attachment-thumb';
+				img.src = att.previewDataUrl;
+				img.alt = att.label || 'image';
+				chip.appendChild(img);
+			}
 
 			const label = document.createElement('span');
-			label.textContent = `#${att.label}`;
+			label.textContent = isImage ? att.label : `#${att.label}`;
 			chip.appendChild(label);
 
 			const rm = document.createElement('button');
@@ -1392,6 +1401,65 @@
 			toggleAutonomyMenu(false);
 			if (autonomy) {
 				vscode.postMessage({ type: 'setAutonomy', autonomy });
+			}
+		});
+	}
+
+	const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+	const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+	function handleImageFiles(fileList) {
+		if (!fileList || fileList.length === 0) { return false; }
+		let handled = false;
+		for (const file of Array.from(fileList)) {
+			const mime = String(file.type || '').toLowerCase();
+			if (!ALLOWED_IMAGE_MIMES.has(mime)) { continue; }
+			handled = true;
+			if (file.size > MAX_IMAGE_BYTES) {
+				vscode.postMessage({ type: 'attachImage', mimeType: mime, base64Data: '', fileName: file.name });
+				continue;
+			}
+			const reader = new FileReader();
+			reader.onload = () => {
+				if (typeof reader.result === 'string') {
+					vscode.postMessage({
+						type: 'attachImage',
+						mimeType: mime,
+						base64Data: reader.result,
+						fileName: file.name || `paste.${mime.split('/')[1]}`,
+					});
+				}
+			};
+			reader.readAsDataURL(file);
+		}
+		return handled;
+	}
+
+	promptInput.addEventListener('paste', e => {
+		const dt = e.clipboardData;
+		if (!dt || !dt.files || dt.files.length === 0) { return; }
+		if (handleImageFiles(dt.files)) {
+			e.preventDefault();
+		}
+	});
+
+	const composerCardEl = document.querySelector('.composer-card');
+	if (composerCardEl) {
+		composerCardEl.addEventListener('dragover', e => {
+			if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+				e.preventDefault();
+				composerCardEl.classList.add('drag-over');
+			}
+		});
+		composerCardEl.addEventListener('dragleave', () => {
+			composerCardEl.classList.remove('drag-over');
+		});
+		composerCardEl.addEventListener('drop', e => {
+			composerCardEl.classList.remove('drag-over');
+			if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+				if (handleImageFiles(e.dataTransfer.files)) {
+					e.preventDefault();
+				}
 			}
 		});
 	}

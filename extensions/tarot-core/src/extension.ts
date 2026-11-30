@@ -227,6 +227,9 @@ export function activate(context: vscode.ExtensionContext): void {
 			getActiveAutonomy: () => agentPanelProvider.getAutonomy(),
 			getSlashCommands: () => agentPanelProvider.getSlashCommands(),
 			runSlashCommand: async rawCmd => { await agentPanelProvider.runSlashCommand(rawCmd); },
+			getAttachments: () => agentPanelProvider.getAttachments(),
+			attachImage: payload => agentPanelProvider.attachImagePayload(payload),
+			removeAttachment: index => agentPanelProvider.removeAttachmentAt(index),
 		},
 	);
 
