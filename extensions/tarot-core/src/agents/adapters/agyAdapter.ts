@@ -5,6 +5,7 @@
 
 import * as vscode from 'vscode';
 import { execSimple, resolveBinaryPath, spawnStreaming } from '../processRunner';
+import { detectAdapterBinary } from './detectBinary';
 import { buildEffectivePrompt } from '../promptBuilder';
 import { AgentAdapter, AgentEvent, AgentModelOption, AgentRunRequest, AgentStatus } from '../types';
 import { createAgyStreamParseState, parseAgyStreamLine } from './agyStreamParser';
@@ -18,41 +19,13 @@ export class AgyAdapter implements AgentAdapter {
 	constructor(private readonly getConfiguredPath: () => string) { }
 
 	async detect(): Promise<AgentStatus> {
-		const resolvedPath = await resolveBinaryPath(this.binary, this.getConfiguredPath());
-		if (!resolvedPath) {
-			return {
-				id: this.id,
-				displayName: this.displayName,
-				binary: this.binary,
-				available: false,
-				installHint: this.installHint,
-			};
-		}
-
-		try {
-			const res = await execSimple(resolvedPath, ['--version']);
-			const version = (res.stdout || res.stderr).split('\n')[0]?.trim();
-			return {
-				id: this.id,
-				displayName: this.displayName,
-				binary: this.binary,
-				available: res.exitCode === 0,
-				resolvedPath,
-				version: version || 'installed',
-				installHint: this.installHint,
-				error: res.exitCode !== 0 ? (res.stderr || `Exited with code ${res.exitCode}`) : undefined,
-			};
-		} catch (err) {
-			return {
-				id: this.id,
-				displayName: this.displayName,
-				binary: this.binary,
-				available: false,
-				resolvedPath,
-				installHint: this.installHint,
-				error: err instanceof Error ? err.message : String(err),
-			};
-		}
+		return detectAdapterBinary({
+			id: this.id,
+			displayName: this.displayName,
+			binary: this.binary,
+			installHint: this.installHint,
+			configuredPath: this.getConfiguredPath(),
+		});
 	}
 
 	async listModels(): Promise<readonly AgentModelOption[]> {

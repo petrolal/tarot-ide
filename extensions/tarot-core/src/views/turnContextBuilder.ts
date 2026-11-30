@@ -12,12 +12,14 @@ import { TarotMcpConfigService } from '../mcp/mcpConfigService';
 import { matchPowersForPrompt, TarotPowersService } from '../powers/powersService';
 import { resolveSkillsForPrompt, TarotSkillsService } from '../skills/skillsService';
 import { TarotSteeringService } from '../steering/steeringService';
+import { TurnDiscoveryCache } from './turnDiscoveryCache';
 
 export interface TurnContextDependencies {
 	readonly steeringService: TarotSteeringService;
 	readonly powersService: TarotPowersService;
 	readonly skillsService: TarotSkillsService;
 	readonly mcpConfigService: TarotMcpConfigService;
+	readonly discoveryCache?: TurnDiscoveryCache;
 }
 
 export interface TurnContextInput {
@@ -46,17 +48,43 @@ export async function assembleTurnSystemContext(
 	const isTrusted = vscode.workspace.isTrusted;
 	const wsRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 
-	const steeringResolution = isTrusted
-		? await deps.steeringService.resolveForTurn({
-			workspaceRoot: wsRoot,
-			prompt: input.prompt,
-			activeFiles: [...input.activeFiles],
-			attachments: [...input.attachments],
-		})
-		: { applied: [] };
+	const activeProfile = input.activeProfile;
+	const fileResourcePromises = (
+		isTrusted && activeProfile && activeProfile.origin !== 'builtIn'
+		&& activeProfile.resources && activeProfile.resources.length > 0 && input.workspaceRoot
+	)
+		? activeProfile.resources
+			.filter(resUri => resUri.startsWith('file://'))
+			.map(async (resUri) => {
+				const rootAbs = path.resolve(input.workspaceRoot!);
+				const rel = resUri.slice('file://'.length).replace(/^\/+/, '');
+				const target = path.resolve(rootAbs, rel);
+				if (!target.startsWith(rootAbs + path.sep)) {
+					return undefined;
+				}
+				const text = await fs.readFile(target, 'utf8').catch(() => undefined);
+				return text ? `\n#### Resource: ${rel}\n${text.slice(0, 8_000)}` : undefined;
+			})
+		: [];
+
+	const [steeringResolution, discoveredPowers, resolvedResources] = await Promise.all([
+		isTrusted
+			? deps.steeringService.resolveForTurn({
+				workspaceRoot: wsRoot,
+				prompt: input.prompt,
+				activeFiles: [...input.activeFiles],
+				attachments: [...input.attachments],
+			})
+			: Promise.resolve({ applied: [], formattedContext: undefined as string | undefined }),
+		isTrusted && activeProfile?.includePowers !== false
+			? (deps.discoveryCache
+				? deps.discoveryCache.getPowers(deps.powersService, wsRoot, isTrusted)
+				: deps.powersService.discover(wsRoot, isTrusted))
+			: Promise.resolve(undefined),
+		Promise.all(fileResourcePromises),
+	]);
 
 	const systemContextSections: string[] = [];
-	const activeProfile = input.activeProfile;
 	if (activeProfile && activeProfile.origin !== 'builtIn') {
 		const lines: string[] = [`### Active Custom Agent: ${activeProfile.name} (${activeProfile.origin})`];
 		if (activeProfile.tools && activeProfile.tools.length > 0) {
@@ -68,20 +96,9 @@ export async function assembleTurnSystemContext(
 		if (activeProfile.prompt) {
 			lines.push(activeProfile.prompt);
 		}
-		// Inject declared `file://` resources (strictly confined to workspaceRoot when trusted).
-		if (isTrusted && activeProfile.resources && activeProfile.resources.length > 0 && input.workspaceRoot) {
-			const rootAbs = path.resolve(input.workspaceRoot);
-			for (const resUri of activeProfile.resources) {
-				if (resUri.startsWith('file://')) {
-					const rel = resUri.slice('file://'.length).replace(/^\/+/, '');
-					const target = path.resolve(rootAbs, rel);
-					if (target.startsWith(rootAbs + path.sep)) {
-						const text = await fs.readFile(target, 'utf8').catch(() => undefined);
-						if (text) {
-							lines.push(`\n#### Resource: ${rel}\n${text.slice(0, 8_000)}`);
-						}
-					}
-				}
+		for (const block of resolvedResources) {
+			if (block) {
+				lines.push(block);
 			}
 		}
 		systemContextSections.push(lines.join('\n'));
@@ -92,13 +109,22 @@ export async function assembleTurnSystemContext(
 	}
 
 	if (isTrusted) {
-		const powerActivation = activeProfile?.includePowers !== false
-			? matchPowersForPrompt(await deps.powersService.discover(wsRoot, isTrusted), input.prompt)
+		const powerActivation = discoveredPowers
+			? matchPowersForPrompt(discoveredPowers, input.prompt)
 			: { activePowers: [], skills: [], mcpServers: [] };
 		if (powerActivation.summaryContext) {
 			systemContextSections.push(powerActivation.summaryContext);
 		}
-		const skills = await deps.skillsService.discover(wsRoot, isTrusted, powerActivation.skills);
+		const [skills, mcpResult] = await Promise.all([
+			deps.discoveryCache
+				? deps.discoveryCache.getSkills(deps.skillsService, wsRoot, isTrusted, powerActivation.skills)
+				: deps.skillsService.discover(wsRoot, isTrusted, powerActivation.skills),
+			activeProfile?.includeMcpJson !== false
+				? (deps.discoveryCache
+					? deps.discoveryCache.getMcp(deps.mcpConfigService, wsRoot, isTrusted, powerActivation.mcpServers)
+					: deps.mcpConfigService.discover(wsRoot, isTrusted, powerActivation.mcpServers))
+				: Promise.resolve(undefined),
+		]);
 		const profileSkillIds = (activeProfile?.resources ?? [])
 			.filter(r => r.startsWith('skill://'))
 			.map(r => r.slice('skill://'.length).trim())
@@ -113,9 +139,8 @@ export async function assembleTurnSystemContext(
 		if (skillsResolution.activeContext) {
 			systemContextSections.push(skillsResolution.activeContext);
 		}
-		if (activeProfile?.includeMcpJson !== false) {
-			const { servers } = await deps.mcpConfigService.discover(wsRoot, isTrusted, powerActivation.mcpServers);
-			const enabledServers = servers.filter(s => s.enabled);
+		if (mcpResult) {
+			const enabledServers = mcpResult.servers.filter(s => s.enabled);
 			if (enabledServers.length > 0) {
 				systemContextSections.push(`Configured MCP Servers: ${enabledServers.map(s => `${s.name} (${s.transport})`).join(', ')}`);
 			}

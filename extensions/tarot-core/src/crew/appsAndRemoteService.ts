@@ -6,6 +6,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { execSimple, resolveBinaryPath } from '../agents/processRunner';
+import { sanitizeSlug } from '../common/ids';
 
 export interface CrewAppAction {
 	readonly id: string;
@@ -30,10 +31,6 @@ export interface RemoteSshProfile {
 	readonly user?: string;
 	readonly port?: number;
 	readonly remoteCrewDir: string;
-}
-
-function sanitizeSlug(raw: string): string {
-	return raw.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^\.+/, '');
 }
 
 /** Validates SSH host/user/dir fields to prevent option injection (`-o`, `--`) and shell metacharacters. */

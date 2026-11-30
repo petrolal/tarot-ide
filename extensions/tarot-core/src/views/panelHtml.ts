@@ -3,21 +3,13 @@
  *  Licensed under the GNU General Public License v3.0 (GPL-3.0). See LICENSE and NOTICE.md.
  *--------------------------------------------------------------------------------------------*/
 
-import * as crypto from 'node:crypto';
 import * as vscode from 'vscode';
+import { escapeHtml } from '../common/html';
+import { createNonce } from '../common/ids';
 import { getPanelStrings } from './panelStrings';
 
-function escapeHtml(value: string): string {
-	return value
-		.replace(/&/g, '&amp;')
-		.replace(/</g, '&lt;')
-		.replace(/>/g, '&gt;')
-		.replace(/"/g, '&quot;')
-		.replace(/'/g, '&#39;');
-}
-
 export function buildAgentPanelHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
-	const nonce = crypto.randomBytes(16).toString('base64');
+	const nonce = createNonce();
 	const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'webview', 'panel.css'));
 	const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'webview', 'panel.js'));
 	const arcanaArt = (file: string) => webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'arcana', file)).toString();

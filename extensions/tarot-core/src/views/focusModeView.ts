@@ -3,9 +3,10 @@
  *  Licensed under the GNU General Public License v3.0 (GPL-3.0). See LICENSE and NOTICE.md.
  *--------------------------------------------------------------------------------------------*/
 
-import * as crypto from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { escapeHtml } from '../common/html';
+import { createNonce } from '../common/ids';
 import { AgentRuntimeManager } from '../agents/runtimeManager';
 import { TarotSessionStore } from '../agents/sessionStore';
 import { AgentId, AgentMode, AutonomyMode } from '../agents/types';
@@ -28,15 +29,6 @@ export interface FocusModeActions {
 	readonly getRunningSessionId: () => string | undefined;
 	readonly getActiveMode: () => AgentMode;
 	readonly getActiveAutonomy: () => AutonomyMode;
-}
-
-function escapeHtml(value: string): string {
-	return value
-		.replace(/&/g, '&amp;')
-		.replace(/</g, '&lt;')
-		.replace(/>/g, '&gt;')
-		.replace(/"/g, '&quot;')
-		.replace(/'/g, '&#39;');
 }
 
 /**
@@ -329,7 +321,7 @@ export class TarotFocusModeManager implements vscode.Disposable {
 	}
 
 	private buildHtml(webview: vscode.Webview): string {
-		const nonce = crypto.randomBytes(16).toString('base64');
+		const nonce = createNonce();
 		const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, 'media', 'webview', 'focusMode.css'));
 		const mdUri = webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, 'media', 'webview', 'safeMarkdown.js'));
 		const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, 'media', 'webview', 'focusMode.js'));

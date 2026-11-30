@@ -3,7 +3,7 @@
  *  Licensed under the GNU General Public License v3.0 (GPL-3.0). See LICENSE and NOTICE.md.
  *--------------------------------------------------------------------------------------------*/
 
-import * as crypto from 'node:crypto';
+import { createNonce } from '../common/ids';
 import * as vscode from 'vscode';
 import { AgentRuntimeManager } from '../agents/runtimeManager';
 import {
@@ -213,7 +213,7 @@ export class TarotSubagentsDagPanel implements vscode.Disposable {
 	}
 
 	private buildHtml(webview: vscode.Webview): string {
-		const nonce = crypto.randomBytes(16).toString('base64');
+		const nonce = createNonce();
 		const csp = [
 			`default-src 'none'`,
 			`style-src ${webview.cspSource} 'nonce-${nonce}'`,

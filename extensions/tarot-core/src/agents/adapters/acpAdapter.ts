@@ -6,7 +6,8 @@
 import { spawn } from 'node:child_process';
 import * as vscode from 'vscode';
 import { AcpCatalogEntry } from '../agentCatalog';
-import { execSimple, resolveBinaryPath } from '../processRunner';
+import { resolveBinaryPath } from '../processRunner';
+import { detectAdapterBinary } from './detectBinary';
 import { buildEffectivePrompt } from '../promptBuilder';
 import { AgentAdapter, AgentEvent, AgentId, AgentRunRequest, AgentStatus } from '../types';
 import { JsonRpcMessage, parseAcpSessionUpdate, resolveAcpPermissionOption } from './acpParser';
@@ -39,40 +40,14 @@ export class AcpAgentAdapter implements AgentAdapter {
 	}
 
 	async detect(): Promise<AgentStatus> {
-		const resolvedPath = await resolveBinaryPath(this.binary);
-		if (!resolvedPath) {
-			return {
-				id: this.id,
-				displayName: this.displayName,
-				binary: this.binary,
-				available: false,
-				installHint: this.installHint,
-			};
-		}
-		try {
-			const res = await execSimple(resolvedPath, this.entry.versionArgs);
-			const version = (res.stdout || res.stderr).split('\n')[0]?.trim();
-			return {
-				id: this.id,
-				displayName: this.displayName,
-				binary: this.binary,
-				available: res.exitCode === 0,
-				resolvedPath,
-				version: version ? `${version} (ACP)` : 'ACP',
-				installHint: this.installHint,
-				error: res.exitCode !== 0 ? (res.stderr || `Exited with code ${res.exitCode}`) : undefined,
-			};
-		} catch (err) {
-			return {
-				id: this.id,
-				displayName: this.displayName,
-				binary: this.binary,
-				available: false,
-				resolvedPath,
-				installHint: this.installHint,
-				error: err instanceof Error ? err.message : String(err),
-			};
-		}
+		return detectAdapterBinary({
+			id: this.id,
+			displayName: this.displayName,
+			binary: this.binary,
+			installHint: this.installHint,
+			versionArgs: this.entry.versionArgs,
+			formatVersion: (raw) => raw ? `${raw} (ACP)` : 'ACP',
+		});
 	}
 
 	async run(request: AgentRunRequest, onEvent: (event: AgentEvent) => void, token: vscode.CancellationToken): Promise<void> {

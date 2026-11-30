@@ -49,9 +49,12 @@ import { computeTaskCheckpointKey, recordTaskCheckpoint } from '../specs/specTas
 import { markTaskCompletedInFile, SpecTask } from '../specs/taskParser';
 import { runTaskWaves } from '../specs/taskRunner';
 import { TarotSteeringService } from '../steering/steeringService';
+import { ManualSteeringCommand, resolveDynamicCatalogs } from './dynamicCatalogResolver';
 import { buildAgentPanelHtml } from './panelHtml';
 import { isWebviewIncomingMessage, WebviewIncomingMessage } from './panelProtocol';
+import { dispatchSlashCommand } from './slashCommandDispatcher';
 import { assembleTurnSystemContext } from './turnContextBuilder';
+import { TurnDiscoveryCache } from './turnDiscoveryCache';
 
 const SELECTED_MODEL_STATE_KEY = 'tarot.selectedModel';
 const SELECTED_EFFORT_STATE_KEY = 'tarot.selectedEffort';
@@ -71,12 +74,13 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	private availableModels: readonly AgentModelOption[] = [];
 	private agentProfiles: CustomAgentProfile[] = [...BUILT_IN_AGENT_PROFILES];
 	private activeProfileId = 'default';
-	private manualSteeringCommands: Array<{ command: string; id: string; description: string }> = [];
+	private manualSteeringCommands: ManualSteeringCommand[] = [];
 	private attachments: AttachedContext[] = [];
 	private changedFiles: ChangedFileInfo[] = [];
 	private activeCancellation: vscode.CancellationTokenSource | undefined;
 	private runningSessionId: string | undefined;
 	private readonly queuedHookPrompts: string[] = [];
+	private readonly turnDiscoveryCache = new TurnDiscoveryCache();
 	private reviewSessionService: TarotReviewSessionService | undefined;
 	private lastActiveFileEditor: vscode.TextEditor | undefined;
 	private autoContextDismissedForPath: string | undefined;
@@ -142,10 +146,24 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		} else {
 			this.lastActiveFileEditor = vscode.window.visibleTextEditors.find(e => e.document.uri.scheme === 'file');
 		}
+		const discoveryWatcher = vscode.workspace.createFileSystemWatcher('**/.tarot/{powers/**,skills/**,settings/mcp.json}');
+		const invalidateDiscovery = (uri: vscode.Uri) => {
+			this.turnDiscoveryCache.invalidateForPath(uri.fsPath);
+		};
 		this.disposables.push(
+			discoveryWatcher,
+			discoveryWatcher.onDidCreate(invalidateDiscovery),
+			discoveryWatcher.onDidChange(invalidateDiscovery),
+			discoveryWatcher.onDidDelete(invalidateDiscovery),
+			vscode.workspace.onDidChangeWorkspaceFolders(() => {
+				this.turnDiscoveryCache.invalidate();
+			}),
 			this.runtimeManager.onDidChangeAgents(() => { void this.refreshAvailableModels().then(() => this.postState()); }),
 			this.runtimeManager.onDidChangeActiveAgent(() => { void this.refreshAvailableModels().then(() => this.postState()); }),
-			vscode.workspace.onDidGrantWorkspaceTrust(() => { void this.refreshDynamicCatalogs().then(() => this.postState()); }),
+			vscode.workspace.onDidGrantWorkspaceTrust(() => {
+				this.turnDiscoveryCache.invalidate();
+				void this.refreshDynamicCatalogs().then(() => this.postState());
+			}),
 			vscode.window.onDidChangeActiveTextEditor(editor => {
 				if (editor && editor.document.uri.scheme === 'file') {
 					const nextPath = editor.document.uri.fsPath;
@@ -1276,87 +1294,27 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	}
 
 	private async handleSlashCommand(rawCmd: string): Promise<void> {
-		const trimmed = rawCmd.trim();
-		const spaceIdx = trimmed.search(/\s/);
-		const cmd = (spaceIdx === -1 ? trimmed : trimmed.slice(0, spaceIdx)).toLowerCase();
-		const args = spaceIdx === -1 ? '' : trimmed.slice(spaceIdx + 1).trim();
 		const activeAgent = this.runtimeManager.getActiveAgentId();
-		switch (cmd) {
-			case '/spec':
-				await vscode.commands.executeCommand('tarot.specs.create');
-				break;
-			case '/quick-spec':
-				await vscode.commands.executeCommand('tarot.specs.quickSpec');
-				break;
-			case '/generate-spec':
-				await this.generateSpecFromActiveSession();
-				break;
-			case '/bugfix':
-				await vscode.commands.executeCommand('tarot.specs.create');
-				break;
-			case '/plan':
-				await this.setMode('plan');
-				break;
-			case '/steering':
-				await vscode.commands.executeCommand('tarot.steering.generate');
-				break;
-			case '/focus':
-				await this.toggleAgentFocusMode();
-				break;
-			case '/clear':
+		await dispatchSlashCommand(rawCmd, {
+			isTrusted: vscode.workspace.isTrusted,
+			workspaceRoot: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+			executeCommand: async (commandId: string) => {
+				await vscode.commands.executeCommand(commandId);
+			},
+			generateSpecFromActiveSession: () => this.generateSpecFromActiveSession(),
+			setMode: (mode: AgentMode) => this.setMode(mode),
+			toggleAgentFocusMode: () => this.toggleAgentFocusMode(),
+			clearSession: () => {
 				this.sessionStore.createSession(activeAgent, this.mode, this.autonomy);
 				this.attachments = [];
 				this.postState();
-				break;
-			case '/workflow-run':
-				await vscode.commands.executeCommand('tarot.workflows.run');
-				break;
-			case '/review': {
-				const diffAtt = await resolveContextProvider('gitDiff');
-				const probAtt = await resolveContextProvider('problems');
-				if (diffAtt) {
-					this.addAttachment(diffAtt);
-				}
-				if (probAtt) {
-					this.addAttachment(probAtt);
-				}
-				await this.runPrompt('Revise as alterações atuais (#Git Diff) e quaisquer erros em #Problems. Aponte bugs, riscos de segurança e melhorias objetivas.');
-				break;
-			}
-			default: {
-				if (!cmd.startsWith('/') || !vscode.workspace.isTrusted) {
-					return;
-				}
-				const targetId = cmd.slice(1);
-				const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-				const skills = await this.skillsService.discover(root, vscode.workspace.isTrusted);
-				const matchedSkill = skills.find(s => s.id.toLowerCase() === targetId || s.name.toLowerCase() === targetId);
-				if (matchedSkill) {
-					const promptToRun = args || `Aplique a skill "${matchedSkill.name}" (/${matchedSkill.id}).`;
-					await this.runPrompt(promptToRun, {
-						displayPrompt: args ? `/${matchedSkill.id} ${args}` : `/${matchedSkill.id}`,
-						explicitSkillIds: [matchedSkill.id],
-					});
-					return;
-				}
-				const docs = await this.steeringService.discover(root);
-				const matched = docs.find(d => (d.inclusion === 'manual' || d.inclusion === 'auto') && d.id.toLowerCase() === targetId);
-				if (!matched) {
-					return;
-				}
-				this.addAttachment({
-					kind: 'steering',
-					label: matched.fileName,
-					path: matched.filePath,
-					content: matched.body,
-				});
-				const promptToRun = args || `Siga as instruções de steering em ${matched.fileName}.`;
-				await this.runPrompt(promptToRun, {
-					displayPrompt: args ? `/${matched.id} ${args}` : `/${matched.id}`,
-				});
-				break;
-			}
-		}
+			},
+			resolveContextProvider: (kind) => resolveContextProvider(kind),
+			addAttachment: (att) => this.addAttachment(att),
+			runPrompt: (prompt, options) => this.runPrompt(prompt, options),
+			discoverSkills: (root, trusted) => this.skillsService.discover(root, trusted),
+			discoverSteering: (root) => this.steeringService.discover(root),
+		});
 	}
 
 	private async selectAgentProfile(profileId: string): Promise<void> {
@@ -1606,6 +1564,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				powersService: this.powersService,
 				skillsService: this.skillsService,
 				mcpConfigService: this.mcpConfigService,
+				discoveryCache: this.turnDiscoveryCache,
 			},
 			{
 				workspaceRoot,
@@ -1889,50 +1848,17 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	}
 
 	private async refreshDynamicCatalogs(): Promise<void> {
-		if (!vscode.workspace.isTrusted) {
-			this.agentProfiles = [...BUILT_IN_AGENT_PROFILES];
-			this.manualSteeringCommands = [];
-			return;
-		}
 		const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-		this.agentProfiles = await this.customAgentService.discover(root, vscode.workspace.isTrusted);
-
-		const seen = new Set<string>();
-		const list: Array<{ command: string; id: string; description: string }> = [];
-
-		// Skills invoked via `/<id>` (M3.8b)
-		const skills = await this.skillsService.discover(root, vscode.workspace.isTrusted);
-		for (const skill of skills) {
-			const key = skill.id.toLowerCase();
-			if (seen.has(key)) {
-				continue;
-			}
-			seen.add(key);
-			list.push({
-				command: `/${skill.id}`,
-				id: skill.id,
-				description: skill.description ? `[skill] ${skill.description}` : `[skill] ${skill.name}`,
-			});
-		}
-
-		// Manual and auto steering docs invoked via `/<id>` (M3.8b)
-		const docs = await this.steeringService.discover(root);
-		for (const doc of docs) {
-			if (doc.inclusion !== 'manual' && doc.inclusion !== 'auto') {
-				continue;
-			}
-			const key = doc.id.toLowerCase();
-			if (seen.has(key)) {
-				continue;
-			}
-			seen.add(key);
-			list.push({
-				command: `/${doc.id}`,
-				id: doc.id,
-				description: doc.description || doc.fileName,
-			});
-		}
-		this.manualSteeringCommands = list;
+		const snapshot = await resolveDynamicCatalogs(
+			{
+				discoverCustomAgents: (wsRoot, trusted) => this.customAgentService.discover(wsRoot, trusted),
+				discoverSkills: (wsRoot, trusted) => this.skillsService.discover(wsRoot, trusted),
+				discoverSteering: (wsRoot) => this.steeringService.discover(wsRoot),
+			},
+			{ workspaceRoot: root, trusted: vscode.workspace.isTrusted },
+		);
+		this.agentProfiles = snapshot.agentProfiles;
+		this.manualSteeringCommands = snapshot.manualSteeringCommands;
 	}
 
 	/**

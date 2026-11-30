@@ -139,11 +139,9 @@ export class TarotHeartbeatService {
 		},
 	): Promise<HeartbeatTickRecord> {
 		const config = await this.loadConfig(workspaceRoot);
-		const results: HeartbeatCheckResult[] = [];
-
-		for (const check of config.checks) {
-			results.push(await this.executeCheck(workspaceRoot, check, options?.checkCommandAllowed));
-		}
+		const results = await Promise.all(
+			config.checks.map(check => this.executeCheck(workspaceRoot, check, options?.checkCommandAllowed)),
+		);
 
 		const overall: HeartbeatTickRecord['status'] = results.some(r => r.status === 'error')
 			? 'error'

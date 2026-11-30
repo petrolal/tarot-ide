@@ -235,27 +235,27 @@ export class TarotReviewSessionService implements vscode.CodeLensProvider, vscod
 		entries: readonly CheckpointDiffEntry[],
 		maxFiles = 5,
 	): Promise<InlineDiffCard[]> {
-		const cards: InlineDiffCard[] = [];
-		for (const entry of entries.slice(0, maxFiles)) {
+		return Promise.all(entries.slice(0, maxFiles).map(async (entry): Promise<InlineDiffCard> => {
 			const file: PendingReviewFile = {
 				relativePath: entry.relativePath.replace(/\\/g, '/'),
 				status: entry.status,
 				backupAbsPath: entry.backupAbsPath,
 			};
-			const beforeText = await this.beforeProvider.getBeforeContent(cwd, checkpointId, file);
-			const afterText = await this.readWorkingText(cwd, file);
+			const [beforeText, afterText] = await Promise.all([
+				this.beforeProvider.getBeforeContent(cwd, checkpointId, file),
+				this.readWorkingText(cwd, file),
+			]);
 			const hunks = computeDiffHunks(beforeText, afterText);
 			const stats = countDiffStats(hunks);
 			const previewHunks = buildInlineDiffPreviewHunks(beforeText, afterText, 2, 32);
-			cards.push({
+			return {
 				relativePath: file.relativePath,
 				status: file.status,
 				added: stats.added,
 				removed: stats.removed,
 				hunks: previewHunks,
-			});
-		}
-		return cards;
+			};
+		}));
 	}
 
 	/**
@@ -263,22 +263,23 @@ export class TarotReviewSessionService implements vscode.CodeLensProvider, vscod
 	 * working identically in Git and non-Git workspaces.
 	 */
 	async getPendingChangedFileStats(): Promise<ChangedFileInfo[]> {
-		if (!this.state) {
+		const state = this.state;
+		if (!state) {
 			return [];
 		}
-		const results: ChangedFileInfo[] = [];
-		for (const file of this.state.pending) {
-			const beforeText = await this.beforeProvider.getBeforeContent(this.state.cwd, this.state.checkpointId, file);
-			const afterText = await this.readWorkingText(this.state.cwd, file);
+		return Promise.all(state.pending.map(async (file): Promise<ChangedFileInfo> => {
+			const [beforeText, afterText] = await Promise.all([
+				this.beforeProvider.getBeforeContent(state.cwd, state.checkpointId, file),
+				this.readWorkingText(state.cwd, file),
+			]);
 			const stats = countDiffStats(computeDiffHunks(beforeText, afterText));
-			results.push({
+			return {
 				relativePath: file.relativePath,
 				status: file.status === 'added' ? 'A' : file.status === 'deleted' ? 'D' : 'M',
 				added: stats.added,
 				removed: stats.removed,
-			});
-		}
-		return results;
+			};
+		}));
 	}
 
 	async startReview(

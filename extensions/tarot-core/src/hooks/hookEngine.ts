@@ -213,11 +213,13 @@ export class TarotHookEngine {
 	 * passes a real root while `trusted` is `false`, as defense in depth.
 	 */
 	async discoverFiles(workspaceRoot: string | undefined, trusted: boolean): Promise<DiscoveredHookFile[]> {
-		const files: DiscoveredHookFile[] = [];
-		files.push(...await this.readHooksDirectory(this.getGlobalHooksDir(), 'global'));
-		if (workspaceRoot && trusted) {
-			files.push(...await this.readHooksDirectory(this.getWorkspaceHooksDir(workspaceRoot), 'workspace'));
-		}
+		const [globalFiles, workspaceFiles] = await Promise.all([
+			this.readHooksDirectory(this.getGlobalHooksDir(), 'global'),
+			workspaceRoot && trusted
+				? this.readHooksDirectory(this.getWorkspaceHooksDir(workspaceRoot), 'workspace')
+				: Promise.resolve<DiscoveredHookFile[]>([]),
+		]);
+		const files = [...globalFiles, ...workspaceFiles];
 		this.reportFileErrors(files);
 		return files;
 	}
@@ -257,18 +259,16 @@ export class TarotHookEngine {
 			const entries = await fs.readdir(dirPath, { withFileTypes: true });
 			const jsonFiles = entries.filter(e => e.isFile() && e.name.endsWith('.json')).sort((a, b) => a.name.localeCompare(b.name));
 
-			const results: DiscoveredHookFile[] = [];
-			for (const entry of jsonFiles) {
+			return await Promise.all(jsonFiles.map(async (entry): Promise<DiscoveredHookFile> => {
 				const fullPath = path.join(dirPath, entry.name);
 				try {
 					const raw = JSON.parse(await fs.readFile(fullPath, 'utf8'));
 					const parsed = parseHookFile(raw, fullPath, scope);
-					results.push({ sourceFile: fullPath, scope, hooks: parsed.hooks, errors: parsed.errors, migrated: parsed.migrated });
+					return { sourceFile: fullPath, scope, hooks: parsed.hooks, errors: parsed.errors, migrated: parsed.migrated };
 				} catch (err) {
-					results.push({ sourceFile: fullPath, scope, hooks: [], errors: [err instanceof Error ? err.message : String(err)], migrated: false });
+					return { sourceFile: fullPath, scope, hooks: [], errors: [err instanceof Error ? err.message : String(err)], migrated: false };
 				}
-			}
-			return results;
+			}));
 		} catch {
 			return [];
 		}

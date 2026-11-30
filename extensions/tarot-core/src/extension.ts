@@ -1092,13 +1092,18 @@ export function activate(context: vscode.ExtensionContext): void {
 		outputChannel?.appendLine(`[Agents] Initial refresh failed: ${err instanceof Error ? err.message : String(err)}`);
 	});
 
-	// Kiro-style Agent-First startup: reveal Tarot Agent in Secondary Side Bar by default
+	// Kiro-style Agent-First startup: reveal Tarot Agent in Secondary Side Bar by default.
+	// Deferred to the next microtask after `activate()` finishes registering views/commands
+	// instead of relying on an arbitrary setTimeout delay (TD-23).
 	const openOnStartup = vscode.workspace.getConfiguration('tarot.ui').get<boolean>('openAgentPanelOnStartup', true);
 	if (openOnStartup) {
-		const startupTimer = setTimeout(() => {
-			void Promise.resolve(vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`)).catch(() => undefined);
-		}, 400);
-		context.subscriptions.push(new vscode.Disposable(() => clearTimeout(startupTimer)));
+		let disposed = false;
+		context.subscriptions.push(new vscode.Disposable(() => { disposed = true; }));
+		queueMicrotask(() => {
+			if (!disposed) {
+				void Promise.resolve(vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`)).catch(() => undefined);
+			}
+		});
 	}
 }
 

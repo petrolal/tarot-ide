@@ -7,6 +7,7 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { sanitizeSlug } from '../common/ids';
 import { hybridRankDocuments } from './semanticIndex';
 
 export type CrewScope = 'workspace' | 'global';
@@ -81,10 +82,6 @@ const INDEXABLE_EXTS = new Set([
 	'.md', '.txt', '.ts', '.tsx', '.js', '.jsx', '.json', '.yaml', '.yml',
 	'.py', '.go', '.rs', '.java', '.cs', '.rb', '.php', '.sql', '.sh',
 ]);
-
-function sanitizeSlug(raw: string): string {
-	return raw.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^\.+/, '');
-}
 
 function tokenizeText(text: string): string[] {
 	return text

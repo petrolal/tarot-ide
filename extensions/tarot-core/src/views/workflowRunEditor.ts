@@ -3,7 +3,7 @@
  *  Licensed under the GNU General Public License v3.0 (GPL-3.0). See LICENSE and NOTICE.md.
  *--------------------------------------------------------------------------------------------*/
 
-import * as crypto from 'node:crypto';
+import { createNonce } from '../common/ids';
 import * as vscode from 'vscode';
 import { TarotWorkflowRunStore } from '../workflows/runStore';
 import { WorkflowRecipe, WorkflowRunState } from '../workflows/workflowTypes';
@@ -139,7 +139,7 @@ export class TarotWorkflowRunEditorManager implements vscode.Disposable {
 	}
 
 	private buildHtml(webview: vscode.Webview, recipeName: string): string {
-		const nonce = crypto.randomBytes(16).toString('base64');
+		const nonce = createNonce();
 		const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, 'media', 'webview', 'workflow.css'));
 		const mdUri = webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, 'media', 'webview', 'safeMarkdown.js'));
 		const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, 'media', 'webview', 'workflow.js'));

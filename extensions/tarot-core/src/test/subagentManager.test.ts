@@ -5,7 +5,7 @@
 
 import * as assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { evaluateSubagentCapability, runSubagentDag, SubagentNode, validateSubagentDag } from '../agents/subagentManager';
+import { evaluateSubagentCapability, matchesReviewLoopTrigger, runSubagentDag, SubagentNode, validateSubagentDag } from '../agents/subagentManager';
 import { PermissionScope } from '../permissions/permissionTypes';
 
 describe('subagentManager.evaluateSubagentCapability', () => {
@@ -93,5 +93,18 @@ describe('subagentManager DAG validation and execution', () => {
 		assert.equal(implRes?.iterations, 2);
 		assert.equal(reviewRes?.iterations, 2);
 		assert.equal(reviewRes?.output, 'APPROVED');
+	});
+
+	it('matches structured review-loop markers without false-positiving on natural prose (TD-22)', () => {
+		assert.equal(matchesReviewLoopTrigger('Summary looks bad.\n[REVIEW_LOOP:NEEDS_FIX]', 'NEEDS_FIX'), true);
+		assert.equal(matchesReviewLoopTrigger('Done [review_loop: trigger=needs_fix ]', 'NEEDS_FIX'), true);
+		assert.equal(matchesReviewLoopTrigger('<tarot-review-loop>{"trigger":"NEEDS_FIX"}</tarot-review-loop>', 'NEEDS_FIX'), true);
+		assert.equal(matchesReviewLoopTrigger('<review_loop trigger="NEEDS_FIX" />', 'NEEDS_FIX'), true);
+		assert.equal(matchesReviewLoopTrigger('```json\n{"verdict": "NEEDS_FIX"}\n```', 'NEEDS_FIX'), true);
+		assert.equal(matchesReviewLoopTrigger('NEEDS_FIX: missing null check', 'NEEDS_FIX'), true);
+
+		// Natural prose mentioning the trigger word must NOT fire the loop
+		assert.equal(matchesReviewLoopTrigger('Everything looks great; no NEEDS_FIX issues were found.', 'NEEDS_FIX'), false);
+		assert.equal(matchesReviewLoopTrigger('Status: APPROVED (previous NEEDS_FIX resolved)', 'NEEDS_FIX'), false);
 	});
 });

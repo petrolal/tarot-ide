@@ -187,6 +187,73 @@ export function validateSubagentDag(nodes: readonly SubagentNode[]): SubagentDag
 }
 
 /**
+ * Builds the canonical structured directive instruction for a sub-agent's review loop.
+ */
+export function formatReviewLoopInstruction(trigger: string): string {
+	return `If changes are required, end your response with the exact marker [REVIEW_LOOP:${trigger.trim()}].`;
+}
+
+/**
+ * Evaluates whether a sub-agent's output explicitly requests a review-loop rerun (TD-22).
+ *
+ * Prefers unambiguous structured markers (`[REVIEW_LOOP:<trigger>]`, `<review_loop>...</review_loop>`,
+ * `<tarot-review-loop>{"trigger":"..."}</tarot-review-loop>`, or trailing JSON verdict objects)
+ * instead of naive substring matching that can false-positive on natural prose.
+ * Also supports a strict line-anchored verdict (`^<trigger>(?:$|:)`) for backwards compatibility.
+ */
+export function matchesReviewLoopTrigger(output: string, trigger: string): boolean {
+	const normalizedTrigger = trigger.trim().toLowerCase();
+	if (!normalizedTrigger || !output) {
+		return false;
+	}
+
+	// 1. Bracket directive: [REVIEW_LOOP:<trigger>] or [REVIEW_LOOP:trigger=<trigger>]
+	const bracketRe = /\[REVIEW_LOOP\s*:\s*(?:trigger\s*=\s*)?([^\]]+)\]/gi;
+	for (const match of output.matchAll(bracketRe)) {
+		if (match[1]?.trim().toLowerCase() === normalizedTrigger) {
+			return true;
+		}
+	}
+
+	// 2. XML tag: <review_loop>...</review_loop> or <tarot-review-loop>...</tarot-review-loop>
+	const xmlTagRe = /<(?:tarot-)?review[_-]loop(?:\s+trigger\s*=\s*["']([^"']+)["']\s*\/?>|\s*>([\s\S]*?)<\/(?:tarot-)?review[_-]loop>)/gi;
+	for (const match of output.matchAll(xmlTagRe)) {
+		const attrVal = match[1]?.trim().toLowerCase();
+		if (attrVal && attrVal === normalizedTrigger) {
+			return true;
+		}
+		const body = match[2]?.trim();
+		if (body) {
+			if (body.toLowerCase() === normalizedTrigger) {
+				return true;
+			}
+			try {
+				const parsed = JSON.parse(body) as Record<string, unknown>;
+				const candidate = parsed.trigger ?? parsed.reviewLoop ?? parsed.verdict;
+				if (typeof candidate === 'string' && candidate.trim().toLowerCase() === normalizedTrigger) {
+					return true;
+				}
+			} catch {
+				// Not JSON; already checked direct text match above.
+			}
+		}
+	}
+
+	// 3. Structured JSON object with trigger/reviewLoop/verdict field (e.g. fenced ```json block)
+	const jsonObjRe = /\{[^{}]*"(?:trigger|reviewLoop|verdict)"\s*:\s*"([^"]+)"[^{}]*\}/gi;
+	for (const match of output.matchAll(jsonObjRe)) {
+		if (match[1]?.trim().toLowerCase() === normalizedTrigger) {
+			return true;
+		}
+	}
+
+	// 4. Strict line-anchored verdict (never mid-sentence prose): e.g. "NEEDS_FIX" or "NEEDS_FIX: ..."
+	const escaped = normalizedTrigger.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	const lineAnchoredRe = new RegExp(`^\\s*${escaped}(?:\\s*:.*|\\s*)$`, 'im');
+	return lineAnchoredRe.test(output);
+}
+
+/**
  * Executes a validated, immutable sub-agent DAG wave-by-wave (nodes in the same wave run in
  * parallel via `Promise.all`), each with isolated context (`outputsByNode` passed explicitly)
  * and optional bounded review loops.
@@ -228,7 +295,7 @@ export async function runSubagentDag(
 					!lastOk
 					|| !loop
 					|| iterations >= loop.maxIterations
-					|| !lastOutput.includes(loop.trigger)
+					|| !matchesReviewLoopTrigger(lastOutput, loop.trigger)
 				) {
 					break;
 				}

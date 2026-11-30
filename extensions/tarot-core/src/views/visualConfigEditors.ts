@@ -3,7 +3,7 @@
  *  Licensed under the GNU General Public License v3.0 (GPL-3.0). See LICENSE and NOTICE.md.
  *--------------------------------------------------------------------------------------------*/
 
-import * as crypto from 'node:crypto';
+import { createNonce } from '../common/ids';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -192,7 +192,7 @@ export class TarotHookVisualEditorPanel implements vscode.Disposable {
 	}
 
 	private buildHtml(webview: vscode.Webview): string {
-		const nonce = crypto.randomBytes(16).toString('base64');
+		const nonce = createNonce();
 		const csp = `default-src 'none'; style-src ${webview.cspSource} 'nonce-${nonce}'; script-src 'nonce-${nonce}';`;
 		return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" />
 <meta http-equiv="Content-Security-Policy" content="${csp}" />${buildBaseStyle(nonce)}</head>
@@ -434,7 +434,7 @@ export class TarotScheduleVisualEditorPanel implements vscode.Disposable {
 	}
 
 	private buildHtml(webview: vscode.Webview): string {
-		const nonce = crypto.randomBytes(16).toString('base64');
+		const nonce = createNonce();
 		const csp = `default-src 'none'; style-src ${webview.cspSource} 'nonce-${nonce}'; script-src 'nonce-${nonce}';`;
 		return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" />
 <meta http-equiv="Content-Security-Policy" content="${csp}" />${buildBaseStyle(nonce)}</head>
@@ -728,7 +728,7 @@ export class TarotMcpVisualEditorPanel implements vscode.Disposable {
 	}
 
 	private buildHtml(webview: vscode.Webview): string {
-		const nonce = crypto.randomBytes(16).toString('base64');
+		const nonce = createNonce();
 		const csp = `default-src 'none'; style-src ${webview.cspSource} 'nonce-${nonce}'; script-src 'nonce-${nonce}';`;
 		return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" />
 <meta http-equiv="Content-Security-Policy" content="${csp}" />${buildBaseStyle(nonce)}</head>
