@@ -666,6 +666,12 @@
         "when": "editorTextFocus && !editorReadonly"
       },
       {
+        "command": "tarot.terminal.nlToShell",
+        "key": "ctrl+shift+k",
+        "mac": "cmd+shift+k",
+        "when": "terminalFocus"
+      },
+      {
         "command": "tarot.review.acceptFile",
         "key": "alt+y",
         "mac": "alt+y",
@@ -1470,12 +1476,6 @@
         "icon": "$(git-compare)"
       },
       {
-        "command": "tarot.editor.inlineEdit",
-        "key": "ctrl+k",
-        "mac": "cmd+k",
-        "when": "editorTextFocus && !editorReadonly"
-      },
-      {
         "command": "tarot.review.acceptFile",
         "title": "%command.review.acceptFile.title%",
         "category": "Tarot IDE",
@@ -1547,6 +1547,12 @@
         "title": "%command.schedule.createNaturalLanguage.title%",
         "category": "Tarot IDE",
         "icon": "$(sparkle)"
+      },
+      {
+        "command": "tarot.terminal.nlToShell",
+        "title": "%command.terminal.nlToShell.title%",
+        "category": "Tarot IDE",
+        "icon": "$(terminal)"
       }
     ],
     "customEditors": [

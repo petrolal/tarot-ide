@@ -19,6 +19,7 @@ import {
 	writeValidatedHookFile,
 	writeValidatedScheduleFile,
 } from './commands/nlConfigGenerator';
+import { registerNlToShellCommand } from './commands/nlToShellCommand';
 import { registerPowersAndSkillsCommands } from './commands/powersAndSkillsCommands';
 import { registerScheduleAndLessonsCommands } from './commands/scheduleAndLessonsCommands';
 import { registerSpecCommands } from './commands/specCommands';
@@ -291,6 +292,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	context.subscriptions.push(
 		focusModeStatusBar,
 		codeActionRegistration,
+		registerNlToShellCommand({ runtimeManager, permissionsService, outputChannel }),
 		subagentsDagPanel,
 		recipePreviewPanel,
 		hookVisualEditor,

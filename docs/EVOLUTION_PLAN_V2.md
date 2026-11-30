@@ -192,7 +192,7 @@
 | **M6.3** | **Inline Quick Edit (`Ctrl+K`) + Quick Fix Agêntico (`Fix with Tarot`)** | Kiro + Cursor | P0 | `M6.1` | ✅ Concluído |
 | **M6.4** | **Colar & Arrastar Imagens no Chat e Focus Mode (`Ctrl+V` / Drag & Drop)** | Kiro | P0 | `panel.js`, `focusMode.js` | ✅ Concluído |
 | **M6.5** | **Criação em Linguagem Natural de Agent Hooks & Schedules (*"Ask Tarot to create..."*)** | Kiro | P0 | `visualConfigEditors.ts` | ✅ Concluído |
-| **M6.6** | **Natural Language to Shell no Terminal com Gate de Permissões** | Kiro | P0 | `permissionsService.ts` | 📋 Planejado |
+| **M6.6** | **Natural Language to Shell no Terminal com Gate de Permissões** | Kiro | P0 | `permissionsService.ts` | ✅ Concluído |
 | **M6.7** | **Inline Code Diffs Coloridos (`+`/`-`) na Conversa + `Keep`/`Revert` por Arquivo** | Kiro + Cursor | P0 | `M6.1`, `panel.js` | ✅ Concluído |
 | **M6.8** | **Comando `/rewind` Interativo por Turno (*Fork* vs *Restore Checkpoint*)** | Kiro | P1 | `M6.2`, `checkpointService.ts` | 📋 Planejado |
 | **M6.9** | **Painéis Redimensionáveis (Drag Handles) + Strip só de Ícones no Focus Mode** | Kiro | P1 | `focusMode.{js,css}` | 📋 Planejado |
@@ -350,8 +350,8 @@ Comando `tarot.terminal.nlToShell` (`Ctrl+Shift+K` no terminal ou Command Palett
 - `[NEW]` `extensions/tarot-core/src/test/nlToShell.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] Comandos `deny` na política de permissões são bloqueados antes de chegar ao terminal.
-- [ ] Preview do comando gerado + botão `Run in Terminal` / `Copy` / `Cancel`.
+- [x] Comandos `deny` na política de permissões são bloqueados antes de chegar ao terminal.
+- [x] Preview do comando gerado + botão `Run in Terminal` / `Copy` / `Cancel`.
 
 ---
 

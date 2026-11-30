@@ -172,5 +172,6 @@
 	"command.editor.explainSelection.title": "Explain Selection with Tarot",
 	"command.editor.refactorSelection.title": "Refactor Selection with Tarot",
 	"command.hooks.createNaturalLanguage.title": "Ask Tarot to Create Hook...",
-	"command.schedule.createNaturalLanguage.title": "Ask Tarot to Create Schedule..."
+	"command.schedule.createNaturalLanguage.title": "Ask Tarot to Create Schedule...",
+	"command.terminal.nlToShell.title": "Natural Language to Shell (Terminal)"
 }
