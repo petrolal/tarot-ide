@@ -43,6 +43,25 @@ export interface SubagentDagRunSummary {
 	readonly results: readonly SubagentNodeResult[];
 }
 
+export interface SubagentStopHookDecision {
+	/** Extra validation context or follow-up instructions appended to the node output before returning to parent/dependents. */
+	readonly extraContext?: string;
+	/** When true (e.g., a `SubagentStop` hook returned exit code 2), marks the sub-agent node as failed. */
+	readonly blocked?: boolean;
+	readonly blockReason?: string;
+}
+
+export interface RunSubagentDagOptions {
+	/**
+	 * Invoked after each sub-agent finishes (before returning to parent/dependents), enabling
+	 * `SubagentStop` hooks (M6.14b) without coupling this pure module to `vscode`.
+	 */
+	readonly onSubagentStop?: (
+		node: SubagentNode,
+		result: SubagentNodeResult,
+	) => Promise<SubagentStopHookDecision | void> | SubagentStopHookDecision | void;
+}
+
 /**
  * Composes the effective permission policy for a sub-agent: the sub-agent's own `permissions`
  * are added as an `agent` scope alongside all parent scopes. Because `policyEngine` uses
@@ -261,6 +280,7 @@ export function matchesReviewLoopTrigger(output: string, trigger: string): boole
 export async function runSubagentDag(
 	nodes: readonly SubagentNode[],
 	executor: (node: SubagentNode, dependencyOutputs: ReadonlyMap<string, string>) => Promise<{ ok: boolean; output: string }>,
+	options?: RunSubagentDagOptions,
 ): Promise<SubagentDagRunSummary> {
 	const validation = validateSubagentDag(nodes);
 	if (!validation.valid) {
@@ -317,12 +337,32 @@ export async function runSubagentDag(
 				}
 			}
 
-			resultsById.set(node.id, {
+			let finalResult: SubagentNodeResult = {
 				id: node.id,
 				status: lastOk ? 'succeeded' : 'failed',
 				output: lastOutput,
 				iterations,
-			});
+			};
+
+			if (options?.onSubagentStop) {
+				const decision = await options.onSubagentStop(node, finalResult);
+				if (decision?.blocked) {
+					const reason = decision.blockReason?.trim();
+					finalResult = {
+						...finalResult,
+						status: 'failed',
+						output: reason ? `${finalResult.output}\n\n[SubagentStop blocked] ${reason}`.trim() : finalResult.output,
+					};
+				} else if (decision?.extraContext?.trim()) {
+					finalResult = {
+						...finalResult,
+						output: `${finalResult.output}\n\n${decision.extraContext.trim()}`.trim(),
+					};
+				}
+				outputs.set(node.id, finalResult.output);
+			}
+
+			resultsById.set(node.id, finalResult);
 		}));
 	}
 

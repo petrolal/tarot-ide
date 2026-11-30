@@ -60,7 +60,7 @@ export function buildNlHookPrompt(description: string): string {
 		'}',
 		'```',
 		'',
-		'Triggers válidos: `PostFileCreate`, `PostFileSave`, `PostFileDelete`, `PromptSubmit`, `Stop`, `PreToolUse`, `PostToolUse`, `PermissionRequest`, `SessionStart`, `SessionEnd`, `PreCompaction`, `PostCompaction`, `PreTaskExecution`, `PostTaskExecution`.',
+		'Triggers válidos: `PostFileCreate`, `PostFileSave`, `PostFileDelete`, `PromptSubmit`, `Stop`, `SubagentStop`, `PreToolUse`, `PostToolUse`, `PermissionRequest`, `SessionStart`, `SessionEnd`, `PreCompaction`, `PostCompaction`, `PreTaskExecution`, `PostTaskExecution`.',
 		'Para `action.type: "agent"`, forneça `"prompt"` (em PT-BR) em vez de `"command"`.',
 		'Retorne somente o JSON.',
 	].join('\n');

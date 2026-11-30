@@ -13,6 +13,7 @@ import {
 	validateSubagentDag,
 } from '../agents/subagentManager';
 import { TarotCheckpointService } from '../checkpoints/checkpointService';
+import { runHooksForTrigger, TarotHookEngine } from '../hooks/hookEngine';
 import { TarotPermissionsService } from '../permissions/permissionsService';
 import { reviewFileWritesForTurn } from '../review/fileWriteReviewGate';
 
@@ -50,6 +51,7 @@ export class TarotSubagentsDagPanel implements vscode.Disposable {
 		private readonly outputChannel: vscode.OutputChannel,
 		private readonly checkpointService: TarotCheckpointService,
 		private readonly permissionsService: TarotPermissionsService,
+		private readonly hookEngine: TarotHookEngine,
 	) { }
 
 	show(): void {
@@ -200,6 +202,47 @@ export class TarotSubagentsDagPanel implements vscode.Disposable {
 				}
 				this.outputChannel.appendLine(`[Subagent DAG] Node "${node.id}" finished (ok=${!hadError}).`);
 				return { ok: !hadError, output: fullText.trim() || '(no output)' };
+			}, {
+				onSubagentStop: async (node, result) => {
+					// Workspace Trust gate (AGENTS.md §2d): never discover or execute hooks in untrusted workspaces.
+					if (!vscode.workspace.isTrusted) {
+						return undefined;
+					}
+					const hooks = await this.hookEngine.discover(root, true);
+					if (hooks.length === 0) {
+						return undefined;
+					}
+					const hookSummary = await runHooksForTrigger(
+						hooks,
+						'SubagentStop',
+						{
+							cwd: root,
+							tool_name: node.id,
+							extra: {
+								subagent_id: node.id,
+								subagent_kind: node.kind,
+								status: result.status,
+								iterations: result.iterations,
+							},
+						},
+						{
+							matchInput: node.id,
+							inlineAgentPrompts: true,
+							runCommand: this.permissionsService.createGatedRunCommand(this.outputChannel, { headless: true }),
+						},
+					);
+					for (const warning of hookSummary.warnings) {
+						this.outputChannel.appendLine(`[Hooks] "${warning.hook.name}" (SubagentStop:${node.id}): ${warning.message}`);
+					}
+					if (hookSummary.blocked) {
+						this.outputChannel.appendLine(`[Hooks] SubagentStop blocked node "${node.id}": ${hookSummary.blockReason ?? 'denied'}`);
+						return { blocked: true, blockReason: hookSummary.blockReason };
+					}
+					if (hookSummary.contextAppend.length > 0) {
+						return { extraContext: hookSummary.contextAppend.join('\n\n') };
+					}
+					return undefined;
+				},
 			});
 
 			void this.panel?.webview.postMessage({

@@ -22,6 +22,7 @@ const HOOK_TRIGGERS: readonly HookTrigger[] = [
 	'PostToolUse',
 	'PromptSubmit',
 	'Stop',
+	'SubagentStop',
 	'SessionStart',
 	'SessionEnd',
 	'PreCompaction',

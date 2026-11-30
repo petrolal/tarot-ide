@@ -107,4 +107,48 @@ describe('subagentManager DAG validation and execution', () => {
 		assert.equal(matchesReviewLoopTrigger('Everything looks great; no NEEDS_FIX issues were found.', 'NEEDS_FIX'), false);
 		assert.equal(matchesReviewLoopTrigger('Status: APPROVED (previous NEEDS_FIX resolved)', 'NEEDS_FIX'), false);
 	});
+
+	it('invokes onSubagentStop hook after each node, propagating extraContext and blocking (M6.14b)', async () => {
+		const nodes: SubagentNode[] = [
+			{ id: 'gather', kind: 'context-gathering', prompt: 'read repo' },
+			{ id: 'impl', kind: 'general-purpose', prompt: 'write code', dependsOn: ['gather'] },
+			{ id: 'validate', kind: 'validation', prompt: 'check code', dependsOn: ['impl'] },
+		];
+
+		let implSawHookContext = false;
+		const stoppedOrder: string[] = [];
+		const summary = await runSubagentDag(
+			nodes,
+			async (node, depOutputs) => {
+				if (node.id === 'impl') {
+					implSawHookContext = (depOutputs.get('gather') ?? '').includes('HOOK_VALIDATED_GATHER');
+				}
+				return { ok: true, output: `${node.id}-done` };
+			},
+			{
+				onSubagentStop: async node => {
+					stoppedOrder.push(node.id);
+					if (node.id === 'gather') {
+						return { extraContext: '[Hook: check-gather]\nHOOK_VALIDATED_GATHER' };
+					}
+					if (node.id === 'impl') {
+						return { blocked: true, blockReason: 'Missing unit tests' };
+					}
+					return undefined;
+				},
+			},
+		);
+
+		assert.deepEqual(stoppedOrder, ['gather', 'impl']);
+		assert.equal(implSawHookContext, true);
+
+		const gatherRes = summary.results.find(r => r.id === 'gather');
+		const implRes = summary.results.find(r => r.id === 'impl');
+		const validateRes = summary.results.find(r => r.id === 'validate');
+		assert.equal(gatherRes?.status, 'succeeded');
+		assert.match(gatherRes?.output ?? '', /HOOK_VALIDATED_GATHER/);
+		assert.equal(implRes?.status, 'failed');
+		assert.match(implRes?.output ?? '', /Missing unit tests/);
+		assert.equal(validateRes?.status, 'skipped');
+	});
 });

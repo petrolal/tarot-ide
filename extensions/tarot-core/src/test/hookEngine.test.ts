@@ -8,9 +8,9 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, it } from 'node:test';
-import { KeyedHookQueue, runHooksForTrigger, selectHooksForTrigger, TarotHookEngine } from '../hooks/hookEngine';
+import { KeyedHookQueue, MAX_INLINE_HOOK_OUTPUT_CHARS, persistLongHookOutputIfNeeded, runHooksForTrigger, selectHooksForTrigger, TarotHookEngine } from '../hooks/hookEngine';
 import { HookCommandOutcome } from '../hooks/hookRunner';
-import { HookDefinition } from '../hooks/hookTypes';
+import { HookDefinition, parseHookFile } from '../hooks/hookTypes';
 
 function makeHook(overrides: Partial<HookDefinition>): HookDefinition {
 	return {
@@ -197,5 +197,87 @@ describe('hookEngine.TarotHookEngine load error reporting', () => {
 		} finally {
 			await fs.rm(tmp, { recursive: true, force: true });
 		}
+	});
+});
+
+describe('hookEngine M6.14 (long output offload) & M6.14b (SubagentStop)', () => {
+	it('offloads stdout > 3,000 chars to .tarot/hooks/output/<timestamp>-<hook>.log and returns path + truncated tail', async () => {
+		const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-hooks-out-'));
+		try {
+			const header = 'HEAD_MARKER_'.repeat(300); // 3,600 chars
+			const tailMarker = 'FINAL_TAIL_SUMMARY_OK';
+			const longStdout = `${header}\n${tailMarker}`;
+			assert.ok(longStdout.length > MAX_INLINE_HOOK_OUTPUT_CHARS);
+
+			const hooks = [makeHook({ name: 'Run Lint Suite', trigger: 'Stop' })];
+			const fakeRun = async (): Promise<HookCommandOutcome> => ({ kind: 'ok', stdout: longStdout });
+			const summary = await runHooksForTrigger(hooks, 'Stop', { cwd: tmp }, { runCommand: fakeRun });
+
+			assert.equal(summary.blocked, false);
+			assert.equal(summary.contextAppend.length, 1);
+			const appended = summary.contextAppend[0];
+			assert.ok(appended.includes('.tarot/hooks/output/'), 'expected relative log path in context');
+			assert.ok(appended.includes(tailMarker), 'expected truncated tail in context');
+			assert.ok(appended.length < longStdout.length, 'expected inline context to be shorter than raw stdout');
+
+			const outDir = path.join(tmp, '.tarot', 'hooks', 'output');
+			const files = await fs.readdir(outDir);
+			assert.equal(files.length, 1);
+			assert.match(files[0], /-run-lint-suite\.log$/);
+			const saved = await fs.readFile(path.join(outDir, files[0]), 'utf8');
+			assert.equal(saved, longStdout);
+		} finally {
+			await fs.rm(tmp, { recursive: true, force: true });
+		}
+	});
+
+	it('keeps stdout <= 3,000 chars inline without creating .tarot/hooks/output/', async () => {
+		const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-hooks-short-'));
+		try {
+			const exact = 'x'.repeat(MAX_INLINE_HOOK_OUTPUT_CHARS);
+			const res = await persistLongHookOutputIfNeeded(tmp, 'short-hook', exact);
+			assert.equal(res.truncated, false);
+			assert.equal(res.savedFilePath, undefined);
+			assert.equal(res.text, exact);
+			await assert.rejects(() => fs.access(path.join(tmp, '.tarot', 'hooks', 'output')));
+		} finally {
+			await fs.rm(tmp, { recursive: true, force: true });
+		}
+	});
+
+	it('parses and runs SubagentStop hooks matching the sub-agent ID (M6.14b)', async () => {
+		const raw = {
+			version: 'v1',
+			hooks: [
+				{
+					name: 'validate-impl',
+					enabled: true,
+					trigger: 'SubagentStop',
+					matcher: '^impl$',
+					action: { type: 'command', command: 'echo ok' },
+				},
+			],
+		};
+		const parsed = parseHookFile(raw, '/ws/.tarot/hooks/subagent.json', 'workspace');
+		assert.equal(parsed.errors.length, 0);
+		assert.equal(parsed.hooks.length, 1);
+		assert.equal(parsed.hooks[0].trigger, 'SubagentStop');
+
+		const nonMatching = await runHooksForTrigger(
+			parsed.hooks,
+			'SubagentStop',
+			{ cwd: '/ws', tool_name: 'gather' },
+			{ matchInput: 'gather', runCommand: async () => ({ kind: 'ok', stdout: 'should not run' }) },
+		);
+		assert.equal(nonMatching.contextAppend.length, 0);
+
+		const matching = await runHooksForTrigger(
+			parsed.hooks,
+			'SubagentStop',
+			{ cwd: '/ws', tool_name: 'impl' },
+			{ matchInput: 'impl', runCommand: async () => ({ kind: 'ok', stdout: 'validated-by-hook' }) },
+		);
+		assert.equal(matching.contextAppend.length, 1);
+		assert.match(matching.contextAppend[0], /validated-by-hook/);
 	});
 });

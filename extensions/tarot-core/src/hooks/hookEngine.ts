@@ -6,8 +6,79 @@
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { sanitizeSlug } from '../common/ids';
 import { HookRunContext, runHookCommand } from './hookRunner';
 import { HookDefinition, HookTrigger, parseHookFile } from './hookTypes';
+
+/** Maximum hook stdout length kept inline in context before offloading full output to `.tarot/hooks/output/` (M6.14). */
+export const MAX_INLINE_HOOK_OUTPUT_CHARS = 3000;
+
+/** Number of trailing characters included inline as a preview when hook stdout is offloaded to a log file (M6.14). */
+export const HOOK_OUTPUT_TAIL_CHARS = 800;
+
+export interface HookOutputFormatResult {
+	readonly text: string;
+	readonly savedFilePath?: string;
+	readonly truncated: boolean;
+}
+
+/**
+ * Persists hook stdout longer than `maxInlineChars` (default 3,000) into
+ * `<cwd>/.tarot/hooks/output/<timestamp>-<slug>.log` and returns a compact summary with the file
+ * reference and truncated tail so long command outputs do not overflow the agent's context window.
+ */
+export async function persistLongHookOutputIfNeeded(
+	cwd: string,
+	hookName: string,
+	stdout: string,
+	options?: {
+		readonly maxInlineChars?: number;
+		readonly tailChars?: number;
+		readonly now?: () => number;
+	},
+): Promise<HookOutputFormatResult> {
+	const maxInlineChars = options?.maxInlineChars ?? MAX_INLINE_HOOK_OUTPUT_CHARS;
+	if (stdout.length <= maxInlineChars) {
+		return { text: stdout, truncated: false };
+	}
+
+	const tailChars = Math.min(options?.tailChars ?? HOOK_OUTPUT_TAIL_CHARS, maxInlineChars);
+	const tail = stdout.slice(-tailChars);
+	const slug = sanitizeSlug(hookName) || 'hook';
+	const stamp = new Date(options?.now ? options.now() : Date.now()).toISOString().replace(/[:.]/g, '-');
+	const fileName = `${stamp}-${slug}.log`;
+	const outputDir = path.resolve(cwd, '.tarot', 'hooks', 'output');
+	const filePath = path.resolve(outputDir, fileName);
+	const relPath = `.tarot/hooks/output/${fileName}`;
+
+	// Path-traversal guard: ensure target file remains strictly inside `.tarot/hooks/output/`.
+	if (filePath.startsWith(`${outputDir}${path.sep}`)) {
+		try {
+			await fs.mkdir(outputDir, { recursive: true });
+			await fs.writeFile(filePath, stdout, 'utf8');
+			return {
+				text: [
+					`[Hook output truncated: ${stdout.length} chars > ${maxInlineChars} limit. Full log saved to ${relPath}]`,
+					`--- Tail (last ${tail.length} chars) ---`,
+					tail,
+				].join('\n'),
+				savedFilePath: filePath,
+				truncated: true,
+			};
+		} catch {
+			// Fall back to in-memory truncation if workspace directory is read-only or non-existent.
+		}
+	}
+
+	return {
+		text: [
+			`[Hook output truncated: ${stdout.length} chars > ${maxInlineChars} limit (could not save full log to ${relPath}).]`,
+			`--- Tail (last ${tail.length} chars) ---`,
+			tail,
+		].join('\n'),
+		truncated: true,
+	};
+}
 
 export interface DiscoveredHookFile {
 	readonly sourceFile: string;
@@ -79,6 +150,8 @@ export async function runHooksForTrigger(
 		/** `PromptSubmit` appends `agent`-action prompts inline instead of queuing them as separate turns. */
 		readonly inlineAgentPrompts?: boolean;
 		readonly runCommand?: typeof runHookCommand;
+		/** Override the 3,000-char inline stdout threshold before offloading to `.tarot/hooks/output/`. */
+		readonly maxInlineOutputChars?: number;
 	},
 ): Promise<HookRunSummary> {
 	const selected = selectHooksForTrigger(hooks, trigger, options?.matchInput);
@@ -119,7 +192,10 @@ export async function runHooksForTrigger(
 			};
 		}
 		if (outcome.kind === 'ok' && outcome.stdout) {
-			contextAppend.push(`[Hook: ${hook.name}]\n${outcome.stdout}`);
+			const formatted = await persistLongHookOutputIfNeeded(context.cwd, hook.name, outcome.stdout, {
+				maxInlineChars: options?.maxInlineOutputChars,
+			});
+			contextAppend.push(`[Hook: ${hook.name}]\n${formatted.text}`);
 		} else if (outcome.kind === 'warn') {
 			warnings.push({ hook, message: outcome.stderr || `Hook "${hook.name}" exited with code ${outcome.exitCode}.` });
 		} else if (outcome.kind === 'timeout') {

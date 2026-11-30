@@ -12,6 +12,7 @@ import { migrateLegacyHookFile } from './hookMigration';
 export type HookTrigger =
 	| 'PromptSubmit'
 	| 'Stop'
+	| 'SubagentStop'
 	| 'SessionStart'
 	| 'SessionEnd'
 	| 'PreCompaction'
@@ -26,7 +27,7 @@ export type HookTrigger =
 	| 'PostTaskExecution';
 
 const KNOWN_TRIGGERS = new Set<string>([
-	'PromptSubmit', 'Stop', 'SessionStart', 'SessionEnd', 'PreCompaction', 'PostCompaction',
+	'PromptSubmit', 'Stop', 'SubagentStop', 'SessionStart', 'SessionEnd', 'PreCompaction', 'PostCompaction',
 	'PreToolUse', 'PostToolUse', 'PermissionRequest', 'PostFileCreate', 'PostFileSave',
 	'PostFileDelete', 'PreTaskExecution', 'PostTaskExecution',
 ]);
