@@ -146,9 +146,9 @@ export class TarotWorkflowRunEditorManager implements vscode.Disposable {
 		const l10nPayload = JSON.stringify({
 			goToActive: vscode.l10n.t('Go to active'),
 			follow: vscode.l10n.t('Follow'),
-			pause: vscode.l10n.t('Pause'),
-			resume: vscode.l10n.t('Resume'),
-			stop: vscode.l10n.t('Stop'),
+			pause: vscode.l10n.t('⏸ Pause'),
+			resume: vscode.l10n.t('▶ Resume'),
+			stop: vscode.l10n.t('⏹ Stop'),
 			addLoops: vscode.l10n.t('+ Add loops'),
 			messagePlaceholder: vscode.l10n.t("Message this step's agent (answers a paused step or steers the next turn)..."),
 			send: vscode.l10n.t('Send'),
@@ -190,11 +190,12 @@ export class TarotWorkflowRunEditorManager implements vscode.Disposable {
 				<div id="wf-steps-heading" class="wf-steps-heading"></div>
 				<div id="wf-step-tree" class="wf-timeline" role="tree"></div>
 			</main>
-			<aside id="wf-inspector" class="wf-transcript-pane hidden">
+			<aside id="wf-inspector" class="wf-transcript-pane">
 				<div class="wf-step-header-bar">
 					<div id="wf-step-header" class="wf-step-header"></div>
-					<button id="btn-close-inspector" class="wf-btn" type="button"></button>
+					<span id="wf-step-status-badge" class="wf-verdict hidden"></span>
 				</div>
+				<div id="wf-step-banner" class="wf-step-banner hidden"></div>
 				<div id="wf-step-output" class="wf-step-output"></div>
 				<div class="wf-composer">
 					<input id="wf-msg-input" class="wf-msg-input" type="text" />

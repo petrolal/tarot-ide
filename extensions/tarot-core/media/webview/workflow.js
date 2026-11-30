@@ -15,26 +15,26 @@
 	const stopBtn = document.getElementById('btn-stop');
 	const treeEl = document.getElementById('wf-step-tree');
 	const inspectorEl = document.getElementById('wf-inspector');
-	const closeInspectorBtn = document.getElementById('btn-close-inspector');
 	const stepHeaderEl = document.getElementById('wf-step-header');
+	const stepStatusBadgeEl = document.getElementById('wf-step-status-badge');
+	const stepBannerEl = document.getElementById('wf-step-banner');
 	const stepOutputEl = document.getElementById('wf-step-output');
 	const msgInput = document.getElementById('wf-msg-input');
 	const msgSendBtn = document.getElementById('wf-msg-send');
 
 	goActiveBtn.textContent = L.goToActive || 'Go to active';
 	followLbl.textContent = L.follow || 'Follow';
-	pauseBtn.textContent = L.pause || 'Pause';
-	resumeBtn.textContent = L.resume || 'Resume';
+	pauseBtn.textContent = L.pause || '⏸ Pause';
+	resumeBtn.textContent = L.resume || '▶ Resume';
 	addLoopsBtn.textContent = L.addLoops || '+ Add loops';
-	stopBtn.textContent = L.stop || 'Stop';
-	closeInspectorBtn.textContent = L.closeInspector || 'Close';
+	stopBtn.textContent = L.stop || '⏹ Stop';
 	msgInput.placeholder = L.messagePlaceholder || "Message this step's agent...";
 	msgSendBtn.textContent = L.send || 'Send';
 
 	let currentRun = null;
 	let currentTree = [];
 	let selectedStepId = null;
-	let inspectorOpen = false;
+	let inspectorOpen = true;
 
 	function findActiveStepId(run, tree) {
 		const states = (run && run.stepStates) || {};
@@ -215,71 +215,97 @@
 			treeEl.appendChild(row);
 		}
 
-		// Inspector Drawer
-		inspectorEl.classList.toggle('hidden', !inspectorOpen);
-		if (inspectorOpen) {
-			const activeState = selectedStepId ? states[selectedStepId] : null;
-			const activeItem = currentTree.find(i => i.id === selectedStepId);
-			if (activeItem) {
-				const metaParts = [activeItem.id];
-				if (activeItem.agent) { metaParts.push(activeItem.agent); }
-				if (activeState) { metaParts.push(activeState.status); }
-				if (activeState && activeState.iterations > 1) { metaParts.push(`pass ${activeState.iterations}`); }
-				stepHeaderEl.textContent = metaParts.join(' · ');
+		// Pinned right Inspector pane: always keep a step selected
+		if (!selectedStepId) {
+			selectedStepId = findActiveStepId(currentRun, currentTree);
+		}
+		const activeState = selectedStepId ? states[selectedStepId] : null;
+		const activeItem = currentTree.find(i => i.id === selectedStepId);
+		if (activeItem) {
+			const metaParts = [activeItem.id];
+			if (activeItem.agent) { metaParts.push(activeItem.agent); }
+			if (activeState && activeState.iterations > 1) { metaParts.push(`pass ${activeState.iterations}`); }
+			stepHeaderEl.textContent = metaParts.join(' · ');
 
-				const hasOutput = Boolean(activeState && activeState.output && String(activeState.output).trim());
-				if (hasOutput) {
-					if (window.TarotSafeMarkdown) {
-						window.TarotSafeMarkdown.render(stepOutputEl, activeState.output);
-					} else {
-						stepOutputEl.textContent = activeState.output;
-					}
+			// Crisp status badge in the inspector header
+			const stStatus = activeState ? activeState.status : 'pending';
+			if (stepStatusBadgeEl) {
+				const tone = stStatus === 'completed' ? 'ok'
+					: stStatus === 'paused' ? 'warn'
+						: stStatus === 'failed' ? 'err'
+							: stStatus === 'running' ? 'running'
+								: 'neutral';
+				stepStatusBadgeEl.textContent = stStatus === 'paused' ? 'Needs input'
+					: stStatus === 'failed' ? 'Failed'
+						: stStatus === 'completed' ? 'Completed'
+							: stStatus === 'running' ? 'Running'
+								: 'Pending';
+				stepStatusBadgeEl.className = `wf-verdict ${tone}`;
+			}
+
+			// Contextual status callout banner for paused / failed steps
+			if (stepBannerEl) {
+				if (stStatus === 'paused') {
+					stepBannerEl.textContent = '⏸ Waiting for your input — reply in the box below to resume this workflow.';
+					stepBannerEl.className = 'wf-step-banner warn';
+				} else if (stStatus === 'failed') {
+					const errDetail = activeState && activeState.error ? ` — ${activeState.error}` : '';
+					stepBannerEl.textContent = `✗ Step failed${errDetail}. Inspect the output below or send a message to steer a retry.`;
+					stepBannerEl.className = 'wf-step-banner err';
 				} else {
-					const card = document.createElement('div');
-					card.className = 'wf-pending-card';
-					const title = document.createElement('div');
-					title.className = 'wf-pending-title';
-					title.textContent = activeState
-						? `${activeItem.id} (${activeState.status})`
-						: `${activeItem.id} — Pending`;
-					card.appendChild(title);
+					stepBannerEl.className = 'wf-step-banner hidden';
+				}
+			}
 
-					const desc = document.createElement('div');
-					desc.className = 'wf-pending-desc';
-					desc.textContent = activeState
-						? (L.noOutputYet || 'No output captured for this step yet.')
-						: 'This step has not executed yet in this workflow run.';
-					card.appendChild(desc);
-
-					const activeStepId = findActiveStepId(currentRun, currentTree);
-					if (activeStepId && activeStepId !== activeItem.id && states[activeStepId]) {
-						const jumpBtn = document.createElement('button');
-						jumpBtn.type = 'button';
-						jumpBtn.className = 'wf-btn primary';
-						jumpBtn.style.alignSelf = 'flex-start';
-						jumpBtn.textContent = `Jump to active step: ${activeStepId}`;
-						jumpBtn.addEventListener('click', () => {
-							selectedStepId = activeStepId;
-							render();
-						});
-						card.appendChild(jumpBtn);
-					}
-					stepOutputEl.replaceChildren(card);
+			const hasOutput = Boolean(activeState && activeState.output && String(activeState.output).trim());
+			if (hasOutput) {
+				if (window.TarotSafeMarkdown) {
+					window.TarotSafeMarkdown.render(stepOutputEl, activeState.output);
+				} else {
+					stepOutputEl.textContent = activeState.output;
 				}
 			} else {
-				stepHeaderEl.textContent = '';
-				stepOutputEl.textContent = L.selectStepHint || '';
+				const card = document.createElement('div');
+				card.className = 'wf-pending-card';
+				const title = document.createElement('div');
+				title.className = 'wf-pending-title';
+				title.textContent = activeState
+					? `${activeItem.id} (${activeState.status})`
+					: `${activeItem.id} — Pending`;
+				card.appendChild(title);
+
+				const desc = document.createElement('div');
+				desc.className = 'wf-pending-desc';
+				desc.textContent = activeState
+					? (L.noOutputYet || 'No output captured for this step yet.')
+					: 'This step has not executed yet in this workflow run.';
+				card.appendChild(desc);
+
+				const activeStepId = findActiveStepId(currentRun, currentTree);
+				if (activeStepId && activeStepId !== activeItem.id && states[activeStepId]) {
+					const jumpBtn = document.createElement('button');
+					jumpBtn.type = 'button';
+					jumpBtn.className = 'wf-btn primary';
+					jumpBtn.style.alignSelf = 'flex-start';
+					jumpBtn.textContent = `Jump to active step: ${activeStepId}`;
+					jumpBtn.addEventListener('click', () => {
+						selectedStepId = activeStepId;
+						render();
+					});
+					card.appendChild(jumpBtn);
+				}
+				stepOutputEl.replaceChildren(card);
 			}
+		} else {
+			stepHeaderEl.textContent = '';
+			if (stepStatusBadgeEl) { stepStatusBadgeEl.className = 'wf-verdict hidden'; }
+			if (stepBannerEl) { stepBannerEl.className = 'wf-step-banner hidden'; }
+			stepOutputEl.textContent = L.selectStepHint || '';
 		}
 	}
 
 	goActiveBtn.addEventListener('click', () => {
 		selectedStepId = findActiveStepId(currentRun, currentTree);
-		inspectorOpen = true;
-		render();
-	});
-	closeInspectorBtn.addEventListener('click', () => {
-		inspectorOpen = false;
 		render();
 	});
 	pauseBtn.addEventListener('click', () => vscode.postMessage({ type: 'pause' }));
