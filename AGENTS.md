@@ -62,7 +62,7 @@ Se este status divergir do `docs/EVOLUTION_PLAN_V2.md`, **o `EVOLUTION_PLAN_V2.m
 
 ## 5. Fluxos Padronizados (prompts reutilizáveis em `.github/prompts/`)
 
-- `tarot-execute-milestone.prompt.md` — executa o próximo marco pendente do `MIGRATION_PLAN.md` (hoje: **M3.9c**).
+- `tarot-execute-milestone.prompt.md` — executa o próximo marco pendente do `docs/EVOLUTION_PLAN_V2.md` (hoje: **M6.2**).
 - `tarot-new-feature.prompt.md` — nova funcionalidade isolada em `extensions/tarot-core/`.
 - `tarot-upstream-sync.prompt.md` — sincronização com tags do `microsoft/vscode` seguindo a matriz de conflitos.
 
