@@ -13,6 +13,12 @@ import { AgentId } from './agents/types';
 import { TarotCheckpointService } from './checkpoints/checkpointService';
 import { registerCrewAutomationCommands } from './commands/crewAutomationCommands';
 import { registerCrewCommands } from './commands/crewCommands';
+import {
+	buildNlHookPrompt,
+	buildNlSchedulePrompt,
+	writeValidatedHookFile,
+	writeValidatedScheduleFile,
+} from './commands/nlConfigGenerator';
 import { registerPowersAndSkillsCommands } from './commands/powersAndSkillsCommands';
 import { registerScheduleAndLessonsCommands } from './commands/scheduleAndLessonsCommands';
 import { registerSpecCommands } from './commands/specCommands';
@@ -872,6 +878,150 @@ export function activate(context: vscode.ExtensionContext): void {
 				const doc = await vscode.workspace.openTextDocument(path.join(root, '.tarot', 'steering', 'product.md'));
 				await vscode.window.showTextDocument(doc);
 			}
+		}),
+
+		vscode.commands.registerCommand('tarot.hooks.createNaturalLanguage', async () => {
+			if (!vscode.workspace.isTrusted) {
+				void vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before creating Agent Hooks.'));
+				return;
+			}
+			const root = await ensureWorkspaceFolder();
+			if (!root) {
+				return;
+			}
+			const description = (await vscode.window.showInputBox({
+				title: vscode.l10n.t('Ask Tarot to Create Agent Hook'),
+				prompt: vscode.l10n.t('Describe when this hook should run and what it should do'),
+				placeHolder: vscode.l10n.t('e.g., Run pnpm run lint whenever a TypeScript file is saved'),
+				ignoreFocusOut: true,
+			}))?.trim();
+			if (!description) {
+				return;
+			}
+			const adapter = runtimeManager.getAdapter(runtimeManager.getActiveAgentId());
+			if (!adapter) {
+				void vscode.window.showErrorMessage(vscode.l10n.t('No local Tarot agent CLI is available. Install claude, codex, or agy first.'));
+				return;
+			}
+
+			let collected = '';
+			let runError: string | undefined;
+			await vscode.window.withProgress(
+				{
+					location: vscode.ProgressLocation.Notification,
+					title: vscode.l10n.t('Tarot is generating Hook configuration...'),
+					cancellable: true,
+				},
+				async (_progress, token) => {
+					try {
+						await adapter.run(
+							{
+								prompt: buildNlHookPrompt(description),
+								mode: 'plan',
+								autonomy: 'supervised',
+								cwd: root,
+								timeoutMs: 90_000,
+							},
+							event => {
+								if (event.type === 'text' && event.content) {
+									collected += event.content;
+								} else if (event.type === 'error' && event.content) {
+									runError = event.content;
+								}
+							},
+							token,
+						);
+					} catch (err) {
+						runError = err instanceof Error ? err.message : String(err);
+					}
+				},
+			);
+
+			if (runError) {
+				void vscode.window.showErrorMessage(vscode.l10n.t('Failed to generate Hook: {0}', runError));
+				return;
+			}
+
+			const written = await writeValidatedHookFile(root, collected);
+			if (!written.ok) {
+				void vscode.window.showErrorMessage(vscode.l10n.t('Generated Hook JSON was rejected: {0}', written.errors.join(' ')));
+				return;
+			}
+			hooksProvider.refresh();
+			await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(written.filePath), 'tarot.hookCustomEditor');
+			void vscode.window.showInformationMessage(vscode.l10n.t('Created Agent Hook "{0}".', written.hookName));
+		}),
+
+		vscode.commands.registerCommand('tarot.schedule.createNaturalLanguage', async () => {
+			if (!vscode.workspace.isTrusted) {
+				void vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before creating Scheduled Jobs.'));
+				return;
+			}
+			const root = await ensureWorkspaceFolder();
+			if (!root) {
+				return;
+			}
+			const description = (await vscode.window.showInputBox({
+				title: vscode.l10n.t('Ask Tarot to Create Scheduled Job'),
+				prompt: vscode.l10n.t('Describe the schedule cadence and command/prompt to run'),
+				placeHolder: vscode.l10n.t('e.g., Run pnpm test every weekday at 9am'),
+				ignoreFocusOut: true,
+			}))?.trim();
+			if (!description) {
+				return;
+			}
+			const adapter = runtimeManager.getAdapter(runtimeManager.getActiveAgentId());
+			if (!adapter) {
+				void vscode.window.showErrorMessage(vscode.l10n.t('No local Tarot agent CLI is available. Install claude, codex, or agy first.'));
+				return;
+			}
+
+			let collected = '';
+			let runError: string | undefined;
+			await vscode.window.withProgress(
+				{
+					location: vscode.ProgressLocation.Notification,
+					title: vscode.l10n.t('Tarot is generating Schedule configuration...'),
+					cancellable: true,
+				},
+				async (_progress, token) => {
+					try {
+						await adapter.run(
+							{
+								prompt: buildNlSchedulePrompt(description),
+								mode: 'plan',
+								autonomy: 'supervised',
+								cwd: root,
+								timeoutMs: 90_000,
+							},
+							event => {
+								if (event.type === 'text' && event.content) {
+									collected += event.content;
+								} else if (event.type === 'error' && event.content) {
+									runError = event.content;
+								}
+							},
+							token,
+						);
+					} catch (err) {
+						runError = err instanceof Error ? err.message : String(err);
+					}
+				},
+			);
+
+			if (runError) {
+				void vscode.window.showErrorMessage(vscode.l10n.t('Failed to generate Schedule: {0}', runError));
+				return;
+			}
+
+			const written = await writeValidatedScheduleFile(root, collected);
+			if (!written.ok) {
+				void vscode.window.showErrorMessage(vscode.l10n.t('Generated Schedule JSON was rejected: {0}', written.errors.join(' ')));
+				return;
+			}
+			crewSchedulesProvider.refresh();
+			await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(written.filePath), 'tarot.scheduleCustomEditor');
+			void vscode.window.showInformationMessage(vscode.l10n.t('Created Scheduled Job "{0}".', written.jobName));
 		}),
 
 		vscode.commands.registerCommand('tarot.hooks.create', async () => {

@@ -108,6 +108,8 @@ export class TarotHookVisualEditorPanel implements vscode.Disposable {
 				const m = msg as Record<string, unknown>;
 				if (m.type === 'openJson') {
 					await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(this.activeHook.sourceFile), 'default');
+				} else if (m.type === 'askTarotCreate') {
+					await vscode.commands.executeCommand('tarot.hooks.createNaturalLanguage');
 				} else if (m.type === 'runNow') {
 					await vscode.commands.executeCommand('tarot.hooks.runManual', { hook: this.activeHook });
 				} else if (m.type === 'save') {
@@ -222,6 +224,10 @@ window.addEventListener('message', ev => {
 	enabledLbl.appendChild(enabledChk);
 	enabledLbl.appendChild(document.createTextNode('Hook Enabled'));
 	actions.appendChild(enabledLbl);
+
+	const askBtn = el('button', 'secondary', '✦ Ask Tarot to create...');
+	askBtn.addEventListener('click', () => vscode.postMessage({ type: 'askTarotCreate' }));
+	actions.appendChild(askBtn);
 
 	const runBtn = el('button', 'secondary', '▶ Run Now');
 	runBtn.addEventListener('click', () => vscode.postMessage({ type: 'runNow' }));
@@ -340,6 +346,8 @@ export class TarotScheduleVisualEditorPanel implements vscode.Disposable {
 				const m = msg as Record<string, unknown>;
 				if (m.type === 'openJson') {
 					await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(this.activeJob.sourceFile), 'default');
+				} else if (m.type === 'askTarotCreate') {
+					await vscode.commands.executeCommand('tarot.schedule.createNaturalLanguage');
 				} else if (m.type === 'openDigest' && typeof m.path === 'string') {
 					const doc = await vscode.workspace.openTextDocument(m.path);
 					await vscode.window.showTextDocument(doc);
@@ -461,6 +469,10 @@ window.addEventListener('message', ev => {
 	const enabledChk = document.createElement('input'); enabledChk.type = 'checkbox'; enabledChk.checked = j.enabled !== false;
 	enabledLbl.appendChild(enabledChk); enabledLbl.appendChild(document.createTextNode('Enabled'));
 	actions.appendChild(enabledLbl);
+	const askBtn = el('button', 'secondary', '✦ Ask Tarot to create...');
+	askBtn.addEventListener('click', () => vscode.postMessage({ type: 'askTarotCreate' }));
+	actions.appendChild(askBtn);
+
 	const runBtn = el('button', 'secondary', '▶ Run Now');
 	runBtn.addEventListener('click', () => vscode.postMessage({ type: 'runNow' }));
 	actions.appendChild(runBtn);

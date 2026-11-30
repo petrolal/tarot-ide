@@ -98,13 +98,68 @@ function matchCronField(field: string, value: number, min: number, max: number):
 	return false;
 }
 
-/** Validates basic 5-field cron syntax (`min hour dom mon dow`). */
+function isValidCronField(field: string, min: number, max: number): boolean {
+	if (!/^[0-9*,/-]+$/.test(field)) {
+		return false;
+	}
+	const parts = field.split(',');
+	for (const part of parts) {
+		if (!part) {
+			return false;
+		}
+		const slashIdx = part.indexOf('/');
+		let rangePart = part;
+		if (slashIdx !== -1) {
+			if (part.indexOf('/', slashIdx + 1) !== -1) {
+				return false;
+			}
+			const stepStr = part.slice(slashIdx + 1);
+			if (!/^\d+$/.test(stepStr)) {
+				return false;
+			}
+			const step = Number.parseInt(stepStr, 10);
+			if (!Number.isInteger(step) || step <= 0) {
+				return false;
+			}
+			rangePart = part.slice(0, slashIdx);
+		}
+		if (rangePart === '*') {
+			continue;
+		}
+		if (rangePart.includes('-')) {
+			const bounds = rangePart.split('-');
+			if (bounds.length !== 2 || !/^\d+$/.test(bounds[0]) || !/^\d+$/.test(bounds[1])) {
+				return false;
+			}
+			const start = Number.parseInt(bounds[0], 10);
+			const end = Number.parseInt(bounds[1], 10);
+			if (start < min || end > max || start > end) {
+				return false;
+			}
+			continue;
+		}
+		if (!/^\d+$/.test(rangePart)) {
+			return false;
+		}
+		const exact = Number.parseInt(rangePart, 10);
+		if (exact < min || exact > max) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/** Validates 5-field cron syntax and numeric bounds (`min hour dom mon dow`). */
 export function isValidCronExpression(expr: string): boolean {
 	const fields = expr.trim().split(/\s+/);
 	if (fields.length !== 5) {
 		return false;
 	}
-	return fields.every(f => /^[0-9*,/-]+$/.test(f));
+	return isValidCronField(fields[0], 0, 59)
+		&& isValidCronField(fields[1], 0, 23)
+		&& isValidCronField(fields[2], 1, 31)
+		&& isValidCronField(fields[3], 1, 12)
+		&& isValidCronField(fields[4], 0, 7);
 }
 
 /**

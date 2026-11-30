@@ -248,9 +248,14 @@
           "group": "navigation"
         },
         {
+          "command": "tarot.hooks.createNaturalLanguage",
+          "when": "view == tarot.views.hooks",
+          "group": "navigation@1"
+        },
+        {
           "command": "tarot.hooks.create",
           "when": "view == tarot.views.hooks",
-          "group": "navigation"
+          "group": "navigation@2"
         },
         {
           "command": "tarot.steering.generate",
@@ -351,6 +356,11 @@
           "command": "tarot.crew.searchKnowledge",
           "when": "view == tarot.views.crewMemory",
           "group": "navigation@2"
+        },
+        {
+          "command": "tarot.schedule.createNaturalLanguage",
+          "when": "view == tarot.views.crewSchedules",
+          "group": "navigation@0"
         },
         {
           "command": "tarot.schedule.create",
@@ -1525,6 +1535,18 @@
         "command": "tarot.editor.refactorSelection",
         "title": "%command.editor.refactorSelection.title%",
         "category": "Tarot IDE"
+      },
+      {
+        "command": "tarot.hooks.createNaturalLanguage",
+        "title": "%command.hooks.createNaturalLanguage.title%",
+        "category": "Tarot IDE",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "tarot.schedule.createNaturalLanguage",
+        "title": "%command.schedule.createNaturalLanguage.title%",
+        "category": "Tarot IDE",
+        "icon": "$(sparkle)"
       }
     ],
     "customEditors": [

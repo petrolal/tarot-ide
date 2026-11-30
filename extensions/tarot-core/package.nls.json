@@ -170,5 +170,7 @@
 	"command.editor.inlineEdit.title": "Inline Quick Edit (Ctrl+K)",
 	"command.editor.fixDiagnostic.title": "Fix with Tarot",
 	"command.editor.explainSelection.title": "Explain Selection with Tarot",
-	"command.editor.refactorSelection.title": "Refactor Selection with Tarot"
+	"command.editor.refactorSelection.title": "Refactor Selection with Tarot",
+	"command.hooks.createNaturalLanguage.title": "Ask Tarot to Create Hook...",
+	"command.schedule.createNaturalLanguage.title": "Ask Tarot to Create Schedule..."
 }
