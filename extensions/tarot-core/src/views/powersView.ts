@@ -324,24 +324,24 @@ export class TarotPowerDetailPanel implements vscode.Disposable {
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <style nonce="${nonce}">
 	* { box-sizing: border-box; }
-	body { margin: 0; font-family: var(--vscode-font-family); color: var(--vscode-foreground); background: var(--vscode-editor-background); padding: 28px 36px 40px; max-width: 860px; line-height: 1.5; }
-	.header { display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 20px; margin-bottom: 24px; }
-	.title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-	h1 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.25; }
-	.badge { display: inline-flex; align-items: center; font-size: 11px; font-weight: 500; line-height: 1; padding: 4px 10px; border-radius: 999px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
-	.desc { color: var(--vscode-descriptionForeground); margin: 4px 0 8px; }
-	.actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
-	button { border: none; border-radius: 4px; padding: 6px 12px; cursor: pointer; font-size: 12px; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+	body { margin: 0; font-family: var(--vscode-font-family); font-size: 14px; color: var(--vscode-foreground); background: var(--vscode-editor-background); padding: 36px 44px 48px; max-width: 960px; line-height: 1.5; }
+	.header { display: flex; flex-direction: column; gap: 10px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 24px; margin-bottom: 28px; }
+	.title-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+	h1 { margin: 0; font-size: 30px; font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; }
+	.badge { display: inline-flex; align-items: center; font-size: 12.5px; font-weight: 600; line-height: 1; padding: 5px 12px; border-radius: 999px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+	.desc { color: var(--vscode-descriptionForeground); margin: 4px 0 10px; font-size: 14.5px; }
+	.actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
+	button { border: none; border-radius: 7px; padding: 9px 16px; cursor: pointer; font-size: 13.5px; font-weight: 500; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
 	button:hover { background: var(--vscode-button-hoverBackground); }
 	button.secondary { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
 	button.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
-	h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--vscode-descriptionForeground); margin: 20px 0 8px; }
-	.pills { display: flex; gap: 6px; flex-wrap: wrap; }
-	.pill { font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--vscode-panel-border); background: var(--vscode-textBlockQuote-background); }
-	.card { border: 1px solid var(--vscode-panel-border); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-	.card-title { font-weight: 600; }
-	.card-sub { font-size: 12px; color: var(--vscode-descriptionForeground); }
-	.hint { font-size: 12px; color: var(--vscode-descriptionForeground); margin-bottom: 8px; }
+	h2 { font-size: 13.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--vscode-descriptionForeground); margin: 26px 0 12px; }
+	.pills { display: flex; gap: 8px; flex-wrap: wrap; }
+	.pill { font-size: 13px; padding: 4px 11px; border-radius: 6px; border: 1px solid var(--vscode-panel-border); background: var(--vscode-textBlockQuote-background); }
+	.card { border: 1px solid var(--vscode-panel-border); border-radius: 8px; padding: 14px 16px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 14px; }
+	.card-title { font-weight: 600; font-size: 14.5px; }
+	.card-sub { font-size: 13.5px; color: var(--vscode-descriptionForeground); }
+	.hint { font-size: 13.5px; color: var(--vscode-descriptionForeground); margin-bottom: 10px; }
 </style>
 </head>
 <body>

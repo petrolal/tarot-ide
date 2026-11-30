@@ -334,27 +334,27 @@ export class TarotCrewmateDashboardPanel implements vscode.Disposable {
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <style nonce="${nonce}">
 	* { box-sizing: border-box; }
-	body { margin: 0; font-family: var(--vscode-font-family); color: var(--vscode-foreground); background: var(--vscode-editor-background); padding: 28px 36px 40px; max-width: 880px; line-height: 1.5; }
-	.header { border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 20px; margin-bottom: 24px; }
-	.title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-	h1 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.25; }
-	.badge { display: inline-flex; align-items: center; font-size: 11px; font-weight: 500; line-height: 1; padding: 4px 10px; border-radius: 999px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
-	.desc { color: var(--vscode-descriptionForeground); margin: 10px 0 16px; }
-	.actions { display: flex; gap: 10px; flex-wrap: wrap; }
-	button { border: none; border-radius: 4px; padding: 6px 12px; cursor: pointer; font-size: 12px; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+	body { margin: 0; font-family: var(--vscode-font-family); font-size: 14px; color: var(--vscode-foreground); background: var(--vscode-editor-background); padding: 36px 44px 48px; max-width: 960px; line-height: 1.5; }
+	.header { border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 24px; margin-bottom: 28px; }
+	.title-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+	h1 { margin: 0; font-size: 30px; font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; }
+	.badge { display: inline-flex; align-items: center; font-size: 12.5px; font-weight: 600; line-height: 1; padding: 5px 12px; border-radius: 999px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+	.desc { color: var(--vscode-descriptionForeground); margin: 12px 0 20px; font-size: 14.5px; }
+	.actions { display: flex; gap: 12px; flex-wrap: wrap; }
+	button { border: none; border-radius: 7px; padding: 9px 16px; cursor: pointer; font-size: 13.5px; font-weight: 500; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
 	button:hover { background: var(--vscode-button-hoverBackground); }
 	button.secondary { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
-	h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--vscode-descriptionForeground); margin: 20px 0 8px; }
-	.mem { background: var(--vscode-textBlockQuote-background); border: 1px solid var(--vscode-panel-border); border-radius: 6px; padding: 12px 14px; font-size: 12.5px; max-height: 240px; overflow-y: auto; line-height: 1.5; }
-	.mem-h1 { font-weight: 700; font-size: 14px; margin-bottom: 6px; }
-	.mem-h2 { font-weight: 600; font-size: 12.5px; margin: 10px 0 4px; color: var(--vscode-descriptionForeground); }
-	.mem-li { padding-left: 8px; margin-bottom: 3px; }
-	.mem-p { margin-bottom: 4px; }
-	.note-row { display: flex; gap: 8px; margin-bottom: 12px; }
-	input { flex: 1; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, rgba(255, 255, 255, 0.14)); border-radius: 6px; padding: 6px 10px; font-size: 12px; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+	h2 { font-size: 13.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--vscode-descriptionForeground); margin: 26px 0 12px; }
+	.mem { background: var(--vscode-textBlockQuote-background); border: 1px solid var(--vscode-panel-border); border-radius: 8px; padding: 16px 18px; font-size: 14px; max-height: 280px; overflow-y: auto; line-height: 1.55; }
+	.mem-h1 { font-weight: 700; font-size: 16px; margin-bottom: 8px; }
+	.mem-h2 { font-weight: 600; font-size: 14px; margin: 12px 0 6px; color: var(--vscode-descriptionForeground); }
+	.mem-li { padding-left: 10px; margin-bottom: 4px; }
+	.mem-p { margin-bottom: 6px; }
+	.note-row { display: flex; gap: 10px; margin-bottom: 16px; }
+	input { flex: 1; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, rgba(255, 255, 255, 0.14)); border-radius: 7px; padding: 10px 13px; font-size: 14px; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
 	input:focus { outline: none; border-color: #8B5CF6; box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.25); }
-	.ledger-item { border: 1px solid var(--vscode-panel-border); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; }
-	.ledger-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--vscode-descriptionForeground); margin-bottom: 4px; }
+	.ledger-item { border: 1px solid var(--vscode-panel-border); border-radius: 8px; padding: 14px 16px; margin-bottom: 10px; }
+	.ledger-meta { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--vscode-descriptionForeground); margin-bottom: 6px; }
 </style>
 </head>
 <body>
