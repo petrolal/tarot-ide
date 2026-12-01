@@ -57,4 +57,13 @@ describe('shellParser.parseShellCommand', () => {
 		const result = parseShellCommand('echo "unterminated');
 		assert.equal(result.ok, false);
 	});
+
+	it('flags newline command separators as unparseable (TD-24)', () => {
+		assert.equal(parseShellCommand('git status\nrm -rf /').ok, false);
+		assert.equal(parseShellCommand('git status\r\nwhoami').ok, false);
+	});
+
+	it('flags output process substitution >(...) as unparseable (TD-24)', () => {
+		assert.equal(parseShellCommand('tee >(sh)').ok, false);
+	});
 });

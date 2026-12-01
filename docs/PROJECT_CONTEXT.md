@@ -178,7 +178,7 @@ Em vez de amarrar o usuário a um único modelo proprietário em nuvem ou ao Git
 | `resources/{linux,win32,darwin,server}/**` | Modificados | Ícones do SO/janela/web e manifestos (`code.desktop`, `code.appdata.xml`, `VisualElementsManifest.xml`, `manifest.json`). |
 | `resources/tarot/**` | Novo | Assets mestres de marca (`logo.png`, `splash.png`, ícones 64..1024px). |
 | `build/gulpfile.extensions.ts`, `build/gulpfile.vscode.ts`, `build/gulpfile.vscode.linux.ts`, `build/linux/dependencies-generator.ts`, `pnpm-workspace.yaml`, `build/npm/dirs.ts`, `pnpm-lock.yaml` | Modificados | Registro nativo da extensão built-in `extensions/tarot-core`, empacotamento de `LICENSE-VSCODE-MIT.txt` + `NOTICE.md`, guarda `hasDefaultChatAgent` impedindo empacotamento de Copilot SDK/shim/symlink em produção e `FAIL_BUILD_FOR_NEW_DEPENDENCIES` opt-in. |
-| `AGENTS.md`, `README.md`, `.github/copilot-instructions.md`, `.github/{instructions,prompts}/tarot-*`, `.github/workflows/tarot-release.yml` | Modificados / Novos | Documentação de entrada do repositório/agentes, cabeçalho de precedência em `.github/copilot-instructions.md`, instruções/prompts reutilizáveis do Tarot e pipeline de release CI/CD. |
+| `AGENTS.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `.github/copilot-instructions.md`, `.github/{instructions,prompts}/tarot-*`, `.github/workflows/tarot-release.yml` | Modificados / Novos | Documentação de entrada do repositório/agentes, guias comunitários e política de segurança próprios do Tarot IDE, cabeçalho de precedência em `.github/copilot-instructions.md`, instruções/prompts reutilizáveis do Tarot e pipeline de release CI/CD. |
 | `src/vs/workbench/contrib/tarotSpecStepper/browser/*` & `src/vs/workbench/workbench.common.main.ts` | Novo (2 arquivos + 1 linha import) | Stepper visual nativo (ViewZone + OverlayWidget acima da linha 1 em `.tarot/specs/*/*.md`) com pills `[1 Requirements] › [2 Design] › [3 Task list]` + botões `Analyze` e `Review` (impossível via Extension API/CodeLens). |
 | `src/vs/workbench/contrib/tarotReview/browser/*` & `src/vs/workbench/workbench.common.main.ts` | Novo (2 arquivos + 1 linha import) | Inline Diff Review nativo estilo Cursor no editor único (`ViewZone` vermelha para linhas removidas, `decoration` verde para adicionadas, `ContentWidget` com pills `Accept`/`Reject` por hunk e `OverlayWidget` flutuante no rodapé `↑ 1 of N ↓ \| Reject File \| Accept File`), alimentado por `_tarot.inlineReview.setState` do `tarot-core` (impossível via Extension API). |
 | `extensions/tarot-core/**` | Novo | Extensão built-in central do Tarot IDE (tema, ícones, walkthrough e engine agêntica Kiro/BYOA). |
@@ -300,7 +300,7 @@ extensions/tarot-core/
     │   ├── workflowViewHelpers.ts      # Helpers puros de classificação/busca de runs e flattening da árvore de steps (testados via `node --test`)
     │   └── workflowEngine.ts           # Execução com checkpoint por fronteira, pause cooperativa, retomada pós-reinício e `updateWorkflow`
     ├── test/
-    │   └── *.test.ts                   # 79 suítes / 254 testes unitários puros via `node --test` (sem importar `vscode`)
+    │   └── *.test.ts                   # 79 suítes / 257 testes unitários puros via `node --test` (sem importar `vscode`)
     ├── git/
     │   ├── gitReviewService.ts         # Review Queue (git status/diff --numstat, HEAD diff, revert) + AI Commit Message (✦)
     │   └── worktreeManager.ts          # Worktrees Git isolados com rollback automático se falhar escrita do manifesto, aplicado em Run Task / Run all Tasks e sessões em Focus Mode
@@ -362,7 +362,7 @@ pnpm run typecheck-client
 
 ### 7.2 Bateria de Testes Automatizados & Invariantes
 ```bash
-# 1. Suíte unitária pura do tarot-core (79 suítes / 254 testes, ~5s, sem importar vscode)
+# 1. Suíte unitária pura do tarot-core (79 suítes / 257 testes, ~5s, sem importar vscode)
 node --test "extensions/tarot-core/out/test/**/*.test.js"
 
 # 2. Rodar um arquivo de teste específico

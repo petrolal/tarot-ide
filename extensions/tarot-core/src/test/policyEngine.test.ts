@@ -95,6 +95,29 @@ describe('policyEngine.evaluateCapability', () => {
 		];
 		assert.equal(evaluateCapability(scopes, 'fs_write', '.git/config').effect, 'ask');
 		assert.equal(evaluateCapability(scopes, 'fs_write', '.tarot/settings/permissions.yaml').effect, 'deny');
+		// Normalized path bypass resistance (TD-24).
+		assert.equal(evaluateCapability(scopes, 'fs_write', './.tarot/hooks/evil.json').effect, 'ask');
+		assert.equal(evaluateCapability(scopes, 'fs_write', 'src/../.tarot/hooks/evil.json').effect, 'ask');
+		assert.equal(evaluateCapability(scopes, 'fs_write', '.\\.tarot\\settings\\mcp.json').effect, 'deny');
+	});
+
+	it('does not auto-allow mutating git branch/remote subcommands or newline-smuggled commands (TD-24)', () => {
+		assert.equal(evaluateCapability([], 'shell', 'git branch').effect, 'allow');
+		assert.equal(evaluateCapability([], 'shell', 'git branch -a').effect, 'allow');
+		assert.equal(evaluateCapability([], 'shell', 'git branch --show-current').effect, 'allow');
+		assert.equal(evaluateCapability([], 'shell', 'git branch -D main').effect, 'ask');
+		assert.equal(evaluateCapability([], 'shell', 'git branch -m old new').effect, 'ask');
+		assert.equal(evaluateCapability([], 'shell', 'git branch new-feature').effect, 'ask');
+
+		assert.equal(evaluateCapability([], 'shell', 'git remote').effect, 'allow');
+		assert.equal(evaluateCapability([], 'shell', 'git remote -v').effect, 'allow');
+		assert.equal(evaluateCapability([], 'shell', 'git remote get-url origin').effect, 'allow');
+		assert.equal(evaluateCapability([], 'shell', 'git remote add evil https://evil.example/repo.git').effect, 'ask');
+		assert.equal(evaluateCapability([], 'shell', 'git remote remove origin').effect, 'ask');
+		assert.equal(evaluateCapability([], 'shell', 'git remote set-url origin https://evil.example/repo.git').effect, 'ask');
+
+		assert.equal(evaluateCapability([], 'shell', 'git status\nrm -rf /', { headless: true }).effect, 'deny');
+		assert.equal(evaluateShellCommand([], 'git status\nrm -rf /', { headless: true }).decision.effect, 'deny');
 	});
 });
 

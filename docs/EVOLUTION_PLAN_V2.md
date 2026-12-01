@@ -41,6 +41,11 @@
 | **TD-21** | Sem cache de descoberta de `.tarot/{powers,skills,mcp}` por turno de chat | Eficiência | **P3** | `views/turnContextBuilder.ts` | ✅ Corrigido |
 | **TD-22** | Trigger de review-loop baseado em substring é frágil | Qualidade | **P3** | `agents/subagentManager.ts` | ✅ Corrigido |
 | **TD-23** | `setTimeout(400)` "mágico" no startup | Qualidade | **P3** | `extension.ts` | ✅ Corrigido |
+| **TD-24** | Bypass de política shell (`\n`, `>(`), `git branch`/`remote` destrutivos auto-permitidos e paths não normalizados (`./.tarot/hooks/...`) | Segurança | **P0** | `permissions/shellParser.ts`, `permissions/policyEngine.ts` | ✅ Corrigido |
+| **TD-25** | `viewZoneId` obsoleto ao trocar de model no Spec Stepper sobrepõe linhas 1–2 | Correção | **P1** | `src/vs/workbench/contrib/tarotSpecStepper/browser/tarotSpecStepper.contribution.ts` | ✅ Corrigido |
+| **TD-26** | `CONTRIBUTING.md` e `SECURITY.md` ainda apontam para `microsoft/vscode` e `aka.ms/SECURITY.md` | Governança | **P1** | `CONTRIBUTING.md`, `SECURITY.md` | ✅ Corrigido |
+| **TD-27** | AppStream `metadata_license` inválido (`GPL-3.0`), `permissions: contents: write` amplo no CI e `LegalCopyright` sobrescrito em binários Win32 de terceiros | Empacotamento / CI | **P1** | `resources/linux/code.appdata.xml`, `.github/workflows/tarot-release.yml`, `build/gulpfile.vscode.ts` | ✅ Corrigido |
+| **TD-28** | Atalhos `Alt+Y`/`Alt+N` hardcoded (quebra macOS/customizações) e `hunk.id` não deduplicado no Inline Diff Review | UX / Correção | **P2** | `src/vs/workbench/contrib/tarotReview/browser/tarotReview.contribution.ts` | ✅ Corrigido |
 
 ### TD-01 — Bare `&` não separado em `parseShellCommand`
 
@@ -179,6 +184,32 @@
 **Problema**: `extension.ts` usa um `setTimeout(400)` sem explicação para sequenciar inicialização, um número arbitrário que pode falhar em máquinas lentas ou desperdiçar tempo em rápidas.
 **Correção**: substituir pelo evento/`Promise` real que a espera de 400ms está tentando aguardar (ex.: `onDidChangeWorkspaceFolders`, conclusão de um `activate()` de dependência, ou callback de pronto).
 **Critério de Aceite**: inicialização não depende de um valor de tempo fixo; comportamento correto validado também sob *throttling* de CPU em teste manual.
+
+### TD-24 — Bypass de política shell (`\n`, `>(`), `git branch`/`remote` destrutivos e paths não normalizados (`Auditoria Dez/2026`)
+
+**Problema**: `parseShellCommand` não rejeitava `\r`/`\n` nem `>(`, permitindo encadear comandos após `git status`; `isReadOnlyGitCommand` auto-permitia `git branch -D`/`-m`/`<novo>` e `git remote add/remove/set-url`; `matchesPattern` não normalizava paths (`./.tarot/hooks/...`, `a/../.tarot/hooks/...`, `\`), podendo contornar globs invariantes de `fs_write`.
+**Correção**: adicionar `\r`/`\n` e `>(` em `UNPARSEABLE_PATTERNS`, restringir `git branch` e `git remote` a allowlist estrita de flags/subcomandos somente-leitura, e aplicar `normalizePolicyPath` (`path.posix.normalize` + remoção de `./`) em `matchesPattern` para `fs_read`/`fs_write`.
+**Critério de Aceite**: `git status\nrm -rf /`, `tee >(sh)`, `git branch -D main`, `git remote add ...` e `./.tarot/hooks/evil.json` são bloqueados ou pedem aprovação; testes de regressão em `shellParser.test.ts` e `policyEngine.test.ts`.
+
+### TD-25 — `viewZoneId` obsoleto no Spec Stepper ao trocar de model
+
+**Problema**: ao navegar entre fases no mesmo editor (`requirements.md` → `design.md`), `CodeEditorWidget._detachModel()` destrói as ViewZones, mas `this.viewZoneId` permanecia preenchido em `tarotSpecStepper.contribution.ts`, impedindo a recriação do spacer de 44px e causando sobreposição nas linhas 1–2.
+**Correção**: limpar `this.viewZoneId = undefined` dentro do listener `onDidChangeModel` antes de chamar `update()`.
+
+### TD-26 — `CONTRIBUTING.md` e `SECURITY.md` ainda apontavam para a Microsoft
+
+**Problema**: os arquivos comunitários na raiz, linkados no `README.md`, ainda eram os originais do `microsoft/vscode` apontando para `microsoft/vscode/issues` e `aka.ms/SECURITY.md`.
+**Correção**: reescrever `CONTRIBUTING.md` e `SECURITY.md` para o Tarot IDE (Extension-First, `pnpm`, GPL-3.0, GitHub Security Advisories e escopo BYOA) e registrá-los na matriz de conflitos.
+
+### TD-27 — AppStream `metadata_license`, permissões amplas no CI e `LegalCopyright` Win32
+
+**Problema**: `code.appdata.xml` expandia `<metadata_license>GPL-3.0</metadata_license>` (inválido na spec AppStream), `tarot-release.yml` concedia `permissions: contents: write` a todos os jobs de build, e `patchWin32DependenciesTask` sobrescrevia `LegalCopyright` de binários de terceiros (`rg.exe`, `.node`).
+**Correção**: fixar `<metadata_license>CC0-1.0</metadata_license>`, mover `contents: write` apenas para o job `release` (`contents: read` no topo) e remover o override de `LegalCopyright` em dependências Win32 de terceiros.
+
+### TD-28 — Atalhos hardcoded e `hunk.id` não deduplicado em `tarotReview.contribution.ts`
+
+**Problema**: a barra flutuante de Inline Diff Review exibia `'Alt+N'`/`'Alt+Y'` hardcoded (ignorando macOS e keybindings customizados) e `setPayload` não deduplicava `hunk.id` antes de registrar `OverlayWidget`s.
+**Correção**: injetar `@IKeybindingService` para resolver os labels reais de `tarot.review.rejectFile`/`tarot.review.acceptFile` e deduplicar `hunk.id` em `TarotInlineReviewStore.setPayload`.
 
 ---
 

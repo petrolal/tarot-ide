@@ -3,6 +3,7 @@
  *  Licensed under the GNU General Public License v3.0 (GPL-3.0). See LICENSE and NOTICE.md.
  *--------------------------------------------------------------------------------------------*/
 
+import * as path from 'node:path';
 import { parseShellCommand, ShellSegment } from './shellParser';
 import { Capability, Effect, effectIsMoreRestrictive, PermissionRule, PermissionScope, ruleAppliesTo } from './permissionTypes';
 
@@ -82,9 +83,15 @@ function simpleWildcardToRegExp(pattern: string): RegExp {
 	return new RegExp(`^${escaped}$`);
 }
 
+function normalizePolicyPath(raw: string): string {
+	const posix = raw.replace(/\\/g, '/');
+	const normalized = path.posix.normalize(posix);
+	return normalized.replace(/^(?:\.\/)+/, '');
+}
+
 function matchesPattern(capability: Capability, pattern: string, value: string): boolean {
 	if (capability === 'fs_read' || capability === 'fs_write') {
-		return globToRegExp(pattern).test(value);
+		return globToRegExp(pattern).test(normalizePolicyPath(value));
 	}
 	return simpleWildcardToRegExp(pattern).test(value);
 }
@@ -116,7 +123,12 @@ function ruleMatchesValue(rule: PermissionRule, capability: Capability, value: s
 	return true;
 }
 
-const READ_ONLY_GIT_SUBCOMMANDS = ['status', 'log', 'diff', 'show', 'branch', 'remote', 'rev-parse', 'describe', 'ls-files', 'blame'];
+const READ_ONLY_GIT_SUBCOMMANDS = new Set(['status', 'log', 'diff', 'show', 'rev-parse', 'describe', 'ls-files', 'blame']);
+const READ_ONLY_GIT_BRANCH_FLAGS = new Set([
+	'-a', '--all', '-r', '--remotes', '-v', '-vv', '--verbose',
+	'--show-current', '--list', '-l', '--merged', '--no-merged',
+	'--color', '--no-color', '-q', '--quiet',
+]);
 
 /**
  * `true` if `command` contains a `<` or `>` outside single/double quotes. `shellParser` only
@@ -149,8 +161,32 @@ function hasUnquotedRedirection(command: string): boolean {
 
 function isReadOnlyGitCommand(command: string): boolean {
 	const trimmed = command.trim();
-	const match = /^git\s+(\S+)/.exec(trimmed);
-	return !!match && READ_ONLY_GIT_SUBCOMMANDS.includes(match[1]) && !hasUnquotedRedirection(trimmed);
+	if (/[\r\n]/.test(trimmed) || hasUnquotedRedirection(trimmed)) {
+		return false;
+	}
+	const tokens = trimmed.split(/\s+/);
+	if (tokens.length < 2 || tokens[0] !== 'git') {
+		return false;
+	}
+	const sub = tokens[1];
+	if (READ_ONLY_GIT_SUBCOMMANDS.has(sub)) {
+		return true;
+	}
+	const rest = tokens.slice(2);
+	if (sub === 'branch') {
+		// Only allow listing/inspection flags; disallow branch creation, delete (-d/-D), rename (-m/-M), copy (-c/-C), etc.
+		return rest.every(tok => READ_ONLY_GIT_BRANCH_FLAGS.has(tok));
+	}
+	if (sub === 'remote') {
+		if (rest.length === 0) {
+			return true;
+		}
+		if (rest.length === 1 && (rest[0] === '-v' || rest[0] === '--verbose')) {
+			return true;
+		}
+		return rest[0] === 'show' || rest[0] === 'get-url';
+	}
+	return false;
 }
 
 function defaultDecision(capability: Capability, value: string | undefined, options: EvaluationOptions | undefined): PermissionDecision {

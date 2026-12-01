@@ -17,6 +17,7 @@ import { IEditorContribution, IEditorDecorationsCollection } from '../../../../e
 import { IModelDeltaDecoration, OverviewRulerLane } from '../../../../editor/common/model.js';
 import { localize } from '../../../../nls.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
+import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { IWorkspaceTrustManagementService } from '../../../../platform/workspace/common/workspaceTrust.js';
 
 export interface ITarotInlineHunk {
@@ -57,8 +58,16 @@ class TarotInlineReviewStore {
 		this.filesByPath.clear();
 		if (payload && Array.isArray(payload.files)) {
 			for (const file of payload.files) {
-				if (file && typeof file.fsPath === 'string') {
-					this.filesByPath.set(normalizePath(file.fsPath), file);
+				if (file && typeof file.fsPath === 'string' && Array.isArray(file.hunks)) {
+					const seenHunkIds = new Set<number>();
+					const uniqueHunks: ITarotInlineHunk[] = [];
+					for (const hunk of file.hunks) {
+						if (hunk && typeof hunk.id === 'number' && !seenHunkIds.has(hunk.id)) {
+							seenHunkIds.add(hunk.id);
+							uniqueHunks.push(hunk);
+						}
+					}
+					this.filesByPath.set(normalizePath(file.fsPath), { ...file, hunks: uniqueHunks });
 				}
 			}
 		}
@@ -100,6 +109,7 @@ class TarotInlineReviewContribution extends Disposable implements IEditorContrib
 	constructor(
 		private readonly editor: ICodeEditor,
 		@ICommandService private readonly commandService: ICommandService,
+		@IKeybindingService private readonly keybindingService: IKeybindingService,
 		@IWorkspaceTrustManagementService private readonly workspaceTrustManagementService: IWorkspaceTrustManagementService,
 	) {
 		super();
@@ -349,20 +359,23 @@ class TarotInlineReviewContribution extends Disposable implements IEditorContrib
 
 		this.bottomBarDomNode.appendChild($('.tarot-review-bar-sep', { 'aria-hidden': 'true' }));
 
+		const rejectKbd = this.keybindingService.lookupKeybinding('tarot.review.rejectFile')?.getLabel() ?? 'Alt+N';
+		const acceptKbd = this.keybindingService.lookupKeybinding('tarot.review.acceptFile')?.getLabel() ?? 'Alt+Y';
+
 		const rejectFileBtn = $<HTMLButtonElement>('button.tarot-review-bar-btn.tarot-review-bar-reject', {
 			type: 'button',
-			title: localize('tarotInlineReview.rejectFileTitle', "Reject and revert all changes in this file (Alt+N)"),
+			title: localize('tarotInlineReview.rejectFileTitle', "Reject and revert all changes in this file ({0})", rejectKbd),
 		},
 			$('span', undefined, localize('tarotInlineReview.rejectFile', "Reject File")),
-			$('span.tarot-review-bar-kbd', undefined, 'Alt+N'),
+			$('span.tarot-review-bar-kbd', undefined, rejectKbd),
 		);
 
 		const acceptFileBtn = $<HTMLButtonElement>('button.tarot-review-bar-btn.tarot-review-bar-accept', {
 			type: 'button',
-			title: localize('tarotInlineReview.acceptFileTitle', "Accept all changes in this file (Alt+Y)"),
+			title: localize('tarotInlineReview.acceptFileTitle', "Accept all changes in this file ({0})", acceptKbd),
 		},
 			$('span', undefined, localize('tarotInlineReview.acceptFile', "Accept File")),
-			$('span.tarot-review-bar-kbd', undefined, 'Alt+Y'),
+			$('span.tarot-review-bar-kbd', undefined, acceptKbd),
 		);
 
 		this.bottomBarDisposables.add(addDisposableListener(rejectFileBtn, 'click', e => {

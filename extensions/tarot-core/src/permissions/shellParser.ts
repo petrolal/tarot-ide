@@ -14,9 +14,11 @@ export type ParsedShellCommand =
 	| { readonly ok: false; readonly reason: string };
 
 const UNPARSEABLE_PATTERNS: ReadonlyArray<{ regex: RegExp; reason: string }> = [
+	{ regex: /[\r\n]/, reason: 'multi-line command separator (newline)' },
 	{ regex: /\$\(/, reason: 'command substitution ($(...))' },
 	{ regex: /`/, reason: 'backtick command substitution' },
 	{ regex: /<\(/, reason: 'process substitution (<(...))' },
+	{ regex: />\(/, reason: 'output process substitution (>(...))' },
 	{ regex: /<<[-~]?\s*\S/, reason: 'heredoc (<<)' },
 ];
 

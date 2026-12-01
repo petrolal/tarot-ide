@@ -55,7 +55,12 @@ class TarotSpecStepperContribution extends Disposable implements IEditorContribu
 			getPosition: (): IOverlayWidgetPosition | null => null,
 		};
 
-		this._register(this.editor.onDidChangeModel(() => { void this.update(); }));
+		this._register(this.editor.onDidChangeModel(() => {
+			// CodeEditorWidget._detachModel() destroys all ViewZones on model swap;
+			// clear the stale handle so attachZoneAndOverlay() creates a fresh spacer.
+			this.viewZoneId = undefined;
+			void this.update();
+		}));
 		this._register(this.workspaceTrustManagementService.onDidChangeTrust(() => { void this.update(); }));
 		void this.update();
 	}

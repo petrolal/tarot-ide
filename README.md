@@ -176,7 +176,7 @@ Active Phase 6 milestones are tracked in [`docs/EVOLUTION_PLAN_V2.md`](docs/EVOL
 | --- | --- |
 | [`AGENTS.md`](AGENTS.md) | Entry point for AI agents working in this repository: invariants, precedence, workflow. |
 | [`docs/PROJECT_CONTEXT.md`](docs/PROJECT_CONTEXT.md) | Product vision, stack, guardrails, use cases, `src/vs/` change map, module structure. |
-| [`docs/EVOLUTION_PLAN_V2.md`](docs/EVOLUTION_PLAN_V2.md) | Active Phase 6 roadmap (`M6.1–M6.34`) and technical debt tracker (`TD-01–TD-23`). |
+| [`docs/EVOLUTION_PLAN_V2.md`](docs/EVOLUTION_PLAN_V2.md) | Active Phase 6 roadmap (`M6.1–M6.34`) and technical debt tracker (`TD-01–TD-28`). |
 | [`docs/MIGRATION_PLAN.md`](docs/MIGRATION_PLAN.md) | Completed Phases 1–5 record and upstream sync conflict matrix. |
 | [`docs/KIRO_ARCHITECTURE_REFERENCE.md`](docs/KIRO_ARCHITECTURE_REFERENCE.md) | Validated reference for the Kiro-parity surfaces (Specs, Steering, Hooks, permissions, workflows). |
 
