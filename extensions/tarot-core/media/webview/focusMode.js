@@ -1309,6 +1309,8 @@
 	let liveToolsEl = null;
 	let liveBuffer = '';
 	let liveRenderRaf = 0;
+	let liveSessionId = null;
+	let renderedSessionId = null;
 
 	function isNearBottom(el) {
 		return el.scrollHeight - el.scrollTop - el.clientHeight <= 80;
@@ -1317,6 +1319,7 @@
 	function flushLiveRender() {
 		liveRenderRaf = 0;
 		if (!liveBodyEl) { return; }
+		if (liveSessionId && state && state.activeSessionId && liveSessionId !== state.activeSessionId) { return; }
 		const stickBottom = isNearBottom(transcriptEl);
 		if (window.TarotSafeMarkdown) {
 			window.TarotSafeMarkdown.render(liveBodyEl, liveBuffer);
@@ -1334,34 +1337,53 @@
 		}
 	}
 
+	function attachLiveBubble() {
+		liveArticle = document.createElement('article');
+		liveArticle.className = 'msg-item assistant streaming';
+		liveToolsEl = document.createElement('div');
+		liveToolsEl.className = 'live-tools-strip';
+		liveBodyEl = document.createElement('div');
+		liveBodyEl.className = 'msg-content';
+		if (liveBuffer && window.TarotSafeMarkdown) {
+			window.TarotSafeMarkdown.render(liveBodyEl, liveBuffer);
+		} else {
+			liveBodyEl.textContent = liveBuffer || '…';
+		}
+		liveArticle.appendChild(liveToolsEl);
+		liveArticle.appendChild(liveBodyEl);
+		transcriptEl.appendChild(liveArticle);
+		transcriptEl.scrollTop = transcriptEl.scrollHeight;
+	}
+
 	function handleLiveStream(payload) {
 		if (!payload || typeof payload.type !== 'string') { return; }
 		if (payload.type === 'streamStart') {
 			if (liveRenderRaf) { cancelAnimationFrame(liveRenderRaf); liveRenderRaf = 0; }
 			liveBuffer = '';
-			liveArticle = document.createElement('article');
-			liveArticle.className = 'msg-item assistant streaming';
-			liveToolsEl = document.createElement('div');
-			liveToolsEl.className = 'live-tools-strip';
-			liveBodyEl = document.createElement('div');
-			liveBodyEl.className = 'msg-content';
-			liveBodyEl.textContent = '…';
-			liveArticle.appendChild(liveToolsEl);
-			liveArticle.appendChild(liveBodyEl);
-			transcriptEl.appendChild(liveArticle);
+			liveSessionId = payload.sessionId || (state && state.activeSessionId) || null;
 			sendBtn.textContent = t('stop');
-			transcriptEl.scrollTop = transcriptEl.scrollHeight;
-		} else if (payload.type === 'streamChunk' && liveBodyEl && payload.content) {
+			if (!liveSessionId || !state || liveSessionId === state.activeSessionId) {
+				attachLiveBubble();
+			} else {
+				liveArticle = null;
+				liveBodyEl = null;
+				liveToolsEl = null;
+			}
+		} else if (payload.type === 'streamChunk' && payload.content) {
 			liveBuffer += String(payload.content);
-			scheduleLiveRender();
+			if (liveBodyEl && (!liveSessionId || !state || liveSessionId === state.activeSessionId)) {
+				scheduleLiveRender();
+			}
 		} else if (payload.type === 'streamTool' && liveToolsEl && payload.toolName) {
-			const stickBottom = isNearBottom(transcriptEl);
-			const pill = document.createElement('span');
-			pill.className = 'meta-badge running-badge';
-			pill.textContent = `⚙ ${payload.toolName}`;
-			liveToolsEl.appendChild(pill);
-			if (stickBottom) {
-				transcriptEl.scrollTop = transcriptEl.scrollHeight;
+			if (!liveSessionId || !state || liveSessionId === state.activeSessionId) {
+				const stickBottom = isNearBottom(transcriptEl);
+				const pill = document.createElement('span');
+				pill.className = 'meta-badge running-badge';
+				pill.textContent = `⚙ ${payload.toolName}`;
+				liveToolsEl.appendChild(pill);
+				if (stickBottom) {
+					transcriptEl.scrollTop = transcriptEl.scrollHeight;
+				}
 			}
 		} else if (payload.type === 'streamEnd') {
 			if (liveRenderRaf) { cancelAnimationFrame(liveRenderRaf); liveRenderRaf = 0; }
@@ -1369,6 +1391,7 @@
 			liveBodyEl = null;
 			liveToolsEl = null;
 			liveBuffer = '';
+			liveSessionId = null;
 		}
 	}
 
@@ -1385,11 +1408,20 @@
 				layoutInitialized = true;
 				applyLayout();
 			}
+			const sessionSwitched = msg.activeSessionId !== renderedSessionId;
 			renderSessions();
 			renderStripSessions();
-			// Do not clobber the active streaming bubble when background saves/inspector updates fire.
-			if (!liveArticle) {
+			// Always re-render when the user switches to a different session; only preserve
+			// the live streaming bubble when staying on the same running session.
+			if (sessionSwitched || !liveArticle || liveSessionId !== msg.activeSessionId) {
+				liveArticle = null;
+				liveBodyEl = null;
+				liveToolsEl = null;
 				renderTranscript();
+				renderedSessionId = msg.activeSessionId;
+				if (msg.isRunning && liveSessionId && liveSessionId === msg.activeSessionId) {
+					attachLiveBubble();
+				}
 			}
 			renderComposerControls();
 			renderFocusAttachments();
