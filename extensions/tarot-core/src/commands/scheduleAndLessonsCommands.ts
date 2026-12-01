@@ -38,15 +38,18 @@ export function registerScheduleAndLessonsCommands(deps: ScheduleAndLessonsDeps)
 	const inFlightJobs = new Set<string>();
 	const lastRunMinuteByJob = new Map<string, string>();
 	const jitterTimers = new Set<NodeJS.Timeout>();
+	const activeCts = new Set<vscode.CancellationTokenSource>();
+	const jobKey = (job: ScheduledJobDefinition) => `${job.scope}:${job.id}`;
 
 	const executeScheduledJob = async (root: string, job: ScheduledJobDefinition): Promise<void> => {
 		if (!vscode.workspace.isTrusted) {
 			return;
 		}
-		if (inFlightJobs.has(job.id)) {
+		const key = jobKey(job);
+		if (inFlightJobs.has(key)) {
 			return;
 		}
-		inFlightJobs.add(job.id);
+		inFlightJobs.add(key);
 		const startedAt = new Date().toISOString();
 		try {
 			if (job.action.type === 'command' && job.action.command) {
@@ -121,7 +124,7 @@ export function registerScheduleAndLessonsCommands(deps: ScheduleAndLessonsDeps)
 				return;
 			}
 
-			const session = deps.sessionStore.createSession(adapter.id, 'vibe', 'acceptFileChanges');
+			const session = deps.sessionStore.createSession(adapter.id, 'vibe', 'acceptFileChanges', { background: true });
 			session.title = `⏰ ${job.name}`;
 			await deps.sessionStore.appendMessage(session, {
 				role: 'user',
@@ -134,6 +137,7 @@ export function registerScheduleAndLessonsCommands(deps: ScheduleAndLessonsDeps)
 			let totalTokens = 0;
 			let hadError = false;
 			const cts = new vscode.CancellationTokenSource();
+			activeCts.add(cts);
 			try {
 				await adapter.run(
 					{
@@ -157,6 +161,7 @@ export function registerScheduleAndLessonsCommands(deps: ScheduleAndLessonsDeps)
 					cts.token,
 				);
 			} finally {
+				activeCts.delete(cts);
 				cts.dispose();
 			}
 
@@ -204,11 +209,11 @@ export function registerScheduleAndLessonsCommands(deps: ScheduleAndLessonsDeps)
 				}
 			});
 		} finally {
-			inFlightJobs.delete(job.id);
+			inFlightJobs.delete(key);
 		}
 	};
 
-	// Background 60-second cron tick (strictly Workspace Trust gated)
+	// Background 20-second cron tick (deduplicated per minuteKey; strictly Workspace Trust gated)
 	const tickInterval = setInterval(() => {
 		if (!vscode.workspace.isTrusted) {
 			return;
@@ -221,13 +226,21 @@ export function registerScheduleAndLessonsCommands(deps: ScheduleAndLessonsDeps)
 		const minuteKey = now.toISOString().slice(0, 16);
 		void deps.scheduleService.discover(root).then(({ jobs }) => {
 			for (const job of jobs) {
-				if (!job.enabled || lastRunMinuteByJob.get(job.id) === minuteKey) {
+				const key = jobKey(job);
+				if (!job.enabled || lastRunMinuteByJob.get(key) === minuteKey) {
 					continue;
 				}
-				if (!matchesCronAt(job.cron, now, { timezone: job.timezone, excludeDates: job.excludeDates })) {
+				let matched = false;
+				try {
+					matched = matchesCronAt(job.cron, now, { timezone: job.timezone, excludeDates: job.excludeDates });
+				} catch (err) {
+					deps.outputChannel.appendLine(`[Schedule] Invalid cron/timezone for "${job.name}": ${err instanceof Error ? err.message : String(err)}`);
 					continue;
 				}
-				lastRunMinuteByJob.set(job.id, minuteKey);
+				if (!matched) {
+					continue;
+				}
+				lastRunMinuteByJob.set(key, minuteKey);
 				const delayMs = computeJitterMs(job.jitterSec);
 				if (delayMs > 0) {
 					const t = setTimeout(() => {
@@ -240,7 +253,7 @@ export function registerScheduleAndLessonsCommands(deps: ScheduleAndLessonsDeps)
 				}
 			}
 		}).catch(() => undefined);
-	}, 60_000);
+	}, 20_000);
 
 	const schedulerDisposable = new vscode.Disposable(() => {
 		clearInterval(tickInterval);
@@ -248,6 +261,11 @@ export function registerScheduleAndLessonsCommands(deps: ScheduleAndLessonsDeps)
 			clearTimeout(t);
 		}
 		jitterTimers.clear();
+		for (const cts of activeCts) {
+			cts.cancel();
+			cts.dispose();
+		}
+		activeCts.clear();
 	});
 
 	return [

@@ -31,6 +31,29 @@ export type HookCommandOutcome =
  * write ordinary shell one-liners (pipes, env vars) — this is distinct from, and does not relax,
  * the `spawn(bin, args, { shell: false })` rule for the BYOA agent CLIs themselves (AGENTS.md §2d).
  */
+const MAX_HOOK_BUFFER_BYTES = 2 * 1024 * 1024;
+
+function appendCapped(current: string, chunk: string): string {
+	if (current.length >= MAX_HOOK_BUFFER_BYTES) {
+		return current;
+	}
+	return current.length + chunk.length > MAX_HOOK_BUFFER_BYTES
+		? current + chunk.slice(0, MAX_HOOK_BUFFER_BYTES - current.length)
+		: current + chunk;
+}
+
+function killProcessTree(child: cp.ChildProcess, signal: NodeJS.Signals, isWindows: boolean): void {
+	try {
+		if (!isWindows && child.pid) {
+			process.kill(-child.pid, signal);
+		} else {
+			child.kill(signal);
+		}
+	} catch {
+		try { child.kill(signal); } catch { /* Already exited */ }
+	}
+}
+
 export function runHookCommand(command: string, context: HookRunContext, timeoutSeconds: number): Promise<HookCommandOutcome> {
 	return new Promise(resolve => {
 		const isWindows = process.platform === 'win32';
@@ -40,6 +63,7 @@ export function runHookCommand(command: string, context: HookRunContext, timeout
 		const child = cp.spawn(shellBin, shellArgs, {
 			cwd: context.cwd,
 			shell: false,
+			detached: !isWindows,
 			stdio: ['pipe', 'pipe', 'pipe'],
 			env: process.env,
 		});
@@ -48,6 +72,14 @@ export function runHookCommand(command: string, context: HookRunContext, timeout
 		let stderr = '';
 		let settled = false;
 		let timer: NodeJS.Timeout | undefined;
+		let killTimer: NodeJS.Timeout | undefined;
+
+		const clearKillTimer = () => {
+			if (killTimer) {
+				clearTimeout(killTimer);
+				killTimer = undefined;
+			}
+		};
 
 		const finish = (outcome: HookCommandOutcome) => {
 			if (settled) {
@@ -56,29 +88,30 @@ export function runHookCommand(command: string, context: HookRunContext, timeout
 			settled = true;
 			if (timer) {
 				clearTimeout(timer);
+				timer = undefined;
 			}
 			resolve(outcome);
 		};
 
 		if (timeoutSeconds > 0) {
 			timer = setTimeout(() => {
-				try {
-					child.kill('SIGTERM');
-				} catch {
-					// Already exited
-				}
+				killProcessTree(child, 'SIGTERM', isWindows);
+				killTimer = setTimeout(() => killProcessTree(child, 'SIGKILL', isWindows), 2500);
+				killTimer.unref?.();
 				finish({ kind: 'timeout' });
 			}, timeoutSeconds * 1000);
 		}
 
-		child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8'); });
-		child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8'); });
+		child.stdout.on('data', (chunk: Buffer) => { stdout = appendCapped(stdout, chunk.toString('utf8')); });
+		child.stderr.on('data', (chunk: Buffer) => { stderr = appendCapped(stderr, chunk.toString('utf8')); });
 
 		child.on('error', err => {
+			clearKillTimer();
 			finish({ kind: 'warn', stderr: err.message, exitCode: null });
 		});
 
 		child.on('close', exitCode => {
+			clearKillTimer();
 			if (exitCode === 0) {
 				finish({ kind: 'ok', stdout: stdout.trim() });
 			} else if (exitCode === 2) {

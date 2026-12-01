@@ -32,7 +32,12 @@ export class TarotSessionStore {
 		return this.createSession(activeAgentId, mode, autonomy);
 	}
 
-	createSession(activeAgentId: AgentId, mode: AgentMode, autonomy: AutonomyMode): AgentSession {
+	createSession(
+		activeAgentId: AgentId,
+		mode: AgentMode,
+		autonomy: AutonomyMode,
+		options?: { readonly background?: boolean },
+	): AgentSession {
 		const now = new Date().toISOString();
 		const session: AgentSession = {
 			id: `session-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
@@ -44,8 +49,10 @@ export class TarotSessionStore {
 			autonomy,
 			messages: [],
 		};
-		this.sessions.push(session);
-		this.activeSessionId = session.id;
+		if (!options?.background) {
+			this.sessions.push(session);
+			this.activeSessionId = session.id;
+		}
 		return session;
 	}
 

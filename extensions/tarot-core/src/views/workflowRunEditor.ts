@@ -115,11 +115,11 @@ export class TarotWorkflowRunEditorManager implements vscode.Disposable {
 	}
 
 	updateOpenRun(run: WorkflowRunState, recipe?: WorkflowRecipe): void {
-		if (recipe) {
-			this.recipesByRunId.set(run.id, recipe);
-		}
 		const panel = this.panels.get(run.id);
 		if (panel) {
+			if (recipe) {
+				this.recipesByRunId.set(run.id, recipe);
+			}
 			this.postRunState(panel, run);
 		}
 	}

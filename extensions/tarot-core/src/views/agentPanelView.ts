@@ -2361,26 +2361,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		this.postMessage({ type: 'streamStart', agentId, agentName: adapter.displayName, sessionId: session.id });
 
 		const activeProfile = this.agentProfiles.find(p => p.id === this.activeProfileId);
-		const { systemContext: steeringContext, appliedSteering } = await assembleTurnSystemContext(
-			{
-				steeringService: this.steeringService,
-				powersService: this.powersService,
-				skillsService: this.skillsService,
-				mcpConfigService: this.mcpConfigService,
-				discoveryCache: this.turnDiscoveryCache,
-			},
-			{
-				workspaceRoot,
-				prompt,
-				activeProfile,
-				activeFiles: this.collectActiveFilePaths(requestAttachments),
-				attachments: requestAttachments,
-				explicitSkillIds: options?.explicitSkillIds,
-			},
-		);
-		// Same Workspace Trust gate as Steering above — a cloned repo's .tarot/specs/** must not
-		// auto-inject content before the user has trusted the workspace.
-		const specContext = vscode.workspace.isTrusted ? await this.resolveActiveSpecContext(workspaceRoot) : undefined;
+		let appliedSteering: readonly string[] = [];
 		let accumulatedText = '';
 		let accumulatedThought = '';
 		let hadError = false;
@@ -2388,12 +2369,35 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		const usedTools: string[] = [];
 		let runSucceeded = false;
 
-		this.outputChannel.appendLine(
-			`[AgentPanel] Running ${adapter.id} (${this.mode}/${this.autonomy}) in ${cwd}` +
-			(appliedSteering.length > 0 ? ` | steering: ${appliedSteering.join(', ')}` : '')
-		);
-
 		try {
+			const ctx = await assembleTurnSystemContext(
+				{
+					steeringService: this.steeringService,
+					powersService: this.powersService,
+					skillsService: this.skillsService,
+					mcpConfigService: this.mcpConfigService,
+					discoveryCache: this.turnDiscoveryCache,
+				},
+				{
+					workspaceRoot,
+					prompt,
+					activeProfile,
+					activeFiles: this.collectActiveFilePaths(requestAttachments),
+					attachments: requestAttachments,
+					explicitSkillIds: options?.explicitSkillIds,
+				},
+			);
+			const steeringContext = ctx.systemContext;
+			appliedSteering = ctx.appliedSteering;
+			// Same Workspace Trust gate as Steering above — a cloned repo's .tarot/specs/** must not
+			// auto-inject content before the user has trusted the workspace.
+			const specContext = vscode.workspace.isTrusted ? await this.resolveActiveSpecContext(workspaceRoot) : undefined;
+
+			this.outputChannel.appendLine(
+				`[AgentPanel] Running ${adapter.id} (${this.mode}/${this.autonomy}) in ${cwd}` +
+				(appliedSteering.length > 0 ? ` | steering: ${appliedSteering.join(', ')}` : '')
+			);
+
 			await adapter.run(
 				{
 					prompt: effectivePrompt,

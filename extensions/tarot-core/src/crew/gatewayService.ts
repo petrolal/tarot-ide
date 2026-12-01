@@ -241,7 +241,10 @@ export class TarotGatewayService {
 		if (!srv) {
 			return;
 		}
-		await new Promise<void>(resolve => srv.close(() => resolve()));
+		await new Promise<void>(resolve => {
+			srv.close(() => resolve());
+			srv.closeAllConnections?.();
+		});
 	}
 
 	dispose(): void {

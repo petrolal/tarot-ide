@@ -58,6 +58,11 @@ export class AcpAgentAdapter implements AgentAdapter {
 			return;
 		}
 
+		if (token.isCancellationRequested) {
+			onEvent({ type: 'done' });
+			return;
+		}
+
 		const prompt = buildEffectivePrompt(request);
 		onEvent({ type: 'status', content: vscode.l10n.t('Connecting to {0} via ACP...', this.displayName) });
 
@@ -72,9 +77,23 @@ export class AcpAgentAdapter implements AgentAdapter {
 			let nextId = 1;
 			let sessionId: string | undefined;
 			let stdoutBuf = '';
+			const MAX_STDOUT_BUF = 2 * 1024 * 1024;
+			const MAX_STDERR_LINES = 200;
 			const stderrLines: string[] = [];
 			let finished = false;
+			let killTimer: NodeJS.Timeout | undefined;
 			const pending = new Map<number, { resolve: (res: Record<string, unknown>) => void; reject: (err: Error) => void }>();
+
+			const terminateChild = () => {
+				try { child.kill('SIGTERM'); } catch { /* exited */ }
+				if (!killTimer) {
+					killTimer = setTimeout(() => {
+						try { child.kill('SIGKILL'); } catch { /* exited */ }
+						cleanup();
+					}, 2500);
+					killTimer.unref?.();
+				}
+			};
 
 			const cleanup = (emitDone = true) => {
 				if (finished) {
@@ -82,6 +101,10 @@ export class AcpAgentAdapter implements AgentAdapter {
 				}
 				finished = true;
 				clearTimeout(timer);
+				if (killTimer) {
+					clearTimeout(killTimer);
+					killTimer = undefined;
+				}
 				cancelSub.dispose();
 				for (const p of pending.values()) {
 					p.reject(new Error('ACP process closed.'));
@@ -112,7 +135,7 @@ export class AcpAgentAdapter implements AgentAdapter {
 			child.stdin.on('error', () => { /* ignore EPIPE */ });
 
 			const timer = setTimeout(() => {
-				child.kill('SIGTERM');
+				terminateChild();
 				onEvent({ type: 'error', content: vscode.l10n.t('ACP agent timed out.') });
 				cleanup();
 			}, request.timeoutMs);
@@ -121,13 +144,16 @@ export class AcpAgentAdapter implements AgentAdapter {
 				if (sessionId) {
 					sendRpc({ method: 'session/cancel', params: { sessionId } });
 				}
-				child.kill('SIGTERM');
+				terminateChild();
 				onEvent({ type: 'status', content: vscode.l10n.t('Execution cancelled.') });
 			});
 
 			child.stderr.on('data', (chunk: Buffer) => {
 				for (const line of chunk.toString('utf8').split(/\r?\n/)) {
 					if (line.trim()) {
+						if (stderrLines.length >= MAX_STDERR_LINES) {
+							stderrLines.shift();
+						}
 						stderrLines.push(line);
 					}
 				}
@@ -135,6 +161,9 @@ export class AcpAgentAdapter implements AgentAdapter {
 
 			child.stdout.on('data', (chunk: Buffer) => {
 				stdoutBuf += chunk.toString('utf8');
+				if (stdoutBuf.length > MAX_STDOUT_BUF) {
+					stdoutBuf = stdoutBuf.slice(-MAX_STDOUT_BUF);
+				}
 				let nl: number;
 				while ((nl = stdoutBuf.indexOf('\n')) !== -1) {
 					const rawLine = stdoutBuf.slice(0, nl).trim();

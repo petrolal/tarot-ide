@@ -36,10 +36,15 @@ export async function runCommandWatchPoll(
 	const bin = isWin ? (process.env.ComSpec || 'cmd.exe') : '/bin/sh';
 	const args = isWin ? ['/d', '/s', '/c', command] : ['-c', command];
 
+	const MAX_WATCH_BUFFER = 2 * 1024 * 1024;
+	const appendWatchCapped = (cur: string, chunk: string) =>
+		cur.length >= MAX_WATCH_BUFFER ? cur : cur + chunk.slice(0, MAX_WATCH_BUFFER - cur.length);
+
 	return new Promise<WatchPollResult>(resolve => {
 		const child = spawn(bin, args, {
 			cwd: ctx.workspacePath,
 			shell: false,
+			detached: !isWin,
 			windowsHide: true,
 			stdio: ['pipe', 'pipe', 'pipe'],
 		});
@@ -47,6 +52,24 @@ export async function runCommandWatchPoll(
 		let stdout = '';
 		let stderr = '';
 		let settled = false;
+		let killTimer: NodeJS.Timeout | undefined;
+		const clearKillTimer = () => {
+			if (killTimer) {
+				clearTimeout(killTimer);
+				killTimer = undefined;
+			}
+		};
+		const killTree = (signal: NodeJS.Signals) => {
+			try {
+				if (!isWin && child.pid) {
+					process.kill(-child.pid, signal);
+				} else {
+					child.kill(signal);
+				}
+			} catch {
+				try { child.kill(signal); } catch { /* exited */ }
+			}
+		};
 		const finish = (res: WatchPollResult) => {
 			if (!settled) {
 				settled = true;
@@ -56,19 +79,23 @@ export async function runCommandWatchPoll(
 		};
 
 		const timer = setTimeout(() => {
-			child.kill('SIGTERM');
+			killTree('SIGTERM');
+			killTimer = setTimeout(() => killTree('SIGKILL'), 2500);
+			killTimer.unref?.();
 			finish({ outcome: 'idle', cursor: ctx.cursor });
 		}, timeoutMs);
 
-		child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8'); });
-		child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8'); });
+		child.stdout.on('data', (chunk: Buffer) => { stdout = appendWatchCapped(stdout, chunk.toString('utf8')); });
+		child.stderr.on('data', (chunk: Buffer) => { stderr = appendWatchCapped(stderr, chunk.toString('utf8')); });
 		child.stdin.on('error', () => { /* ignore EPIPE */ });
 
 		child.on('error', err => {
+			clearKillTimer();
 			finish({ outcome: 'idle', cursor: ctx.cursor, error: err.message });
 		});
 
 		child.on('close', exitCode => {
+			clearKillTimer();
 			if (exitCode === 2 || exitCode === 126 || exitCode === 127) {
 				finish({
 					outcome: 'idle',

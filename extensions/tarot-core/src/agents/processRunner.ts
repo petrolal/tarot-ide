@@ -208,13 +208,16 @@ export function spawnStreaming(binaryPath: string, args: readonly string[], opti
 			} catch {
 				// Process already exited
 			}
-			killTimer = setTimeout(() => {
-				try {
-					child.kill('SIGKILL');
-				} catch {
-					// Process already exited
-				}
-			}, 3_000);
+			if (!killTimer) {
+				killTimer = setTimeout(() => {
+					try {
+						child.kill('SIGKILL');
+					} catch {
+						// Process already exited
+					}
+				}, 3_000);
+				killTimer.unref?.();
+			}
 		};
 
 		const cancelDisposable = options.token.onCancellationRequested(() => {
@@ -239,6 +242,7 @@ export function spawnStreaming(binaryPath: string, args: readonly string[], opti
 			cancelDisposable.dispose();
 		};
 
+		const MAX_STREAM_LINE_BUF = 2 * 1024 * 1024;
 		const flushBuffer = (buf: string, emit: (line: string) => void): string => {
 			let idx = buf.indexOf('\n');
 			while (idx !== -1) {
@@ -247,7 +251,7 @@ export function spawnStreaming(binaryPath: string, args: readonly string[], opti
 				buf = buf.slice(idx + 1);
 				idx = buf.indexOf('\n');
 			}
-			return buf;
+			return buf.length > MAX_STREAM_LINE_BUF ? buf.slice(-MAX_STREAM_LINE_BUF) : buf;
 		};
 
 		child.stdout?.on('data', (chunk: Buffer) => {
