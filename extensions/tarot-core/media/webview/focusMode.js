@@ -9,8 +9,17 @@
 
 	const leftPane = document.getElementById('pane-sessions');
 	const rightPane = document.getElementById('pane-inspector');
+	const sessionsFullEl = document.getElementById('sessions-full');
+	const sessionsStripEl = document.getElementById('sessions-strip');
+	const stripSessionListEl = document.getElementById('strip-session-list');
+	const leftResizer = document.getElementById('resizer-left');
+	const rightResizer = document.getElementById('resizer-right');
 	const collapseLeftBtn = document.getElementById('btn-collapse-left');
 	const expandLeftBtn = document.getElementById('btn-expand-left');
+	const stripExpandBtn = document.getElementById('btn-strip-expand');
+	const stripNewBtn = document.getElementById('btn-strip-new');
+	const stripQuickOpenBtn = document.getElementById('btn-strip-quickopen');
+	const quickOpenBtn = document.getElementById('btn-quick-open');
 	const toggleRightBtn = document.getElementById('btn-toggle-right');
 	const exitFocusBtn = document.getElementById('btn-exit-focus');
 	const refreshBtn = document.getElementById('btn-refresh');
@@ -35,6 +44,164 @@
 	let state = null;
 	let currentFilter = 'all';
 	let searchQuery = '';
+	let layoutInitialized = false;
+	const PANE_MIN_WIDTH = 200;
+	const PANE_MAX_WIDTH = 480;
+	const CENTER_MIN_WIDTH = 360;
+	const STRIP_WIDTH = 48;
+	const layoutState = {
+		leftWidth: 280,
+		rightWidth: 270,
+		leftMode: 'expanded',
+		rightCollapsed: false,
+	};
+
+	function clampPaneWidth(raw, otherWidth) {
+		const vw = window.innerWidth || 1280;
+		const maxByViewport = Math.max(PANE_MIN_WIDTH, vw - otherWidth - CENTER_MIN_WIDTH);
+		const upper = Math.min(PANE_MAX_WIDTH, maxByViewport);
+		return Math.round(Math.min(upper, Math.max(PANE_MIN_WIDTH, raw)));
+	}
+
+	function applyLayout() {
+		const isStrip = layoutState.leftMode === 'strip';
+		leftPane.classList.toggle('strip-mode', isStrip);
+		leftPane.classList.remove('collapsed');
+		if (sessionsStripEl && sessionsFullEl) {
+			sessionsStripEl.classList.toggle('hidden', !isStrip);
+			sessionsFullEl.classList.toggle('hidden', isStrip);
+		}
+		if (isStrip) {
+			leftPane.style.width = `${STRIP_WIDTH}px`;
+		} else {
+			leftPane.style.width = `${layoutState.leftWidth}px`;
+		}
+		if (leftResizer) {
+			leftResizer.classList.toggle('hidden', isStrip);
+		}
+		expandLeftBtn.classList.add('hidden');
+
+		rightPane.classList.toggle('collapsed', layoutState.rightCollapsed);
+		rightPane.style.width = `${layoutState.rightWidth}px`;
+		if (rightResizer) {
+			rightResizer.classList.toggle('hidden', layoutState.rightCollapsed);
+		}
+	}
+
+	function persistLayout() {
+		vscode.postMessage({
+			type: 'saveLayout',
+			layout: {
+				leftWidth: layoutState.leftWidth,
+				rightWidth: layoutState.rightWidth,
+				leftMode: layoutState.leftMode,
+				rightCollapsed: layoutState.rightCollapsed,
+			},
+		});
+	}
+
+	function renderStripSessions() {
+		if (!stripSessionListEl || !state) {
+			return;
+		}
+		stripSessionListEl.textContent = '';
+		const activeCards = (state.sessions || []).slice(0, 12);
+		for (const card of activeCards) {
+			const btn = document.createElement('button');
+			btn.type = 'button';
+			btn.className = 'strip-icon-btn' + (card.id === state.activeSessionId ? ' active' : '');
+			btn.title = `${card.title}${card.repoName ? ` · ${card.repoName}` : ''}`;
+			btn.setAttribute('aria-label', btn.title);
+			const initial = (card.title || 'S').trim().charAt(0).toUpperCase() || 'S';
+			btn.textContent = initial;
+			if (card.status === 'running' || card.status === 'needsInput' || card.status === 'parked') {
+				const dot = document.createElement('span');
+				dot.className = 'strip-status-dot' + (card.status === 'running' ? '' : ' warn');
+				btn.appendChild(dot);
+			}
+			btn.addEventListener('click', () => {
+				vscode.postMessage({ type: 'selectSession', sessionId: card.id });
+			});
+			stripSessionListEl.appendChild(btn);
+		}
+	}
+
+	function attachResizer(handleEl, side) {
+		if (!handleEl) {
+			return;
+		}
+		let startX = 0;
+		let startWidth = 0;
+		let dragging = false;
+
+		handleEl.addEventListener('pointerdown', e => {
+			if (e.button !== 0) {
+				return;
+			}
+			dragging = true;
+			startX = e.clientX;
+			startWidth = side === 'left' ? layoutState.leftWidth : layoutState.rightWidth;
+			handleEl.classList.add('dragging');
+			document.body.classList.add('resizing');
+			try { handleEl.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+			e.preventDefault();
+		});
+
+		handleEl.addEventListener('pointermove', e => {
+			if (!dragging) {
+				return;
+			}
+			const delta = e.clientX - startX;
+			if (side === 'left') {
+				const other = layoutState.rightCollapsed ? 0 : layoutState.rightWidth;
+				layoutState.leftWidth = clampPaneWidth(startWidth + delta, other);
+			} else {
+				const other = layoutState.leftMode === 'strip' ? STRIP_WIDTH : layoutState.leftWidth;
+				layoutState.rightWidth = clampPaneWidth(startWidth - delta, other);
+			}
+			applyLayout();
+		});
+
+		const finishDrag = e => {
+			if (!dragging) {
+				return;
+			}
+			dragging = false;
+			handleEl.classList.remove('dragging');
+			document.body.classList.remove('resizing');
+			try { handleEl.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+			persistLayout();
+		};
+		handleEl.addEventListener('pointerup', finishDrag);
+		handleEl.addEventListener('pointercancel', finishDrag);
+
+		handleEl.addEventListener('dblclick', () => {
+			if (side === 'left') {
+				layoutState.leftWidth = 280;
+			} else {
+				layoutState.rightWidth = 270;
+			}
+			applyLayout();
+			persistLayout();
+		});
+
+		handleEl.addEventListener('keydown', e => {
+			if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') {
+				return;
+			}
+			e.preventDefault();
+			const step = e.key === 'ArrowRight' ? 16 : -16;
+			if (side === 'left') {
+				const other = layoutState.rightCollapsed ? 0 : layoutState.rightWidth;
+				layoutState.leftWidth = clampPaneWidth(layoutState.leftWidth + step, other);
+			} else {
+				const other = layoutState.leftMode === 'strip' ? STRIP_WIDTH : layoutState.leftWidth;
+				layoutState.rightWidth = clampPaneWidth(layoutState.rightWidth - step, other);
+			}
+			applyLayout();
+			persistLayout();
+		});
+	}
 
 	function formatTime(iso) {
 		if (!iso) { return ''; }
@@ -359,14 +526,36 @@
 	}
 
 	collapseLeftBtn.addEventListener('click', () => {
-		leftPane.classList.add('collapsed');
-		expandLeftBtn.classList.remove('hidden');
+		layoutState.leftMode = 'strip';
+		applyLayout();
+		persistLayout();
 	});
 	expandLeftBtn.addEventListener('click', () => {
-		leftPane.classList.remove('collapsed');
-		expandLeftBtn.classList.add('hidden');
+		layoutState.leftMode = 'expanded';
+		applyLayout();
+		persistLayout();
 	});
-	toggleRightBtn.addEventListener('click', () => rightPane.classList.toggle('collapsed'));
+	if (stripExpandBtn) {
+		stripExpandBtn.addEventListener('click', () => {
+			layoutState.leftMode = 'expanded';
+			applyLayout();
+			persistLayout();
+		});
+	}
+	if (stripNewBtn) {
+		stripNewBtn.addEventListener('click', () => vscode.postMessage({ type: 'newSession' }));
+	}
+	if (stripQuickOpenBtn) {
+		stripQuickOpenBtn.addEventListener('click', () => vscode.postMessage({ type: 'openQuickOpen' }));
+	}
+	if (quickOpenBtn) {
+		quickOpenBtn.addEventListener('click', () => vscode.postMessage({ type: 'openQuickOpen' }));
+	}
+	toggleRightBtn.addEventListener('click', () => {
+		layoutState.rightCollapsed = !layoutState.rightCollapsed;
+		applyLayout();
+		persistLayout();
+	});
 	exitFocusBtn.addEventListener('click', () => vscode.postMessage({ type: 'exitFocusMode' }));
 	refreshBtn.addEventListener('click', () => vscode.postMessage({ type: 'refresh' }));
 	newSessionBtn.addEventListener('click', () => vscode.postMessage({ type: 'newSession' }));
@@ -375,6 +564,15 @@
 	document.getElementById('btn-shortcut-schedule').addEventListener('click', () => vscode.postMessage({ type: 'openSchedule' }));
 	document.getElementById('btn-shortcut-config').addEventListener('click', () => vscode.postMessage({ type: 'openAgentConfig' }));
 	document.getElementById('btn-shortcut-settings').addEventListener('click', () => vscode.postMessage({ type: 'openSettings' }));
+	const stripScheduleBtn = document.getElementById('btn-strip-schedule');
+	const stripConfigBtn = document.getElementById('btn-strip-config');
+	const stripSettingsBtn = document.getElementById('btn-strip-settings');
+	if (stripScheduleBtn) { stripScheduleBtn.addEventListener('click', () => vscode.postMessage({ type: 'openSchedule' })); }
+	if (stripConfigBtn) { stripConfigBtn.addEventListener('click', () => vscode.postMessage({ type: 'openAgentConfig' })); }
+	if (stripSettingsBtn) { stripSettingsBtn.addEventListener('click', () => vscode.postMessage({ type: 'openSettings' })); }
+
+	attachResizer(leftResizer, 'left');
+	attachResizer(rightResizer, 'right');
 
 	searchInput.addEventListener('input', () => {
 		searchQuery = searchInput.value.trim();
@@ -1154,11 +1352,20 @@
 		if (!msg || typeof msg !== 'object') { return; }
 		if (msg.type === 'state') {
 			state = msg;
+			if (!layoutInitialized && msg.layout && typeof msg.layout === 'object') {
+				layoutState.leftWidth = typeof msg.layout.leftWidth === 'number' ? msg.layout.leftWidth : 280;
+				layoutState.rightWidth = typeof msg.layout.rightWidth === 'number' ? msg.layout.rightWidth : 270;
+				layoutState.leftMode = msg.layout.leftMode === 'strip' ? 'strip' : 'expanded';
+				layoutState.rightCollapsed = Boolean(msg.layout.rightCollapsed);
+				layoutInitialized = true;
+				applyLayout();
+			}
 			liveArticle = null;
 			liveBodyEl = null;
 			liveToolsEl = null;
 			liveBuffer = '';
 			renderSessions();
+			renderStripSessions();
 			renderTranscript();
 			renderComposerControls();
 			renderFocusAttachments();

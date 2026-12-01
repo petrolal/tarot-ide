@@ -250,6 +250,7 @@ export function activate(context: vscode.ExtensionContext): void {
 			queryMentions: query => agentPanelProvider.queryInlineMentions(query),
 			attachMention: (kind, relativePath, label) => agentPanelProvider.attachInlineMention(kind, relativePath, label),
 		},
+		context.globalState,
 	);
 
 	agentPanelProvider.setFocusModeHooks(

@@ -40,12 +40,115 @@ html, body {
 }
 
 .pane-sessions {
+	flex: 0 0 auto;
 	width: 280px;
-	min-width: 240px;
+	min-width: 200px;
+	max-width: 480px;
 	display: flex;
 	flex-direction: column;
 	background: var(--tarot-sidebar-bg);
 	border-right: 1px solid var(--tarot-border);
+}
+.pane-sessions.strip-mode {
+	width: 48px !important;
+	min-width: 48px !important;
+	max-width: 48px !important;
+}
+.sessions-full {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 0;
+	overflow: hidden;
+}
+.sessions-strip {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	flex: 1;
+	min-height: 0;
+	padding: 8px 4px;
+	gap: 6px;
+}
+.strip-session-list {
+	flex: 1;
+	min-height: 0;
+	width: 100%;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 0;
+}
+.strip-footer {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+	padding-top: 6px;
+	border-top: 1px solid var(--tarot-border);
+	width: 100%;
+}
+.strip-icon-btn {
+	width: 34px;
+	height: 34px;
+	border-radius: 7px;
+	border: 1px solid var(--tarot-border);
+	background: transparent;
+	color: var(--tarot-fg);
+	font-size: 13px;
+	font-weight: 600;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	position: relative;
+	flex-shrink: 0;
+	transition: border-color 0.12s ease, background 0.12s ease;
+}
+.strip-icon-btn:hover,
+.strip-icon-btn.active {
+	border-color: var(--tarot-accent);
+	background: rgba(139, 92, 246, 0.16);
+}
+.strip-icon-btn.strip-primary {
+	background: var(--tarot-accent);
+	border-color: var(--tarot-accent);
+	color: #FFFFFF;
+}
+.strip-status-dot {
+	position: absolute;
+	right: 3px;
+	bottom: 3px;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--tarot-teal);
+}
+.strip-status-dot.warn { background: var(--tarot-gold); }
+
+.pane-resizer {
+	flex: 0 0 5px;
+	width: 5px;
+	cursor: col-resize;
+	background: transparent;
+	position: relative;
+	z-index: 5;
+	touch-action: none;
+	transition: background 0.12s ease;
+}
+.pane-resizer:hover,
+.pane-resizer:focus-visible,
+.pane-resizer.dragging {
+	background: rgba(139, 92, 246, 0.45);
+	outline: none;
+}
+body.resizing,
+body.resizing * {
+	user-select: none !important;
+	-webkit-user-select: none !important;
+	cursor: col-resize !important;
 }
 .pane-sessions.collapsed,
 .pane-inspector.collapsed { display: none; }
@@ -340,8 +443,10 @@ html, body {
 }
 
 .pane-inspector {
+	flex: 0 0 auto;
 	width: 270px;
-	min-width: 220px;
+	min-width: 200px;
+	max-width: 480px;
 	display: flex;
 	flex-direction: column;
 	background: var(--tarot-sidebar-bg);

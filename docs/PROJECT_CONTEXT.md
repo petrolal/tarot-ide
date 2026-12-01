@@ -300,13 +300,14 @@ extensions/tarot-core/
     │   ├── workflowViewHelpers.ts      # Helpers puros de classificação/busca de runs e flattening da árvore de steps (testados via `node --test`)
     │   └── workflowEngine.ts           # Execução com checkpoint por fronteira, pause cooperativa, retomada pós-reinício e `updateWorkflow`
     ├── test/
-    │   └── *.test.ts                   # 80 suítes / 265 testes unitários puros via `node --test` (sem importar `vscode`)
+    │   └── *.test.ts                   # 81 suítes / 269 testes unitários puros via `node --test` (sem importar `vscode`)
     ├── git/
     │   ├── gitReviewService.ts         # Review Queue (git status/diff --numstat, HEAD diff, revert) + AI Commit Message (✦)
     │   └── worktreeManager.ts          # Worktrees Git isolados com rollback automático se falhar escrita do manifesto, aplicado em Run Task / Run all Tasks e sessões em Focus Mode
     └── views/
         ├── sessionsView.ts             # M3.9c — TreeView `SESSIONS` (busca, filtros, badges repo/worktree/Needs input/parked, Older Sessions e atalhos Schedule/Agent Config/Settings)
-        ├── focusModeView.ts            # M3.9c — Tarot Agent Mode / Agent Focus Mode de 3 painéis (Sessions | Transcript+Composer com repo/worktree/agente | Inspector)
+        ├── focusModeView.ts            # M3.9c + M6.9 — Tarot Agent Mode / Agent Focus Mode de 3 painéis redimensionáveis (drag handles + icon strip + Quick Open + persistência em `globalState`)
+        ├── focusModeLayout.ts          # M6.9 — Modelo puro de sanitização, clamp e resize dos painéis do Focus Mode
         ├── rewindModel.ts              # M6.8 — Modelo puro do `/rewind` interativo por turno (pareia prompt + resposta/checkpoint, `/rewind <N>`, Fork vs Restore Checkpoint)
         ├── tarotSidebarViews.ts        # TreeViews do hub principal (Specs, Hooks, Steering, Local Agents, MCP Servers) com gate de Workspace Trust
         ├── powersView.ts               # TreeView + detalhe de Powers/Plugins
@@ -363,7 +364,7 @@ pnpm run typecheck-client
 
 ### 7.2 Bateria de Testes Automatizados & Invariantes
 ```bash
-# 1. Suíte unitária pura do tarot-core (80 suítes / 265 testes, ~5s, sem importar vscode)
+# 1. Suíte unitária pura do tarot-core (81 suítes / 269 testes, ~5s, sem importar vscode)
 node --test "extensions/tarot-core/out/test/**/*.test.js"
 
 # 2. Rodar um arquivo de teste específico

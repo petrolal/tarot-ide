@@ -17,6 +17,11 @@ import { TarotGitReviewService } from '../git/gitReviewService';
 import { TarotWorktreeManager } from '../git/worktreeManager';
 import { TarotSpecService } from '../specs/specService';
 import { TarotWorkflowRunStore } from '../workflows/runStore';
+import {
+	FOCUS_LAYOUT_STORAGE_KEY,
+	FocusModeLayoutState,
+	sanitizeFocusModeLayout,
+} from './focusModeLayout';
 import { SessionsTreeProvider } from './sessionsView';
 
 export interface FocusModeActions {
@@ -70,7 +75,12 @@ export class TarotFocusModeManager implements vscode.Disposable {
 		private readonly gitReviewService: TarotGitReviewService,
 		private readonly workflowRunStore: TarotWorkflowRunStore,
 		private readonly actions: FocusModeActions,
+		private readonly globalState?: vscode.Memento,
 	) { }
+
+	private getLayoutState(): FocusModeLayoutState {
+		return sanitizeFocusModeLayout(this.globalState?.get(FOCUS_LAYOUT_STORAGE_KEY));
+	}
 
 	isOpen(): boolean {
 		return this.panel !== undefined;
@@ -208,6 +218,7 @@ export class TarotFocusModeManager implements vscode.Disposable {
 			workflowRuns: workflowRuns.map(r => ({ id: r.id, recipeName: r.recipeName, status: r.status, pauseReason: r.pauseReason })),
 			slashCommands: this.actions.getSlashCommands(),
 			attachments: this.actions.getAttachments(),
+			layout: this.getLayoutState(),
 		});
 	}
 
@@ -397,6 +408,14 @@ export class TarotFocusModeManager implements vscode.Disposable {
 			case 'openSettings':
 				await vscode.commands.executeCommand('tarot.settings.open');
 				break;
+			case 'openQuickOpen':
+				await vscode.commands.executeCommand('workbench.action.quickOpen');
+				break;
+			case 'saveLayout': {
+				const nextLayout = sanitizeFocusModeLayout(msg.layout);
+				await this.globalState?.update(FOCUS_LAYOUT_STORAGE_KEY, nextLayout);
+				break;
+			}
 		}
 	}
 
@@ -440,6 +459,11 @@ export class TarotFocusModeManager implements vscode.Disposable {
 			followUpReview: vscode.l10n.t('Review git diff'),
 			followUpTests: vscode.l10n.t('Run unit tests'),
 			followUpSpec: vscode.l10n.t('Generate spec'),
+			collapseToStrip: vscode.l10n.t('Collapse to icon strip'),
+			expandSessions: vscode.l10n.t('Expand Sessions'),
+			quickOpenFiles: vscode.l10n.t('Quick Open file (Ctrl+P)'),
+			resizeSessions: vscode.l10n.t('Resize sessions panel (double-click to reset)'),
+			resizeInspector: vscode.l10n.t('Resize inspector panel (double-click to reset)'),
 		};
 		const s = Object.fromEntries(
 			Object.entries(rawL10n).map(([k, v]) => [k, escapeHtml(v)]),
@@ -458,37 +482,53 @@ export class TarotFocusModeManager implements vscode.Disposable {
 <body>
 	<div id="focus-shell" class="focus-shell">
 		<aside id="pane-sessions" class="pane-sessions">
-			<div class="pane-header">
-				<span class="pane-title">${s.sessionsTitle}</span>
-				<div class="pane-header-actions">
-					<button id="btn-new-session" class="primary-pill-btn" type="button">${s.newSession}</button>
-					<button id="btn-collapse-left" class="icon-btn" type="button" title="Collapse">‹</button>
+			<div id="sessions-strip" class="sessions-strip hidden" aria-label="${s.sessionsTitle}">
+				<button id="btn-strip-expand" class="strip-icon-btn" type="button" title="${s.expandSessions}" aria-label="${s.expandSessions}">›</button>
+				<button id="btn-strip-new" class="strip-icon-btn strip-primary" type="button" title="${s.newSession}" aria-label="${s.newSession}">+</button>
+				<button id="btn-strip-quickopen" class="strip-icon-btn" type="button" title="${s.quickOpenFiles}" aria-label="${s.quickOpenFiles}">⌕</button>
+				<div id="strip-session-list" class="strip-session-list"></div>
+				<div class="strip-footer">
+					<button id="btn-strip-schedule" class="strip-icon-btn" type="button" title="${s.schedule}" aria-label="${s.schedule}">⏱</button>
+					<button id="btn-strip-config" class="strip-icon-btn" type="button" title="${s.agentConfig}" aria-label="${s.agentConfig}">✦</button>
+					<button id="btn-strip-settings" class="strip-icon-btn" type="button" title="${s.settings}" aria-label="${s.settings}">⚙</button>
 				</div>
 			</div>
-			<div class="sessions-controls">
-				<input id="session-search" class="search-input" type="search" placeholder="${s.searchPlaceholder}" />
-				<div id="session-filters" class="filter-row">
-					<button class="filter-pill active" type="button" data-filter="all">${s.filterAll}</button>
-					<button class="filter-pill" type="button" data-filter="needsInput">${s.filterNeedsInput}</button>
-					<button class="filter-pill" type="button" data-filter="active">${s.filterActive}</button>
-					<button class="filter-pill" type="button" data-filter="spec">${s.filterSpec}</button>
+			<div id="sessions-full" class="sessions-full">
+				<div class="pane-header">
+					<span class="pane-title">${s.sessionsTitle}</span>
+					<div class="pane-header-actions">
+						<button id="btn-new-session" class="primary-pill-btn" type="button">${s.newSession}</button>
+						<button id="btn-collapse-left" class="icon-btn" type="button" title="${s.collapseToStrip}" aria-label="${s.collapseToStrip}">‹</button>
+					</div>
 				</div>
+				<div class="sessions-controls">
+					<input id="session-search" class="search-input" type="search" placeholder="${s.searchPlaceholder}" />
+					<div id="session-filters" class="filter-row">
+						<button class="filter-pill active" type="button" data-filter="all">${s.filterAll}</button>
+						<button class="filter-pill" type="button" data-filter="needsInput">${s.filterNeedsInput}</button>
+						<button class="filter-pill" type="button" data-filter="active">${s.filterActive}</button>
+						<button class="filter-pill" type="button" data-filter="spec">${s.filterSpec}</button>
+					</div>
+				</div>
+				<div id="session-list" class="session-list"></div>
+				<footer class="sessions-footer">
+					<button id="btn-shortcut-schedule" class="footer-shortcut-btn" type="button">${s.schedule}</button>
+					<button id="btn-shortcut-config" class="footer-shortcut-btn" type="button">${s.agentConfig}</button>
+					<button id="btn-shortcut-settings" class="footer-shortcut-btn" type="button">${s.settings}</button>
+				</footer>
 			</div>
-			<div id="session-list" class="session-list"></div>
-			<footer class="sessions-footer">
-				<button id="btn-shortcut-schedule" class="footer-shortcut-btn" type="button">${s.schedule}</button>
-				<button id="btn-shortcut-config" class="footer-shortcut-btn" type="button">${s.agentConfig}</button>
-				<button id="btn-shortcut-settings" class="footer-shortcut-btn" type="button">${s.settings}</button>
-			</footer>
 		</aside>
+
+		<div id="resizer-left" class="pane-resizer" role="separator" aria-orientation="vertical" aria-label="${s.resizeSessions}" title="${s.resizeSessions}" tabindex="0"></div>
 
 		<section class="pane-center">
 			<header class="center-header">
 				<div class="center-header-left">
-					<button id="btn-expand-left" class="icon-btn hidden" type="button" title="Expand Sessions">›</button>
+					<button id="btn-expand-left" class="icon-btn hidden" type="button" title="${s.expandSessions}" aria-label="${s.expandSessions}">›</button>
 					<h2 id="active-session-title" class="session-heading">Tarot Agent</h2>
 				</div>
 				<div class="center-header-actions">
+					<button id="btn-quick-open" class="subtle-btn" type="button" title="${s.quickOpenFiles}">⌕ Files</button>
 					<button id="btn-refresh" class="subtle-btn" type="button">${s.refresh}</button>
 					<button id="btn-toggle-right" class="subtle-btn" type="button">${s.toggleInspector}</button>
 					<button id="btn-exit-focus" class="accent-btn" type="button">${s.editorView}</button>
@@ -531,6 +571,8 @@ export class TarotFocusModeManager implements vscode.Disposable {
 				</div>
 			</div>
 		</section>
+
+		<div id="resizer-right" class="pane-resizer" role="separator" aria-orientation="vertical" aria-label="${s.resizeInspector}" title="${s.resizeInspector}" tabindex="0"></div>
 
 		<aside id="pane-inspector" class="pane-inspector">
 			<div class="pane-header">

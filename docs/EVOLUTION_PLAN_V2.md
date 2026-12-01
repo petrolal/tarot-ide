@@ -238,7 +238,7 @@
 | **M6.6** | **Natural Language to Shell no Terminal com Gate de Permissões** | Kiro | P0 | `permissionsService.ts` | ✅ Concluído |
 | **M6.7** | **Inline Code Diffs Coloridos (`+`/`-`) na Conversa + `Keep`/`Revert` por Arquivo** | Kiro + Cursor | P0 | `M6.1`, `panel.js` | ✅ Concluído |
 | **M6.8** | **Comando `/rewind` Interativo por Turno (*Fork* vs *Restore Checkpoint*)** | Kiro | P1 | `M6.2`, `checkpointService.ts` | ✅ Concluído |
-| **M6.9** | **Painéis Redimensionáveis (Drag Handles) + Strip só de Ícones no Focus Mode** | Kiro | P1 | `focusMode.{js,css}` | 📋 Planejado |
+| **M6.9** | **Painéis Redimensionáveis (Drag Handles) + Strip só de Ícones no Focus Mode** | Kiro | P1 | `focusMode.{js,css}` | ✅ Concluído |
 | **M6.10** | **Exportação Portável de Sessão `.zip`** | Kiro | P1 | `compactionService.ts` | 📋 Planejado |
 | **M6.10b** | **Spec-to-Code Drift Check (`tarot.specs.checkDrift`)** | Kiro | P1 | `specService.ts` | 📋 Planejado |
 | **M6.11** | **Autocomplete Inline de Arquivos & Símbolos (`@arquivo` / `#arquivo`) no Composer** | Kiro + Cursor | P0 | `M6.1b`, `panel.js`, `focusMode.js` | ✅ Concluído |
@@ -435,13 +435,15 @@ Permitir executar `/rewind` no chat para escolher qualquer turno anterior da ses
 Adicionar divisórias arrastáveis (drag handles) entre Sessions, Chat e Inspector no Focus Mode + modo colapsado (strip só de ícones) com persistência das larguras em `globalState`.
 
 ### Arquivos-Alvo
+- `[NEW]` `extensions/tarot-core/src/views/focusModeLayout.ts`
 - `[MODIFY]` `extensions/tarot-core/media/webview/focusMode.js`, `focusMode.css`
-- `[MODIFY]` `extensions/tarot-core/src/views/focusModeView.ts`
+- `[MODIFY]` `extensions/tarot-core/src/views/focusModeView.ts`, `src/extension.ts`
+- `[NEW]` `extensions/tarot-core/src/test/focusModeLayout.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] Drag handles suaves sem seleção de texto acidental; larguras persistidas entre sessões.
-- [ ] Toggle para colapsar sidebar esquerda em strip de ícones.
-- [ ] **Risco a evitar (queixa recorrente sobre a "Agents Window" do Cursor):** o Focus Mode redimensionável não pode perder diff view, navegação de arquivos ou funcionalidade de LSP presentes no editor clássico — validar lado a lado antes de concluir o marco.
+- [x] Drag handles suaves sem seleção de texto acidental; larguras persistidas entre sessões.
+- [x] Toggle para colapsar sidebar esquerda em strip de ícones.
+- [x] **Risco a evitar (queixa recorrente sobre a "Agents Window" do Cursor):** o Focus Mode redimensionável não pode perder diff view, navegação de arquivos ou funcionalidade de LSP presentes no editor clássico — validar lado a lado antes de concluir o marco.
 
 ---
 
