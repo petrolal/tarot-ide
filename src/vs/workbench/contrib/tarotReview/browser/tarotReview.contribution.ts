@@ -8,6 +8,7 @@ import { $, addDisposableListener, clearNode } from '../../../../base/browser/do
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../base/common/network.js';
+import { isWindows } from '../../../../base/common/platform.js';
 import { ICodeEditor, IOverlayWidget, IOverlayWidgetPosition, OverlayWidgetPositionPreference } from '../../../../editor/browser/editorBrowser.js';
 import { EditorContributionInstantiation, registerEditorContribution } from '../../../../editor/browser/editorExtensions.js';
 import { EditorOption } from '../../../../editor/common/config/editorOptions.js';
@@ -43,7 +44,8 @@ export interface ITarotInlineReviewPayload {
 const HUNK_BAR_HEIGHT_PX = 30;
 
 function normalizePath(p: string): string {
-	return p.replace(/\\/g, '/');
+	const normalized = p.replace(/\\/g, '/');
+	return isWindows ? normalized.toLowerCase() : normalized;
 }
 
 class TarotInlineReviewStore {
@@ -87,6 +89,7 @@ class TarotInlineReviewContribution extends Disposable implements IEditorContrib
 
 	private readonly decorations: IEditorDecorationsCollection;
 	private readonly renderDisposables = this._register(new DisposableStore());
+	private readonly bottomBarDisposables = this._register(new DisposableStore());
 	private readonly bottomBarDomNode: HTMLElement;
 	private readonly bottomBarWidget: IOverlayWidget;
 	private bottomBarAttached = false;
@@ -156,6 +159,7 @@ class TarotInlineReviewContribution extends Disposable implements IEditorContrib
 		const fontInfo = this.editor.getOption(EditorOption.fontInfo);
 		const lineHeight = this.editor.getOption(EditorOption.lineHeight);
 		const newDecorations: IModelDeltaDecoration[] = [];
+		const pendingHunkOverlays: IOverlayWidget[] = [];
 
 		// 1. Added/modified Tarot Teal decorations + inline Tarot Crimson ViewZones + non-overlapping per-hunk bar
 		this.editor.changeViewZones(accessor => {
@@ -257,8 +261,7 @@ class TarotInlineReviewContribution extends Disposable implements IEditorContrib
 					getDomNode: () => pillDom,
 					getPosition: (): IOverlayWidgetPosition | null => null,
 				};
-				this.editor.addOverlayWidget(overlayWidget);
-				this.hunkOverlayWidgets.push(overlayWidget);
+				pendingHunkOverlays.push(overlayWidget);
 
 				const spacerZoneId = accessor.addZone({
 					afterLineNumber: anchorAfterLine,
@@ -275,6 +278,11 @@ class TarotInlineReviewContribution extends Disposable implements IEditorContrib
 			}
 		});
 
+		for (const overlayWidget of pendingHunkOverlays) {
+			this.editor.addOverlayWidget(overlayWidget);
+			this.hunkOverlayWidgets.push(overlayWidget);
+		}
+
 		this.decorations.set(newDecorations);
 
 		// 2. Floating bottom-right action bar (Cursor-style: ↑ 1 of N ↓ | File X/Y | Reject File | Accept File)
@@ -288,6 +296,7 @@ class TarotInlineReviewContribution extends Disposable implements IEditorContrib
 	}
 
 	private renderBottomBar(review: ITarotInlineFileReview): void {
+		this.bottomBarDisposables.clear();
 		clearNode(this.bottomBarDomNode);
 
 		const hunkCount = review.hunks.length;
@@ -309,12 +318,12 @@ class TarotInlineReviewContribution extends Disposable implements IEditorContrib
 			'aria-label': localize('tarotInlineReview.nextChange', "Next change"),
 		}, $('span.codicon.codicon-chevron-down', { 'aria-hidden': 'true' }));
 
-		this.renderDisposables.add(addDisposableListener(prevBtn, 'click', e => {
+		this.bottomBarDisposables.add(addDisposableListener(prevBtn, 'click', e => {
 			e.preventDefault();
 			e.stopPropagation();
 			this.jumpToHunk(review, (this.currentHunkIndex - 1 + hunkCount) % hunkCount);
 		}));
-		this.renderDisposables.add(addDisposableListener(nextBtn, 'click', e => {
+		this.bottomBarDisposables.add(addDisposableListener(nextBtn, 'click', e => {
 			e.preventDefault();
 			e.stopPropagation();
 			this.jumpToHunk(review, (this.currentHunkIndex + 1) % hunkCount);
@@ -330,7 +339,7 @@ class TarotInlineReviewContribution extends Disposable implements IEditorContrib
 				type: 'button',
 				title: localize('tarotInlineReview.nextFileTitle', "Next changed file ({0}/{1})", review.fileIndex + 1, review.totalFiles),
 			}, localize('tarotInlineReview.fileCounter', "File {0}/{1} →", review.fileIndex + 1, review.totalFiles));
-			this.renderDisposables.add(addDisposableListener(fileBtn, 'click', e => {
+			this.bottomBarDisposables.add(addDisposableListener(fileBtn, 'click', e => {
 				e.preventDefault();
 				e.stopPropagation();
 				void this.commandService.executeCommand('tarot.review.nextFile');
@@ -356,12 +365,12 @@ class TarotInlineReviewContribution extends Disposable implements IEditorContrib
 			$('span.tarot-review-bar-kbd', undefined, 'Alt+Y'),
 		);
 
-		this.renderDisposables.add(addDisposableListener(rejectFileBtn, 'click', e => {
+		this.bottomBarDisposables.add(addDisposableListener(rejectFileBtn, 'click', e => {
 			e.preventDefault();
 			e.stopPropagation();
 			void this.commandService.executeCommand('tarot.review.rejectFile', review.relativePath);
 		}));
-		this.renderDisposables.add(addDisposableListener(acceptFileBtn, 'click', e => {
+		this.bottomBarDisposables.add(addDisposableListener(acceptFileBtn, 'click', e => {
 			e.preventDefault();
 			e.stopPropagation();
 			void this.commandService.executeCommand('tarot.review.acceptFile', review.relativePath);
@@ -384,6 +393,7 @@ class TarotInlineReviewContribution extends Disposable implements IEditorContrib
 
 	private clearDynamicElements(): void {
 		this.renderDisposables.clear();
+		this.bottomBarDisposables.clear();
 		this.decorations.clear();
 		if (this.viewZoneIds.length > 0) {
 			const ids = this.viewZoneIds;

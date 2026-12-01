@@ -321,5 +321,39 @@
 .hc-light .monaco-editor .tarot-review-floating-bar,
 .hc-black .monaco-editor .tarot-review-hunk-actions,
 .hc-light .monaco-editor .tarot-review-hunk-actions {
+	background: var(--vscode-editor-background);
+	color: var(--vscode-foreground);
 	border: 1.5px solid var(--vscode-contrastBorder);
+}
+
+.hc-black .monaco-editor .tarot-review-removed-zone,
+.hc-light .monaco-editor .tarot-review-removed-zone {
+	background: var(--vscode-editor-background);
+	border-left: 3px solid var(--vscode-contrastBorder);
+	outline: 1px dashed var(--vscode-contrastBorder);
+}
+
+.hc-black .monaco-editor .tarot-review-removed-line,
+.hc-light .monaco-editor .tarot-review-removed-line,
+.hc-black .monaco-editor .tarot-review-bar-counter,
+.hc-light .monaco-editor .tarot-review-bar-counter,
+.hc-black .monaco-editor .tarot-review-bar-icon-btn,
+.hc-light .monaco-editor .tarot-review-bar-icon-btn,
+.hc-black .monaco-editor .tarot-review-bar-file-btn,
+.hc-light .monaco-editor .tarot-review-bar-file-btn {
+	color: var(--vscode-foreground);
+}
+
+.hc-black .monaco-editor .tarot-review-bar-sep,
+.hc-light .monaco-editor .tarot-review-bar-sep {
+	background: var(--vscode-contrastBorder);
+}
+
+.hc-black .monaco-editor .tarot-review-pill,
+.hc-light .monaco-editor .tarot-review-pill,
+.hc-black .monaco-editor .tarot-review-bar-btn,
+.hc-light .monaco-editor .tarot-review-bar-btn {
+	background: var(--vscode-editor-background);
+	color: var(--vscode-foreground);
+	border: 1px solid var(--vscode-contrastBorder);
 }

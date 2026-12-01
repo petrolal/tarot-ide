@@ -24,8 +24,6 @@ jobs:
 
       - name: Setup pnpm & Node.js
         uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version-file: '.nvmrc'
@@ -34,8 +32,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Run tarot-core unit tests
+      - name: Typecheck client & run tarot-core unit tests
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
         run: |
+          pnpm run typecheck-client
           pnpm exec gulp compile-extension:tarot-core
           node --test "extensions/tarot-core/out/test/**/*.test.js"
 
@@ -53,53 +54,56 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tarot-ide-linux-x64
+          if-no-files-found: error
           path: |
             .build/linux/deb/amd64/deb/*.deb
             .build/linux/rpm/x86_64/*.rpm
 
   build-win32-x64:
-    name: Windows x64 (Inno Setup)
+    name: Windows x64 (Portable ZIP)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version-file: '.nvmrc'
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
-      - name: Build Windows x64 minified
+      - name: Build & archive Windows x64
         env:
           NODE_OPTIONS: --max-old-space-size=8192
-        run: pnpm exec gulp vscode-win32-x64-min
+        run: |
+          pnpm exec gulp vscode-win32-x64-min
+          Compress-Archive -Path ..\VSCode-win32-x64\* -DestinationPath tarot-ide-win32-x64.zip -Force
       - uses: actions/upload-artifact@v4
         with:
           name: tarot-ide-win32-x64
-          path: ../VSCode-win32-x64
+          if-no-files-found: error
+          path: tarot-ide-win32-x64.zip
 
   build-darwin-arm64:
-    name: macOS arm64
+    name: macOS arm64 (Portable ZIP)
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version-file: '.nvmrc'
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
-      - name: Build macOS arm64 minified
+      - name: Build & archive macOS arm64
         env:
           NODE_OPTIONS: --max-old-space-size=8192
-        run: pnpm exec gulp vscode-darwin-arm64-min
+        run: |
+          pnpm exec gulp vscode-darwin-arm64-min
+          ditto -c -k --sequesterRsrc --keepParent "../VSCode-darwin-arm64/Tarot IDE.app" tarot-ide-darwin-arm64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: tarot-ide-darwin-arm64
-          path: ../VSCode-darwin-arm64
+          if-no-files-found: error
+          path: tarot-ide-darwin-arm64.zip
 
   release:
     name: Publish GitHub Release
@@ -116,4 +120,6 @@ jobs:
           files: |
             release-artifacts/tarot-ide-linux-x64/**/*.deb
             release-artifacts/tarot-ide-linux-x64/**/*.rpm
+            release-artifacts/tarot-ide-win32-x64/*.zip
+            release-artifacts/tarot-ide-darwin-arm64/*.zip
           generate_release_notes: true
