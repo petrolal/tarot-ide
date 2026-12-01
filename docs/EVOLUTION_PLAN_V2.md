@@ -237,7 +237,7 @@
 | **M6.5** | **Criação em Linguagem Natural de Agent Hooks & Schedules (*"Ask Tarot to create..."*)** | Kiro | P0 | `visualConfigEditors.ts` | ✅ Concluído |
 | **M6.6** | **Natural Language to Shell no Terminal com Gate de Permissões** | Kiro | P0 | `permissionsService.ts` | ✅ Concluído |
 | **M6.7** | **Inline Code Diffs Coloridos (`+`/`-`) na Conversa + `Keep`/`Revert` por Arquivo** | Kiro + Cursor | P0 | `M6.1`, `panel.js` | ✅ Concluído |
-| **M6.8** | **Comando `/rewind` Interativo por Turno (*Fork* vs *Restore Checkpoint*)** | Kiro | P1 | `M6.2`, `checkpointService.ts` | 📋 Planejado |
+| **M6.8** | **Comando `/rewind` Interativo por Turno (*Fork* vs *Restore Checkpoint*)** | Kiro | P1 | `M6.2`, `checkpointService.ts` | ✅ Concluído |
 | **M6.9** | **Painéis Redimensionáveis (Drag Handles) + Strip só de Ícones no Focus Mode** | Kiro | P1 | `focusMode.{js,css}` | 📋 Planejado |
 | **M6.10** | **Exportação Portável de Sessão `.zip`** | Kiro | P1 | `compactionService.ts` | 📋 Planejado |
 | **M6.10b** | **Spec-to-Code Drift Check (`tarot.specs.checkDrift`)** | Kiro | P1 | `specService.ts` | 📋 Planejado |
@@ -419,11 +419,13 @@ Renderizar hunks coloridos (`+` verde / `-` vermelho) diretamente no card de arq
 Permitir executar `/rewind` no chat para escolher qualquer turno anterior da sessão e decidir entre **Fork Conversation** (nova sessão a partir dali sem tocar arquivos) ou **Restore Checkpoint + Rewind** (restaurar código + conversa).
 
 ### Arquivos-Alvo
-- `[MODIFY]` `extensions/tarot-core/src/views/agentPanelView.ts`, `src/commands/slashCommandRegistry.ts`
+- `[NEW]` `extensions/tarot-core/src/views/rewindModel.ts`
+- `[MODIFY]` `extensions/tarot-core/src/views/agentPanelView.ts`, `src/views/slashCommandDispatcher.ts`, `src/commands/slashCommandRegistry.ts`, `src/extension.ts`, `package.json`, `package.nls.json`
+- `[NEW]` `extensions/tarot-core/src/test/rewindModel.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] QuickPick listando turnos com timestamp, resumo e indicador de checkpoint disponível.
-- [ ] Ambas as opções (`Fork` e `Restore Checkpoint`) testadas e funcionais.
+- [x] QuickPick listando turnos com timestamp, resumo e indicador de checkpoint disponível.
+- [x] Ambas as opções (`Fork` e `Restore Checkpoint`) testadas e funcionais.
 
 ---
 

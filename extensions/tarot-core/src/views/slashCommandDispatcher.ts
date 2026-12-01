@@ -57,7 +57,7 @@ export interface SlashCommandHost {
 	discoverSteering(workspaceRoot: string | undefined): Promise<readonly SlashSteeringEntry[]>;
 	selectAgentProfile?(profileId: string): Promise<void>;
 	openDiff?(): Promise<void>;
-	rewindSession?(): Promise<void>;
+	rewindSession?(turnArg?: string): Promise<void>;
 	undoLastCheckpoint?(): Promise<void>;
 	compactSession?(guidance?: string): Promise<void>;
 	recapSession?(): Promise<void>;
@@ -143,7 +143,7 @@ export async function dispatchSlashCommand(rawCmd: string, host: SlashCommandHos
 			return true;
 		case '/rewind':
 			if (host.rewindSession) {
-				await host.rewindSession();
+				await host.rewindSession(args || undefined);
 				return true;
 			}
 			return false;

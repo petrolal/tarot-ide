@@ -906,6 +906,12 @@
         "icon": "$(layout-centered)"
       },
       {
+        "command": "tarot.agent.rewind",
+        "title": "%command.agent.rewind.title%",
+        "category": "Tarot IDE",
+        "icon": "$(history)"
+      },
+      {
         "command": "tarot.git.generateCommitMessage",
         "title": "%command.git.generateCommitMessage.title%",
         "category": "Tarot IDE",

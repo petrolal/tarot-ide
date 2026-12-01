@@ -63,6 +63,7 @@ import { TarotMcpConfigService } from '../mcp/mcpConfigService';
 import { TarotPermissionsService } from '../permissions/permissionsService';
 import { describeAdvisoryTranslation, getEnforcementKind } from '../permissions/policyEngine';
 import { TarotPowersService } from '../powers/powersService';
+import { buildRewindActionChoices, buildRewindTurns, parseRewindTurnArg, RewindTurn } from './rewindModel';
 import { TarotSkillsService } from '../skills/skillsService';
 import { SpecCreationKind, SpecPhase, TarotSpecService } from '../specs/specService';
 import { mergeTasksMarkdown } from '../specs/specSync';
@@ -408,6 +409,102 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			await vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`);
 		}
 		this.postState();
+	}
+
+	/**
+	 * Interactive `/rewind` flow (`M6.8`): lets the user pick any prior turn in the active
+	 * session (or jump directly via `/rewind <turn#>`) and choose between **Fork Conversation**
+	 * (new session without touching files) or **Restore Checkpoint + Rewind** (revert files and
+	 * truncate conversation to before that turn).
+	 */
+	async rewindActiveSession(turnArg?: string): Promise<void> {
+		const activeAgent = await this.runtimeManager.getActiveAgentId();
+		const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
+		if (this.runningSessionId === session.id) {
+			void vscode.window.showWarningMessage(vscode.l10n.t('Cannot rewind while the agent is still running in this session. Stop the current turn first.'));
+			return;
+		}
+		const turns = buildRewindTurns(session.messages);
+		if (turns.length === 0) {
+			void vscode.window.showInformationMessage(vscode.l10n.t('No previous turns available to rewind in this session.'));
+			return;
+		}
+
+		let selectedTurn: RewindTurn | undefined = parseRewindTurnArg(turnArg, turns);
+		if (!selectedTurn) {
+			const pickItems = turns.map(turn => {
+				const statusBadge = turn.checkpointId
+					? vscode.l10n.t('$(archive) Checkpoint available')
+					: vscode.l10n.t('$(comment) Conversation only');
+				const detailParts = [turn.formattedTime];
+				if (turn.changedFilesCount > 0) {
+					detailParts.push(vscode.l10n.t('{0} file(s) changed', turn.changedFilesCount));
+				}
+				if (turn.assistantPreview) {
+					detailParts.push(turn.assistantPreview);
+				}
+				return {
+					label: vscode.l10n.t('$(history) Turn {0}: {1}', turn.turnNumber, turn.summary),
+					description: statusBadge,
+					detail: detailParts.join(' · '),
+					turn,
+				};
+			});
+			const picked = await vscode.window.showQuickPick(pickItems, {
+				title: vscode.l10n.t('Tarot IDE — Rewind Session'),
+				placeHolder: vscode.l10n.t('Select a turn to rewind or fork from'),
+				matchOnDescription: true,
+				matchOnDetail: true,
+			});
+			if (!picked) {
+				return;
+			}
+			selectedTurn = picked.turn;
+		}
+
+		const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+		const choices = buildRewindActionChoices(selectedTurn, Boolean(cwd));
+		const actionItems = choices.map(choice => choice.kind === 'restore'
+			? {
+				label: vscode.l10n.t('$(discard) Restore Checkpoint + Rewind'),
+				description: vscode.l10n.t('Revert workspace files and truncate conversation to before Turn {0}', selectedTurn.turnNumber),
+				action: 'restore' as const,
+			}
+			: {
+				label: vscode.l10n.t('$(repo-forked) Fork Conversation'),
+				description: vscode.l10n.t('Start a new session from Turn {0} without touching files', selectedTurn.turnNumber),
+				action: 'fork' as const,
+			},
+		);
+
+		const actionPick = await vscode.window.showQuickPick(actionItems, {
+			title: vscode.l10n.t('Tarot IDE — Turn {0} ({1})', selectedTurn.turnNumber, selectedTurn.formattedTime),
+			placeHolder: vscode.l10n.t('Choose rewind action'),
+		});
+		if (!actionPick) {
+			return;
+		}
+
+		if (actionPick.action === 'fork') {
+			await this.sessionStore.forkSession(session, selectedTurn.forkUpToMessageId);
+			this.attachments = [];
+			this.postState();
+			void vscode.window.showInformationMessage(vscode.l10n.t('Forked session from Turn {0}.', selectedTurn.turnNumber));
+			return;
+		}
+
+		if (selectedTurn.checkpointId && cwd) {
+			const restored = await this.checkpointService.restoreCheckpoint(cwd, session.id, selectedTurn.checkpointId);
+			if (restored) {
+				await this.sessionStore.truncateBeforeCheckpoint(session, selectedTurn.checkpointId);
+				if (this.reviewSessionService?.getActiveSessionInfo()?.sessionId === session.id) {
+					await this.reviewSessionService.markResolvedExternally();
+				}
+				await this.refreshChangedFiles();
+				this.postState();
+				void vscode.window.showInformationMessage(vscode.l10n.t('Rewound session and restored files to before Turn {0}.', selectedTurn.turnNumber));
+			}
+		}
 	}
 
 	async attachSelectionAndFocus(newSession = false): Promise<void> {
@@ -1784,58 +1881,8 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 					await vscode.commands.executeCommand('tarot.git.prePrReview');
 				}
 			},
-			rewindSession: async () => {
-				const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
-				const turns = session.messages
-					.filter(m => m.role === 'user')
-					.map((m, idx) => ({
-						label: `Turn ${idx + 1}: ${m.content.replace(/\s+/g, ' ').slice(0, 72)}`,
-						description: m.checkpointId ? vscode.l10n.t('Checkpoint available') : vscode.l10n.t('Conversation only'),
-						detail: m.timestamp,
-						message: m,
-					}))
-					.reverse();
-				if (turns.length === 0) {
-					void vscode.window.showInformationMessage(vscode.l10n.t('No previous turns available to rewind in this session.'));
-					return;
-				}
-				const picked = await vscode.window.showQuickPick(turns, {
-					placeHolder: vscode.l10n.t('Select a turn to rewind or fork from'),
-				});
-				if (!picked) {
-					return;
-				}
-				const actions: Array<vscode.QuickPickItem & { action: 'fork' | 'restore' }> = [
-					{ label: vscode.l10n.t('Fork Conversation'), description: vscode.l10n.t('Start a new session from this turn without touching files'), action: 'fork' },
-				];
-				if (picked.message.checkpointId) {
-					actions.unshift({
-						label: vscode.l10n.t('Restore Checkpoint + Rewind'),
-						description: vscode.l10n.t('Revert workspace files and truncate conversation to this turn'),
-						action: 'restore',
-					});
-				}
-				const choice = await vscode.window.showQuickPick(actions, {
-					placeHolder: vscode.l10n.t('Choose rewind action'),
-				});
-				if (!choice) {
-					return;
-				}
-				if (choice.action === 'fork') {
-					await this.sessionStore.forkSession(session, picked.message.id);
-					this.attachments = [];
-					this.postState();
-				} else if (picked.message.checkpointId) {
-					const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-					if (cwd) {
-						const restored = await this.checkpointService.restoreCheckpoint(cwd, session.id, picked.message.checkpointId);
-						if (restored) {
-							await this.sessionStore.truncateBeforeCheckpoint(session, picked.message.checkpointId);
-							await this.refreshChangedFiles();
-							this.postState();
-						}
-					}
-				}
+			rewindSession: async (turnArg?: string) => {
+				await this.rewindActiveSession(turnArg);
 			},
 			undoLastCheckpoint: async () => {
 				const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -1848,6 +1895,9 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				const restored = await this.checkpointService.restoreCheckpoint(cwd, session.id, lastWithCheckpoint.checkpointId);
 				if (restored) {
 					await this.sessionStore.truncateBeforeCheckpoint(session, lastWithCheckpoint.checkpointId);
+					if (this.reviewSessionService?.getActiveSessionInfo()?.sessionId === session.id) {
+						await this.reviewSessionService.markResolvedExternally();
+					}
 					await this.refreshChangedFiles();
 					this.postState();
 				}

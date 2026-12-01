@@ -803,6 +803,10 @@ export function activate(context: vscode.ExtensionContext): void {
 			await agentPanelProvider.toggleAgentFocusMode();
 		}),
 
+		vscode.commands.registerCommand('tarot.agent.rewind', async () => {
+			await agentPanelProvider.rewindActiveSession();
+		}),
+
 		vscode.commands.registerCommand('tarot.git.generateCommitMessage', async () => {
 			const root = await ensureWorkspaceFolder();
 			if (!root) {

@@ -65,7 +65,7 @@ export const BUILT_IN_SLASH_COMMANDS: readonly SlashCommandItem[] = [
 	// Code & Review
 	{ command: '/review', name: 'review', description: 'Review current #Git Diff and #Problems', category: 'code', categoryLabel: SLASH_CATEGORY_LABELS.code },
 	{ command: '/diff', name: 'diff', description: 'Open pending inline review or workspace Git diff', category: 'code', categoryLabel: SLASH_CATEGORY_LABELS.code },
-	{ command: '/rewind', name: 'rewind', description: 'Jump back to an earlier turn (Fork or Restore Checkpoint)', category: 'code', categoryLabel: SLASH_CATEGORY_LABELS.code },
+	{ command: '/rewind', name: 'rewind', description: 'Jump back to an earlier turn (Fork or Restore Checkpoint)', category: 'code', categoryLabel: SLASH_CATEGORY_LABELS.code, takesArgs: true },
 	{ command: '/undo', name: 'undo', description: 'Restore files from the most recent turn checkpoint', category: 'code', categoryLabel: SLASH_CATEGORY_LABELS.code },
 
 	// Session & Context
