@@ -270,6 +270,7 @@ export function activate(context: vscode.ExtensionContext): void {
 			focusModeManager.schedulePostState();
 		},
 		payload => focusModeManager.postStreamEvent(payload),
+		() => focusModeManager.isOpen(),
 	);
 
 	const focusModeStatusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 95);

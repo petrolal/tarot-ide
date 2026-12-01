@@ -266,7 +266,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		if (mode) {
 			await this.setMode(mode);
 		}
-		await vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`);
+		await this.focusChatSurface();
 		await this.runPrompt(prompt);
 	}
 
@@ -317,15 +317,33 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	private focusModeToggleHandler: (() => Promise<boolean>) | undefined;
 	private stateChangeListener: (() => void) | undefined;
 	private streamEventListener: ((payload: Record<string, unknown>) => void) | undefined;
+	private focusModeOpenCheck: (() => boolean) | undefined;
 
 	setFocusModeHooks(
 		onToggle: () => Promise<boolean>,
 		onStateChange: () => void,
 		onStreamEvent?: (payload: Record<string, unknown>) => void,
+		isFocusModeOpen?: () => boolean,
 	): void {
 		this.focusModeToggleHandler = onToggle;
 		this.stateChangeListener = onStateChange;
 		this.streamEventListener = onStreamEvent;
+		this.focusModeOpenCheck = isFocusModeOpen;
+	}
+
+	/**
+	 * Focuses the active chat surface without reopening the right Secondary Side Bar
+	 * when 3-pane Agent Focus Mode is already open.
+	 */
+	private async focusChatSurface(): Promise<void> {
+		if (this.focusModeOpenCheck?.()) {
+			return;
+		}
+		if (this.editorPanel) {
+			this.editorPanel.reveal(vscode.ViewColumn.Active);
+			return;
+		}
+		await vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`);
 	}
 
 	getRunningSessionId(): string | undefined {
@@ -421,7 +439,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	async attachExternalContext(attachment: AttachedContext): Promise<void> {
 		this.attachments.push(attachment);
 		this.postState();
-		await vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`);
+		await this.focusChatSurface();
 	}
 
 	/**
@@ -549,11 +567,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			}
 		}
 		this.postState();
-		if (this.editorPanel) {
-			this.editorPanel.reveal(vscode.ViewColumn.Active);
-		} else {
-			await vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`);
-		}
+		await this.focusChatSurface();
 		this.postMessage({ type: 'focusInput' });
 	}
 
@@ -628,7 +642,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		this.mode = opened.mode;
 		this.autonomy = opened.autonomy;
 		this.postState();
-		await vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`);
+		await this.focusChatSurface();
 	}
 
 	async exportActiveSession(): Promise<void> {
@@ -813,7 +827,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		if (probAtt) {
 			this.addAttachment(probAtt);
 		}
-		await vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`);
+		await this.focusChatSurface();
 		await this.runPrompt(
 			'Faça uma revisão Pre-PR completa das alterações atuais (#Git Diff) e diagnósticos (#Problems). Avalie corretude, riscos de segurança, cobertura de testes e aderência à Spec ativa, e entregue ao final um Evidence Summary estruturado (o que foi verificado, o que passou e eventuais bloqueios).',
 			{ displayPrompt: vscode.l10n.t('🔍 Pre-PR Review ({0})', reviewer?.displayName ?? activeAgent) },
@@ -879,14 +893,14 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			},
 		});
 
-		await vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`);
+		await this.focusChatSurface();
 		this.postState();
 	}
 
 	async runAnalyzeRequirements(specDir: string): Promise<void> {
 		const spec = await this.specService.loadSpecContext(specDir);
 		await this.setMode('spec');
-		await vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`);
+		await this.focusChatSurface();
 		await this.runPrompt(this.specService.buildAnalyzeRequirementsPrompt(spec), {
 			displayPrompt: vscode.l10n.t('🔍 Analyze Requirements · {0}', spec.slug),
 		});
@@ -898,7 +912,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		const session = this.sessionStore.createSession(activeAgent, 'spec', this.autonomy);
 		session.title = vscode.l10n.t('Quick Spec: {0}', spec.slug);
 		this.mode = 'spec';
-		await vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`);
+		await this.focusChatSurface();
 		this.postState();
 		await this.runPrompt(this.specService.buildQuickSpecPrompt(spec, description), {
 			displayPrompt: vscode.l10n.t('⚡ Quick Spec ({0}): {1}', spec.slug, description),
@@ -906,7 +920,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	}
 
 	async runBatchPrompt(prompt: string, displayPrompt: string): Promise<void> {
-		await vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`);
+		await this.focusChatSurface();
 		await this.runPrompt(prompt, { displayPrompt });
 	}
 
@@ -960,7 +974,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		const specSession = this.sessionStore.createSession(activeAgent, 'spec', this.autonomy);
 		specSession.title = vscode.l10n.t('Spec: {0}', slug);
 		this.mode = 'spec';
-		await vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`);
+		await this.focusChatSurface();
 		this.postState();
 		await this.runPrompt(this.specService.buildGenerateSpecFromChatPrompt(slug, transcript), {
 			displayPrompt: vscode.l10n.t('📋 Generate Spec: {0}', slug),
@@ -1160,7 +1174,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	async runSyncFiles(specDir: string): Promise<void> {
 		const spec = await this.specService.loadSpecContext(specDir);
 		await this.setMode('spec');
-		await vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`);
+		await this.focusChatSurface();
 
 		const tasksFilePath = path.join(specDir, 'tasks.md');
 		const previousTasksContent = await fs.readFile(tasksFilePath, 'utf8').catch(() => undefined);
@@ -1226,7 +1240,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		}
 
 		await this.setMode('spec');
-		await vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`);
+		await this.focusChatSurface();
 
 		const prompt = this.specService.buildTaskExecutionPrompt(spec, task);
 		const tasksFilePath = path.join(specDir, 'tasks.md');
