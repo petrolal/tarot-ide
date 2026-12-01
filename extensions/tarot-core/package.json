@@ -923,6 +923,12 @@
         "icon": "$(file-zip)"
       },
       {
+        "command": "tarot.browserPreview.open",
+        "title": "%command.browserPreview.open.title%",
+        "category": "Tarot IDE",
+        "icon": "$(globe)"
+      },
+      {
         "command": "tarot.git.generateCommitMessage",
         "title": "%command.git.generateCommitMessage.title%",
         "category": "Tarot IDE",

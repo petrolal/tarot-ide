@@ -417,6 +417,13 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		return session.worktreePath ?? session.repoRoot ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 	}
 
+	/** Attaches a context chip from an external surface (e.g. Live Browser Preview `M6.15`) and focuses the Agent Panel. */
+	async attachExternalContext(attachment: AttachedContext): Promise<void> {
+		this.attachments.push(attachment);
+		this.postState();
+		await vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`);
+	}
+
 	/**
 	 * Interactive `/rewind` flow (`M6.8`): lets the user pick any prior turn in the active
 	 * session (or jump directly via `/rewind <turn#>`) and choose between **Fork Conversation**

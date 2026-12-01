@@ -5,6 +5,7 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { inferDevServerPort } from '../views/browserPreviewModel';
 
 export interface DiscoveredDevServerScript {
 	readonly id: string;
@@ -55,5 +56,25 @@ export class TarotDevServerService {
 		} catch {
 			return [];
 		}
+	}
+
+	/** Suggests localhost preview URLs inferred from discovered `package.json` dev scripts (`M6.15`). */
+	async suggestPreviewUrls(workspaceRoot: string): Promise<Array<{ readonly label: string; readonly url: string }>> {
+		const scripts = await this.discoverScripts(workspaceRoot);
+		const seen = new Set<string>();
+		const out: Array<{ readonly label: string; readonly url: string }> = [];
+		for (const s of scripts) {
+			const port = inferDevServerPort(s.command);
+			const url = `http://localhost:${port}/`;
+			if (seen.has(url)) {
+				continue;
+			}
+			seen.add(url);
+			out.push({ label: `${s.name} (localhost:${port})`, url });
+		}
+		if (out.length === 0) {
+			out.push({ label: 'Default localhost:3000', url: 'http://localhost:3000/' });
+		}
+		return out;
 	}
 }

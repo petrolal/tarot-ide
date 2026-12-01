@@ -60,6 +60,7 @@ import {
 	CrewTasksTreeProvider,
 } from './views/crewView';
 import { TarotFocusModeManager } from './views/focusModeView';
+import { TarotBrowserPreviewManager } from './views/browserPreviewPanel';
 import { AvailablePowersTreeProvider, InstalledPowersTreeProvider } from './views/powersView';
 import { RecipesTreeProvider, TarotRecipePreviewPanel } from './views/recipesView';
 import { SessionsTreeProvider } from './views/sessionsView';
@@ -252,6 +253,15 @@ export function activate(context: vscode.ExtensionContext): void {
 		},
 		context.globalState,
 	);
+
+	const browserPreviewManager = new TarotBrowserPreviewManager(
+		context.extensionUri,
+		{
+			attachPreviewContext: attachment => agentPanelProvider.attachExternalContext(attachment),
+			outputChannel,
+		},
+	);
+	context.subscriptions.push(browserPreviewManager);
 
 	agentPanelProvider.setFocusModeHooks(
 		() => focusModeManager.toggle(),
@@ -810,6 +820,39 @@ export function activate(context: vscode.ExtensionContext): void {
 
 		vscode.commands.registerCommand('tarot.agent.exportZip', async () => {
 			await agentPanelProvider.exportActiveSessionAsZip();
+		}),
+
+		vscode.commands.registerCommand('tarot.browserPreview.open', async (urlArg?: string) => {
+			if (typeof urlArg === 'string' && urlArg.trim()) {
+				await browserPreviewManager.open(urlArg.trim());
+				return;
+			}
+			const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+			const suggestions = root ? await devServerService.suggestPreviewUrls(root) : [{ label: 'Default localhost:3000', url: 'http://localhost:3000/' }];
+			const customSentinel = '__custom__';
+			const picked = await vscode.window.showQuickPick(
+				[
+					...suggestions.map(s => ({ label: `$(globe) ${s.label}`, description: s.url, url: s.url })),
+					{ label: vscode.l10n.t('$(edit) Enter custom localhost URL...'), description: 'http://localhost:<port>', url: customSentinel },
+				],
+				{ title: vscode.l10n.t('Tarot IDE — Live Browser Preview (localhost)') },
+			);
+			if (!picked) {
+				return;
+			}
+			let targetUrl = picked.url;
+			if (targetUrl === customSentinel) {
+				const input = await vscode.window.showInputBox({
+					title: vscode.l10n.t('Tarot IDE — Local Preview URL'),
+					prompt: vscode.l10n.t('Enter a localhost / 127.0.0.1 URL'),
+					value: 'http://localhost:3000/',
+				});
+				if (!input?.trim()) {
+					return;
+				}
+				targetUrl = input.trim();
+			}
+			await browserPreviewManager.open(targetUrl);
 		}),
 
 		vscode.commands.registerCommand('tarot.git.generateCommitMessage', async () => {

@@ -256,7 +256,7 @@
 | **M6.13** | **Guided Compaction (`/compact <diretriz>`)** | Kiro (Nov/2026) | P0 | `M6.2`, `compactionService.ts` | ✅ Concluído |
 | **M6.14** | **Output Longo de Hooks Salvo em Arquivo (`> 3.000 chars`)** | Kiro (Nov/2026) | P0 | `hookEngine.ts` | ✅ Concluído |
 | **M6.14b** | **Trigger `SubagentStop` em Agent Hooks** | Kiro (Nov/2026) | P0 | `hookEngine.ts`, `subagentManager.ts` | ✅ Concluído |
-| **M6.15** | **Live Browser Preview (`localhost`) + Captura de Erros de Console no Chat** | Kiro `browser-harness` | P1 | `M6.4`, `devServerService.ts` | 📋 Planejado |
+| **M6.15** | **Live Browser Preview (`localhost`) + Captura de Erros de Console no Chat** | Kiro `browser-harness` | P1 | `M6.4`, `devServerService.ts` | ✅ Concluído |
 | **M6.16** | **Spec Task Waves (Execução por Ondas de Dependência)** | Kiro Specs | P1 | `specService.ts` | 📋 Planejado |
 | **M6.16b** | **Evidence Summary Pré-PR Consolidado** | Frontier | P1 | `M6.10b`, `M6.16`, `specService.ts`, `gitReviewService.ts` | 📋 Planejado |
 | **M6.17** | **Card Clicável de Comandos Pendentes no Chat (`▶ Run & Feed Output`)** | Cursor + Claude Code | P0 | `permissionsService.ts`, `agentPanelView.ts` | ✅ Concluído |
@@ -572,12 +572,13 @@ Adicionar o gatilho `SubagentStop` ao `hookEngine.ts` e `subagentManager.ts`, di
 Integrar o `devServerService.ts` com um painel Webview de Preview para apps locais (`http://127.0.0.1:*` / `http://localhost:*`), permitindo visualizar a aplicação rodando e enviar erros de console/runtime ou captura visual diretamente para o chat do agente em 1 clique.
 
 ### Arquivos-Alvo
-- `[NEW]` `extensions/tarot-core/src/views/browserPreviewPanel.ts`
-- `[MODIFY]` `extensions/tarot-core/src/crew/devServerService.ts`, `src/extension.ts`, `package.json`
+- `[NEW]` `extensions/tarot-core/src/views/browserPreviewModel.ts`, `src/views/browserPreviewPanel.ts`
+- `[MODIFY]` `extensions/tarot-core/src/crew/devServerService.ts`, `src/views/agentPanelView.ts`, `src/extension.ts`, `package.json`, `package.nls.json`
+- `[NEW]` `extensions/tarot-core/src/test/browserPreviewModel.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] Restrito estritamente a origens locais (`localhost` / `127.0.0.1`), respeitando CSP segura e zero `innerHTML`.
-- [ ] Ação *"Send Console Error / Preview to Tarot"* anexa o diagnóstico diretamente ao composer ativo.
+- [x] Restrito estritamente a origens locais (`localhost` / `127.0.0.1`), respeitando CSP segura e zero `innerHTML`.
+- [x] Ação *"Send Console Error / Preview to Tarot"* anexa o diagnóstico diretamente ao composer ativo.
 
 ---
 

@@ -302,7 +302,7 @@ extensions/tarot-core/
     │   ├── workflowViewHelpers.ts      # Helpers puros de classificação/busca de runs e flattening da árvore de steps (testados via `node --test`)
     │   └── workflowEngine.ts           # Execução com checkpoint por fronteira, pause cooperativa, retomada pós-reinício e `updateWorkflow`
     ├── test/
-    │   └── *.test.ts                   # 83 suítes / 277 testes unitários puros via `node --test` (sem importar `vscode`)
+    │   └── *.test.ts                   # 84 suítes / 281 testes unitários puros via `node --test` (sem importar `vscode`)
     ├── git/
     │   ├── gitReviewService.ts         # Review Queue (git status/diff --numstat, HEAD diff, revert) + AI Commit Message (✦)
     │   └── worktreeManager.ts          # Worktrees Git isolados com rollback automático se falhar escrita do manifesto, aplicado em Run Task / Run all Tasks e sessões em Focus Mode
@@ -310,6 +310,8 @@ extensions/tarot-core/
         ├── sessionsView.ts             # M3.9c — TreeView `SESSIONS` (busca, filtros, badges repo/worktree/Needs input/parked, Older Sessions e atalhos Schedule/Agent Config/Settings)
         ├── focusModeView.ts            # M3.9c + M6.9 — Tarot Agent Mode / Agent Focus Mode de 3 painéis redimensionáveis (drag handles + icon strip + Quick Open + persistência em `globalState`)
         ├── focusModeLayout.ts          # M6.9 — Modelo puro de sanitização, clamp e resize dos painéis do Focus Mode
+        ├── browserPreviewModel.ts      # M6.15 — Validação estrita de URLs `localhost`/`127.0.0.1`/`[::1]`, inferência de porta e formatação de diagnósticos de console
+        ├── browserPreviewPanel.ts      # M6.15 — Live Browser Preview (`localhost`) com CSP segura, presets de viewport e envio de erros de console ao composer
         ├── rewindModel.ts              # M6.8 — Modelo puro do `/rewind` interativo por turno (pareia prompt + resposta/checkpoint, `/rewind <N>`, Fork vs Restore Checkpoint)
         ├── tarotSidebarViews.ts        # TreeViews do hub principal (Specs, Hooks, Steering, Local Agents, MCP Servers) com gate de Workspace Trust
         ├── powersView.ts               # TreeView + detalhe de Powers/Plugins
@@ -366,7 +368,7 @@ pnpm run typecheck-client
 
 ### 7.2 Bateria de Testes Automatizados & Invariantes
 ```bash
-# 1. Suíte unitária pura do tarot-core (83 suítes / 277 testes, ~5s, sem importar vscode)
+# 1. Suíte unitária pura do tarot-core (84 suítes / 281 testes, ~5s, sem importar vscode)
 node --test "extensions/tarot-core/out/test/**/*.test.js"
 
 # 2. Rodar um arquivo de teste específico

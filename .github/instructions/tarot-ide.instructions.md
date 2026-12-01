@@ -29,7 +29,7 @@ applyTo: "extensions/tarot-core/**,product.json,resources/**,.tarot/**,docs/**"
 | `skills/`, `powers/`, `mcp/` | Skills (`SKILL.md`), Powers (`plugin.json`/`POWER.md`) e `mcp.json` | ✅ |
 | `workflows/` | Motor de Recipes (`step`/`sequence`/`repeat`/`parallel`/`watch`, checkpoints e retomada) | ✅ |
 | `schedule/`, `crew/` | Agendamento Cron/Digests e Tarot Crew (crewmates, busca semântica híbrida, Heartbeat, Gateways, Crew Apps/SSH, Dev Servers) | ✅ |
-| `views/` | TreeViews, `agentPanelView.ts`, `focusModeView.ts` + `focusModeLayout.ts` (M6.9), `rewindModel.ts` (M6.8), `workflowRunEditor.ts`, `visualConfigEditors.ts`, `promptQueue.ts`, `slashCommandDispatcher.ts`, `dynamicCatalogResolver.ts`, `turnDiscoveryCache.ts`, `subagentsPanel.ts` | ✅ |
+| `views/` | TreeViews, `agentPanelView.ts`, `focusModeView.ts` + `focusModeLayout.ts` (M6.9), `browserPreviewPanel.ts` + `browserPreviewModel.ts` (M6.15), `rewindModel.ts` (M6.8), `workflowRunEditor.ts`, `visualConfigEditors.ts`, `promptQueue.ts`, `slashCommandDispatcher.ts`, `dynamicCatalogResolver.ts`, `turnDiscoveryCache.ts`, `subagentsPanel.ts` | ✅ |
 
 UI dos painéis: `media/webview/{panel,focusMode,workflow}.{js,css}` + `safeMarkdown.js`. Temas/ícones: `themes/`, `icons/`. Roadmap ativo da Fase 6: `docs/EVOLUTION_PLAN_V2.md` (Fases 1–5 concluídas em `docs/MIGRATION_PLAN.md`).
 

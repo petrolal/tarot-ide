@@ -45,6 +45,7 @@
 	"command.agent.toggleFocusMode.title": "Toggle Agent Focus Mode",
 	"command.agent.rewind.title": "Rewind Session (Fork or Restore Checkpoint)",
 	"command.agent.exportZip.title": "Export Session as Portable ZIP",
+	"command.browserPreview.open.title": "Open Live Browser Preview (localhost)",
 	"command.git.generateCommitMessage.title": "Generate Commit Message with Local Agent",
 	"command.agents.select.title": "Select Local Agent",
 	"command.agents.refresh.title": "Refresh Local Agents",
