@@ -123,9 +123,9 @@ Inside the repository, use the **Launch VS Code** Run and Debug configuration fo
 | `tarot.agents.timeoutMs` | `300000` | Maximum execution timeout for a single agent run, in milliseconds. |
 | `tarot.agents.custom` | `[]` | Additional custom local agent CLIs to expose. |
 
-### Key Commands *(112 contributed in `package.json`)*
+### Key Commands *(114 contributed in `package.json`)*
 
-`tarot.welcome` · `tarot.agentPanel.open` · `tarot.agent.sendSelection` (`Ctrl+L` / `Cmd+L`) · `tarot.editor.inlineEdit` (`Ctrl+K`) · `tarot.terminal.nlToShell` (`Ctrl+Shift+K`) · `tarot.agent.toggleFocusMode` · `tarot.review.acceptFile` (`Alt+Y`) · `tarot.review.rejectFile` (`Alt+N`) · `tarot.git.prePrReview` · `tarot.git.generateCommitMessage` · `tarot.specs.create` · `tarot.workflows.runRecipe` · `tarot.steering.importExternalRules` · `tarot.hooks.create`
+`tarot.welcome` · `tarot.agentPanel.open` · `tarot.agent.sendSelection` (`Ctrl+L` / `Cmd+L`) · `tarot.editor.inlineEdit` (`Ctrl+K`) · `tarot.terminal.nlToShell` (`Ctrl+Shift+K`) · `tarot.agent.toggleFocusMode` · `tarot.agent.rewind` · `tarot.agent.exportZip` · `tarot.review.acceptFile` (`Alt+Y`) · `tarot.review.rejectFile` (`Alt+N`) · `tarot.git.prePrReview` · `tarot.git.generateCommitMessage` · `tarot.specs.create` · `tarot.workflows.runRecipe` · `tarot.steering.importExternalRules` · `tarot.hooks.create`
 
 ## Architecture
 
@@ -138,7 +138,7 @@ extensions/tarot-core/src/
 ├── commands/       # Domain command registrars, slashCommandRegistry, NL hooks/shell, pendingShellCard
 ├── common/         # Shared pure helpers (html, ids, fs)
 ├── config/         # Typed tarot.* settings access
-├── context/        # '#' providers, '@' mentions, images/PDFs, Guided/Auto Compaction, SSRF urlSafety
+├── context/        # '#' providers, '@' mentions, images/PDFs, Guided/Auto Compaction, portable .zip export, SSRF urlSafety
 ├── crew/           # Tarot Crew (crewmates, hybrid semantic search, heartbeat, webhooks, apps, SSH, devServers)
 ├── editors/        # Inline Quick Edit (Ctrl+K), CodeActions, Terminal Quick Fix
 ├── git/            # Pre-PR Review Queue, AI Commit Message, Git Worktrees
@@ -151,7 +151,7 @@ extensions/tarot-core/src/
 ├── skills/         # Progressive-disclosure Agent Skills (SKILL.md)
 ├── specs/          # EARS Feature/Bugfix Specs, PBT, taskGraph/taskRunner, CodeLens & Sync
 ├── steering/       # Hierarchical Steering, AGENTS.md, external rules (CLAUDE.md/.cursor/rules) & lessons
-├── views/          # 17 TreeViews, Agent Panel, Focus Mode, Workflow Run Editor, visual config editors
+├── views/          # 17 TreeViews, Agent Panel, resizable Focus Mode + icon strip, /rewind model, Workflow Run Editor, visual config editors
 ├── workflows/      # Declarative multi-agent DAG engine & bundled recipes
 └── extension.ts    # Activation & composition root
 ```

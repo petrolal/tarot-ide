@@ -18,7 +18,7 @@ applyTo: "extensions/tarot-core/**,product.json,resources/**,.tarot/**,docs/**"
 | `commands/` | Registradores por domínio, `slashCommandRegistry.ts`, `nlConfigGenerator.ts`, `nlToShellHelpers.ts` + `nlToShellCommand.ts`, `pendingShellCard.ts` (M6.17) | ✅ |
 | `editors/` | Inline Quick Edit (`Ctrl+K`), CodeActions (`✦ Fix/Explain/Refactor with Tarot`) e Terminal Quick Fix (`terminalQuickFixModel.ts`, `terminalQuickFixProvider.ts`, M6.19) | ✅ |
 | `agents/` | Contratos (`types.ts`), `processRunner.ts` (`spawn` seguro, cancelamento, timeout), `runtimeManager.ts`, `promptBuilder.ts`, `sessionStore.ts`, `customAgentService.ts`, `subagentManager.ts` (DAG + `onSubagentStop`), `adapters/` (`claude`, `codex`, `agy`, `custom`, `acp`, `detectBinary.ts`) | ✅ |
-| `context/` | Provedores `#`, `urlSafety.ts` (anti-SSRF + DNS), `activeFileContext.ts`, `imageAttachmentService.ts` (PNG/JPEG/WebP/GIF + PDFs/binários até 20 MB), `inlineMentionService.ts` (`@`/`#`), `compactionService.ts` (Guided Compaction M6.13 + Resumo Automático M6.30) | ✅ |
+| `context/` | Provedores `#`, `urlSafety.ts` (anti-SSRF + DNS), `activeFileContext.ts`, `imageAttachmentService.ts` (PNG/JPEG/WebP/GIF + PDFs/binários até 20 MB), `inlineMentionService.ts` (`@`/`#`), `compactionService.ts` (Guided Compaction M6.13 + Resumo Automático M6.30), `zipExporter.ts` (PKZIP puro M6.10) | ✅ |
 | `checkpoints/` | `pathGuard.ts` (TD-05) + snapshot por turno em `.tarot/checkpoints/<session>/<cp>/` e Restore | ✅ |
 | `review/` | Cursor-style Inline Diff Review (`diffHunkEngine.ts`, `reviewSessionModel.ts`, `reviewSessionService.ts`, `fileWriteReviewGate.ts`, auto-diagnósticos M6.18) | ✅ |
 | `steering/` | `AGENTS.md`, `~/.tarot/steering`, `.tarot/steering`, regras externas (`CLAUDE.md`, `.cursor/rules/*.mdc`, `.cursorrules`, `.windsurfrules`, `.github/copilot-instructions.md` — M6.20), 4 modos (`always`/`fileMatch`/`auto`/`manual`) e `lessonsService.ts` | ✅ |
@@ -29,7 +29,7 @@ applyTo: "extensions/tarot-core/**,product.json,resources/**,.tarot/**,docs/**"
 | `skills/`, `powers/`, `mcp/` | Skills (`SKILL.md`), Powers (`plugin.json`/`POWER.md`) e `mcp.json` | ✅ |
 | `workflows/` | Motor de Recipes (`step`/`sequence`/`repeat`/`parallel`/`watch`, checkpoints e retomada) | ✅ |
 | `schedule/`, `crew/` | Agendamento Cron/Digests e Tarot Crew (crewmates, busca semântica híbrida, Heartbeat, Gateways, Crew Apps/SSH, Dev Servers) | ✅ |
-| `views/` | TreeViews, `agentPanelView.ts`, `focusModeView.ts`, `workflowRunEditor.ts`, `visualConfigEditors.ts`, `promptQueue.ts`, `slashCommandDispatcher.ts`, `dynamicCatalogResolver.ts`, `turnDiscoveryCache.ts`, `subagentsPanel.ts` | ✅ |
+| `views/` | TreeViews, `agentPanelView.ts`, `focusModeView.ts` + `focusModeLayout.ts` (M6.9), `rewindModel.ts` (M6.8), `workflowRunEditor.ts`, `visualConfigEditors.ts`, `promptQueue.ts`, `slashCommandDispatcher.ts`, `dynamicCatalogResolver.ts`, `turnDiscoveryCache.ts`, `subagentsPanel.ts` | ✅ |
 
 UI dos painéis: `media/webview/{panel,focusMode,workflow}.{js,css}` + `safeMarkdown.js`. Temas/ícones: `themes/`, `icons/`. Roadmap ativo da Fase 6: `docs/EVOLUTION_PLAN_V2.md` (Fases 1–5 concluídas em `docs/MIGRATION_PLAN.md`).
 

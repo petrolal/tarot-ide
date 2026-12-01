@@ -262,7 +262,7 @@ extensions/tarot-core/
     │   ├── reviewSessionModel.ts       # Máquina de estado pura da fila de revisão por arquivo
     │   └── reviewSessionService.ts     # Sessão de revisão integrada ao overlay nativo Monaco (`_tarot.inlineReview.setState`), Accept/Reject por hunk e arquivo, auto-diagnósticos pós-edição (`M6.18`), cards inline no chat e sincronização bidirecional com o painel
     ├── steering/
-    │   ├── steeringService.ts          # Descoberta hierárquica (AGENTS.md raiz e subdiretórios, ~/.tarot/steering, .tarot/steering), 4 modos de inclusão, referências vivas #[[file:...]] e /<id>
+    │   ├── steeringService.ts          # Descoberta hierárquica (AGENTS.md raiz e subdiretórios, ~/.tarot/steering, .tarot/steering), regras externas M6.20 (`CLAUDE.md`, `.cursor/rules/*.mdc`, `.cursorrules`, `.windsurfrules`, `.github/copilot-instructions.md`), 4 modos de inclusão, referências vivas #[[file:...]] e /<id>
     │   └── lessonsService.ts           # M3.10 — Lições aprendidas editáveis em `.tarot/steering/`, promoção para Skill e Audit / Prune Steering (redundância, workarounds obsoletos, frontmatter)
     ├── schedule/                       # M3.10 — Agendamento Cron & Digests
     │   ├── cronParser.ts               # Avaliador cron 5 campos puro com timezone, excludeDates e jitter
