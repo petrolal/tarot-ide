@@ -3,9 +3,13 @@
  *  Licensed under the GNU General Public License v3.0 (GPL-3.0). See LICENSE and NOTICE.md.
  *--------------------------------------------------------------------------------------------*/
 
+import * as util from 'node:util';
 import * as zlib from 'node:zlib';
 import { AgentSession, InlineDiffCard } from '../agents/types';
 import { formatSessionExportBundle, formatSessionExportMarkdown } from './compactionService';
+
+const deflateRawAsync = util.promisify(zlib.deflateRaw);
+const PRECOMPRESSED_EXTENSIONS = /\.(?:png|jpe?g|webp|gif|zip|gz|bz2|xz|7z|pdf|mp4|webm|woff2?)$/i;
 
 export interface ZipEntry {
 	readonly name: string;
@@ -98,8 +102,9 @@ export function buildZipArchive(entries: readonly ZipEntry[]): Buffer {
 		const nameBuf = Buffer.from(name, 'utf8');
 		const rawData = Buffer.isBuffer(entry.data) ? entry.data : Buffer.from(entry.data, 'utf8');
 		const crc = computeCrc32(rawData);
-		const deflated = rawData.length > 0 ? zlib.deflateRawSync(rawData) : rawData;
-		const useDeflate = deflated.length < rawData.length;
+		const skipDeflate = rawData.length === 0 || PRECOMPRESSED_EXTENSIONS.test(name);
+		const deflated = skipDeflate ? rawData : zlib.deflateRawSync(rawData);
+		const useDeflate = !skipDeflate && deflated.length < rawData.length;
 		const payload = useDeflate ? deflated : rawData;
 		const method = useDeflate ? 8 : 0;
 		const { dosTime, dosDate } = toDosTimeDate(entry.mtime ?? new Date());
@@ -253,4 +258,89 @@ export function buildSessionZipEntries(session: AgentSession, options: SessionZi
 
 export function createSessionZipBuffer(session: AgentSession, options: SessionZipOptions = {}): Buffer {
 	return buildZipArchive(buildSessionZipEntries(session, options));
+}
+
+/**
+ * Async variant of `buildZipArchive` using libuv's thread pool (`zlib.deflateRaw`) so
+ * exporting large sessions with attachments never blocks the Extension Host main thread.
+ */
+export async function buildZipArchiveAsync(entries: readonly ZipEntry[]): Promise<Buffer> {
+	const localChunks: Buffer[] = [];
+	const centralChunks: Buffer[] = [];
+	let offset = 0;
+	const seenNames = new Set<string>();
+
+	for (const entry of entries) {
+		let name = sanitizeZipEntryName(entry.name);
+		if (seenNames.has(name)) {
+			let suffix = 2;
+			while (seenNames.has(`${name}.${suffix}`)) {
+				suffix++;
+			}
+			name = `${name}.${suffix}`;
+		}
+		seenNames.add(name);
+
+		const nameBuf = Buffer.from(name, 'utf8');
+		const rawData = Buffer.isBuffer(entry.data) ? entry.data : Buffer.from(entry.data, 'utf8');
+		const crc = computeCrc32(rawData);
+		const skipDeflate = rawData.length === 0 || PRECOMPRESSED_EXTENSIONS.test(name);
+		const deflated = skipDeflate ? rawData : await deflateRawAsync(rawData);
+		const useDeflate = !skipDeflate && deflated.length < rawData.length;
+		const payload = useDeflate ? deflated : rawData;
+		const method = useDeflate ? 8 : 0;
+		const { dosTime, dosDate } = toDosTimeDate(entry.mtime ?? new Date());
+		const utf8Flag = 0x0800;
+
+		const localHeader = Buffer.alloc(30);
+		localHeader.writeUInt32LE(0x04034B50, 0);
+		localHeader.writeUInt16LE(20, 4);
+		localHeader.writeUInt16LE(utf8Flag, 6);
+		localHeader.writeUInt16LE(method, 8);
+		localHeader.writeUInt16LE(dosTime, 10);
+		localHeader.writeUInt16LE(dosDate, 12);
+		localHeader.writeUInt32LE(crc, 14);
+		localHeader.writeUInt32LE(payload.length, 18);
+		localHeader.writeUInt32LE(rawData.length, 22);
+		localHeader.writeUInt16LE(nameBuf.length, 26);
+		localHeader.writeUInt16LE(0, 28);
+		localChunks.push(localHeader, nameBuf, payload);
+
+		const centralHeader = Buffer.alloc(46);
+		centralHeader.writeUInt32LE(0x02014B50, 0);
+		centralHeader.writeUInt16LE(20, 4);
+		centralHeader.writeUInt16LE(20, 6);
+		centralHeader.writeUInt16LE(utf8Flag, 8);
+		centralHeader.writeUInt16LE(method, 10);
+		centralHeader.writeUInt16LE(dosTime, 12);
+		centralHeader.writeUInt16LE(dosDate, 14);
+		centralHeader.writeUInt32LE(crc, 16);
+		centralHeader.writeUInt32LE(payload.length, 20);
+		centralHeader.writeUInt32LE(rawData.length, 24);
+		centralHeader.writeUInt16LE(nameBuf.length, 28);
+		centralHeader.writeUInt16LE(0, 30);
+		centralHeader.writeUInt16LE(0, 32);
+		centralHeader.writeUInt16LE(0, 34);
+		centralHeader.writeUInt16LE(0, 36);
+		centralHeader.writeUInt32LE(0, 38);
+		centralHeader.writeUInt32LE(offset, 42);
+		centralChunks.push(centralHeader, nameBuf);
+		offset += localHeader.length + nameBuf.length + payload.length;
+	}
+
+	const centralDir = Buffer.concat(centralChunks);
+	const eocd = Buffer.alloc(22);
+	eocd.writeUInt32LE(0x06054B50, 0);
+	eocd.writeUInt16LE(0, 4);
+	eocd.writeUInt16LE(0, 6);
+	eocd.writeUInt16LE(seenNames.size, 8);
+	eocd.writeUInt16LE(seenNames.size, 10);
+	eocd.writeUInt32LE(centralDir.length, 12);
+	eocd.writeUInt32LE(offset, 16);
+	eocd.writeUInt16LE(0, 20);
+	return Buffer.concat([...localChunks, centralDir, eocd]);
+}
+
+export async function createSessionZipBufferAsync(session: AgentSession, options: SessionZipOptions = {}): Promise<Buffer> {
+	return buildZipArchiveAsync(buildSessionZipEntries(session, options));
 }

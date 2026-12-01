@@ -257,7 +257,7 @@ export function activate(context: vscode.ExtensionContext): void {
 		() => focusModeManager.toggle(),
 		() => {
 			sessionsProvider.refresh();
-			void focusModeManager.postState();
+			focusModeManager.schedulePostState();
 		},
 		payload => focusModeManager.postStreamEvent(payload),
 	);

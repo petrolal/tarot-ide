@@ -50,6 +50,7 @@ export class SessionsTreeProvider implements vscode.TreeDataProvider<SessionTree
 	private readonly _onDidChangeTreeData = new vscode.EventEmitter<SessionTreeItem | undefined>();
 	readonly onDidChangeTreeData = this._onDidChangeTreeData.event;
 	private readonly disposables: vscode.Disposable[] = [];
+	private refreshTimer: ReturnType<typeof setTimeout> | undefined;
 	private searchQuery = '';
 	private filter: SessionFilterKind = 'all';
 
@@ -62,11 +63,21 @@ export class SessionsTreeProvider implements vscode.TreeDataProvider<SessionTree
 		this.disposables.push(
 			this._onDidChangeTreeData,
 			watcher,
-			watcher.onDidCreate(() => this.refresh()),
-			watcher.onDidChange(() => this.refresh()),
-			watcher.onDidDelete(() => this.refresh()),
+			watcher.onDidCreate(() => this.scheduleRefresh()),
+			watcher.onDidChange(() => this.scheduleRefresh()),
+			watcher.onDidDelete(() => this.scheduleRefresh()),
 			vscode.workspace.onDidGrantWorkspaceTrust(() => this.refresh()),
 		);
+	}
+
+	private scheduleRefresh(): void {
+		if (this.refreshTimer) {
+			clearTimeout(this.refreshTimer);
+		}
+		this.refreshTimer = setTimeout(() => {
+			this.refreshTimer = undefined;
+			this.refresh();
+		}, 200);
 	}
 
 	refresh(): void {
@@ -251,6 +262,10 @@ export class SessionsTreeProvider implements vscode.TreeDataProvider<SessionTree
 	}
 
 	dispose(): void {
+		if (this.refreshTimer) {
+			clearTimeout(this.refreshTimer);
+			this.refreshTimer = undefined;
+		}
 		for (const d of this.disposables) {
 			d.dispose();
 		}

@@ -64,6 +64,9 @@ export interface FocusModeActions {
 export class TarotFocusModeManager implements vscode.Disposable {
 	private panel: vscode.WebviewPanel | undefined;
 	private readonly disposables: vscode.Disposable[] = [];
+	private postStateTimer: ReturnType<typeof setTimeout> | undefined;
+	private postStateInFlight = false;
+	private postStateQueued = false;
 
 	constructor(
 		private readonly extensionUri: vscode.Uri,
@@ -158,68 +161,101 @@ export class TarotFocusModeManager implements vscode.Disposable {
 		await this.postState();
 	}
 
+	/** Coalesces bursts of `postState()` calls (e.g. Save All / editor selection) into a single parallel refresh. */
+	schedulePostState(delayMs = 60): void {
+		if (!this.panel) {
+			return;
+		}
+		if (this.postStateTimer) {
+			return;
+		}
+		this.postStateTimer = setTimeout(() => {
+			this.postStateTimer = undefined;
+			void this.postState();
+		}, delayMs);
+	}
+
 	async postState(): Promise<void> {
 		if (!this.panel) {
 			return;
 		}
-		const folders = vscode.workspace.workspaceFolders ?? [];
-		const defaultRoot = folders[0]?.uri.fsPath;
-		const activeAgentId = this.runtimeManager.getActiveAgentId();
-		const session = this.sessionStore.getActiveSession(
-			activeAgentId,
-			this.actions.getActiveMode(),
-			this.actions.getActiveAutonomy(),
-		);
-		const selectedRepoRoot = session.repoRoot ?? defaultRoot;
-		const { active, older } = await this.sessionsProvider.buildSessionCards();
+		if (this.postStateInFlight) {
+			this.postStateQueued = true;
+			return;
+		}
+		this.postStateInFlight = true;
+		try {
+			const folders = vscode.workspace.workspaceFolders ?? [];
+			const defaultRoot = folders[0]?.uri.fsPath;
+			const activeAgentId = this.runtimeManager.getActiveAgentId();
+			const session = this.sessionStore.getActiveSession(
+				activeAgentId,
+				this.actions.getActiveMode(),
+				this.actions.getActiveAutonomy(),
+			);
+			const selectedRepoRoot = session.repoRoot ?? defaultRoot;
+			const trusted = vscode.workspace.isTrusted;
 
-		const worktrees = selectedRepoRoot && vscode.workspace.isTrusted
-			? await this.worktreeManager.listWorktrees(selectedRepoRoot).catch(() => [])
-			: [];
-		const specs = selectedRepoRoot && vscode.workspace.isTrusted
-			? await this.specService.listSpecs(selectedRepoRoot).catch(() => [])
-			: [];
-		const changedFiles = selectedRepoRoot
-			? await this.gitReviewService.getChangedFiles(selectedRepoRoot).catch(() => [])
-			: [];
-		const workflowRuns = selectedRepoRoot && vscode.workspace.isTrusted
-			? (await this.workflowRunStore.listRuns(selectedRepoRoot).catch(() => [])).slice(0, 8)
-			: [];
+			const [{ active, older }, worktrees, specs, changedFiles, workflowRuns] = await Promise.all([
+				this.sessionsProvider.buildSessionCards(),
+				selectedRepoRoot && trusted
+					? this.worktreeManager.listWorktrees(selectedRepoRoot).catch(() => [])
+					: Promise.resolve([]),
+				selectedRepoRoot && trusted
+					? this.specService.listSpecs(selectedRepoRoot).catch(() => [])
+					: Promise.resolve([]),
+				selectedRepoRoot
+					? this.gitReviewService.getChangedFiles(selectedRepoRoot).catch(() => [])
+					: Promise.resolve([]),
+				selectedRepoRoot && trusted
+					? this.workflowRunStore.listRuns(selectedRepoRoot).then(r => r.slice(0, 8)).catch(() => [])
+					: Promise.resolve([]),
+			]);
 
-		void this.panel.webview.postMessage({
-			type: 'state',
-			activeSessionId: session.id,
-			activeSession: {
-				id: session.id,
-				title: session.title,
-				mode: session.mode,
-				autonomy: session.autonomy,
-				activeAgentId: session.activeAgentId,
-				repoRoot: selectedRepoRoot,
-				worktreePath: session.worktreePath,
-				worktreeBranch: session.worktreeBranch,
-				messages: session.messages,
-			},
-			isRunning: this.actions.getRunningSessionId() !== undefined,
-			runningSessionId: this.actions.getRunningSessionId(),
-			sessions: active,
-			olderSessions: older,
-			repos: folders.map(f => ({ name: path.basename(f.uri.fsPath), path: f.uri.fsPath })),
-			worktrees: worktrees.map(w => ({ id: w.id, branch: w.branch, path: w.path })),
-			agents: this.runtimeManager.getStatuses().map(a => ({
-				id: a.id,
-				displayName: a.displayName,
-				available: a.available,
-				version: a.version,
-			})),
-			activeAgentId,
-			specs: specs.map(s => ({ slug: s.slug, kind: s.kind, dirPath: s.dirPath, done: s.taskSummary.done, total: s.taskSummary.total })),
-			changedFiles: changedFiles.map(f => ({ relativePath: f.relativePath, status: f.status, added: f.added, removed: f.removed })),
-			workflowRuns: workflowRuns.map(r => ({ id: r.id, recipeName: r.recipeName, status: r.status, pauseReason: r.pauseReason })),
-			slashCommands: this.actions.getSlashCommands(),
-			attachments: this.actions.getAttachments(),
-			layout: this.getLayoutState(),
-		});
+			if (!this.panel) {
+				return;
+			}
+			void this.panel.webview.postMessage({
+				type: 'state',
+				activeSessionId: session.id,
+				activeSession: {
+					id: session.id,
+					title: session.title,
+					mode: session.mode,
+					autonomy: session.autonomy,
+					activeAgentId: session.activeAgentId,
+					repoRoot: selectedRepoRoot,
+					worktreePath: session.worktreePath,
+					worktreeBranch: session.worktreeBranch,
+					messages: session.messages,
+				},
+				isRunning: this.actions.getRunningSessionId() !== undefined,
+				runningSessionId: this.actions.getRunningSessionId(),
+				sessions: active,
+				olderSessions: older,
+				repos: folders.map(f => ({ name: path.basename(f.uri.fsPath), path: f.uri.fsPath })),
+				worktrees: worktrees.map(w => ({ id: w.id, branch: w.branch, path: w.path })),
+				agents: this.runtimeManager.getStatuses().map(a => ({
+					id: a.id,
+					displayName: a.displayName,
+					available: a.available,
+					version: a.version,
+				})),
+				activeAgentId,
+				specs: specs.map(s => ({ slug: s.slug, kind: s.kind, dirPath: s.dirPath, done: s.taskSummary.done, total: s.taskSummary.total })),
+				changedFiles: changedFiles.map(f => ({ relativePath: f.relativePath, status: f.status, added: f.added, removed: f.removed })),
+				workflowRuns: workflowRuns.map(r => ({ id: r.id, recipeName: r.recipeName, status: r.status, pauseReason: r.pauseReason })),
+				slashCommands: this.actions.getSlashCommands(),
+				attachments: this.actions.getAttachments(),
+				layout: this.getLayoutState(),
+			});
+		} finally {
+			this.postStateInFlight = false;
+			if (this.postStateQueued) {
+				this.postStateQueued = false;
+				this.schedulePostState(40);
+			}
+		}
 	}
 
 	private async handleMessage(msg: Record<string, unknown>): Promise<void> {
@@ -602,6 +638,10 @@ export class TarotFocusModeManager implements vscode.Disposable {
 	}
 
 	dispose(): void {
+		if (this.postStateTimer) {
+			clearTimeout(this.postStateTimer);
+			this.postStateTimer = undefined;
+		}
 		this.panel?.dispose();
 		this.panel = undefined;
 		for (const d of this.disposables) {

@@ -54,7 +54,7 @@ import {
 	scanWorkspaceMentionCandidates,
 	searchMentionCandidates,
 } from '../context/inlineMentionService';
-import { createSessionZipBuffer, SessionZipBinaryAttachment } from '../context/zipExporter';
+import { createSessionZipBufferAsync, SessionZipBinaryAttachment } from '../context/zipExporter';
 import { isPathInsideRoot } from '../checkpoints/pathGuard';
 import { ChangedFileInfo, TarotGitReviewService } from '../git/gitReviewService';
 import { TarotWorktree, TarotWorktreeManager } from '../git/worktreeManager';
@@ -209,7 +209,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				}
 			}),
 			vscode.workspace.onDidSaveTextDocument(doc => {
-				void this.refreshChangedFiles();
+				this.scheduleRefreshChangedFiles();
 				const norm = doc.uri.fsPath.replace(/\\/g, '/');
 				if (norm.includes('/.tarot/steering/') || norm.includes('/.tarot/skills/') || norm.includes('/.tarot/agents/')) {
 					void this.refreshDynamicCatalogs().then(() => this.postState());
@@ -702,7 +702,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				}
 			}
 		}
-		const zipBuffer = createSessionZipBuffer(session, { binaryAttachments });
+		const zipBuffer = await createSessionZipBufferAsync(session, { binaryAttachments });
 		await fs.writeFile(uri.fsPath, zipBuffer);
 		vscode.window.showInformationMessage(vscode.l10n.t('Exported portable session archive to {0}.', path.basename(uri.fsPath)));
 	}
@@ -2827,7 +2827,23 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		return buildAgentPanelHtml(webview, this.extensionUri);
 	}
 
+	private changedFilesRefreshTimer: ReturnType<typeof setTimeout> | undefined;
+
+	private scheduleRefreshChangedFiles(delayMs = 200): void {
+		if (this.changedFilesRefreshTimer) {
+			clearTimeout(this.changedFilesRefreshTimer);
+		}
+		this.changedFilesRefreshTimer = setTimeout(() => {
+			this.changedFilesRefreshTimer = undefined;
+			void this.refreshChangedFiles();
+		}, delayMs);
+	}
+
 	dispose(): void {
+		if (this.changedFilesRefreshTimer) {
+			clearTimeout(this.changedFilesRefreshTimer);
+			this.changedFilesRefreshTimer = undefined;
+		}
 		this.cancelActiveRun();
 		this.editorPanel?.dispose();
 		this.editorPanel = undefined;

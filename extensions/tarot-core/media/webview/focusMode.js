@@ -1308,10 +1308,36 @@
 	let liveBodyEl = null;
 	let liveToolsEl = null;
 	let liveBuffer = '';
+	let liveRenderRaf = 0;
+
+	function isNearBottom(el) {
+		return el.scrollHeight - el.scrollTop - el.clientHeight <= 80;
+	}
+
+	function flushLiveRender() {
+		liveRenderRaf = 0;
+		if (!liveBodyEl) { return; }
+		const stickBottom = isNearBottom(transcriptEl);
+		if (window.TarotSafeMarkdown) {
+			window.TarotSafeMarkdown.render(liveBodyEl, liveBuffer);
+		} else {
+			liveBodyEl.textContent = liveBuffer;
+		}
+		if (stickBottom) {
+			transcriptEl.scrollTop = transcriptEl.scrollHeight;
+		}
+	}
+
+	function scheduleLiveRender() {
+		if (!liveRenderRaf) {
+			liveRenderRaf = requestAnimationFrame(flushLiveRender);
+		}
+	}
 
 	function handleLiveStream(payload) {
 		if (!payload || typeof payload.type !== 'string') { return; }
 		if (payload.type === 'streamStart') {
+			if (liveRenderRaf) { cancelAnimationFrame(liveRenderRaf); liveRenderRaf = 0; }
 			liveBuffer = '';
 			liveArticle = document.createElement('article');
 			liveArticle.className = 'msg-item assistant streaming';
@@ -1327,19 +1353,18 @@
 			transcriptEl.scrollTop = transcriptEl.scrollHeight;
 		} else if (payload.type === 'streamChunk' && liveBodyEl && payload.content) {
 			liveBuffer += String(payload.content);
-			if (window.TarotSafeMarkdown) {
-				window.TarotSafeMarkdown.render(liveBodyEl, liveBuffer);
-			} else {
-				liveBodyEl.textContent = liveBuffer;
-			}
-			transcriptEl.scrollTop = transcriptEl.scrollHeight;
+			scheduleLiveRender();
 		} else if (payload.type === 'streamTool' && liveToolsEl && payload.toolName) {
+			const stickBottom = isNearBottom(transcriptEl);
 			const pill = document.createElement('span');
 			pill.className = 'meta-badge running-badge';
 			pill.textContent = `⚙ ${payload.toolName}`;
 			liveToolsEl.appendChild(pill);
-			transcriptEl.scrollTop = transcriptEl.scrollHeight;
+			if (stickBottom) {
+				transcriptEl.scrollTop = transcriptEl.scrollHeight;
+			}
 		} else if (payload.type === 'streamEnd') {
+			if (liveRenderRaf) { cancelAnimationFrame(liveRenderRaf); liveRenderRaf = 0; }
 			liveArticle = null;
 			liveBodyEl = null;
 			liveToolsEl = null;
@@ -1360,13 +1385,12 @@
 				layoutInitialized = true;
 				applyLayout();
 			}
-			liveArticle = null;
-			liveBodyEl = null;
-			liveToolsEl = null;
-			liveBuffer = '';
 			renderSessions();
 			renderStripSessions();
-			renderTranscript();
+			// Do not clobber the active streaming bubble when background saves/inspector updates fire.
+			if (!liveArticle) {
+				renderTranscript();
+			}
 			renderComposerControls();
 			renderFocusAttachments();
 			renderInspector();

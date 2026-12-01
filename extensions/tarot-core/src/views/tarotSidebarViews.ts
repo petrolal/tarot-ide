@@ -39,6 +39,7 @@ export abstract class BaseTarotTreeProvider implements vscode.TreeDataProvider<S
 	protected readonly _onDidChangeTreeData = new vscode.EventEmitter<SimpleTreeItem | undefined>();
 	readonly onDidChangeTreeData = this._onDidChangeTreeData.event;
 	protected readonly disposables: vscode.Disposable[] = [];
+	private refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
 	constructor(watchGlobs: readonly string[]) {
 		this.disposables.push(
@@ -49,11 +50,21 @@ export abstract class BaseTarotTreeProvider implements vscode.TreeDataProvider<S
 			const watcher = vscode.workspace.createFileSystemWatcher(glob);
 			this.disposables.push(
 				watcher,
-				watcher.onDidCreate(() => this.refresh()),
-				watcher.onDidChange(() => this.refresh()),
-				watcher.onDidDelete(() => this.refresh()),
+				watcher.onDidCreate(() => this.scheduleRefresh()),
+				watcher.onDidChange(() => this.scheduleRefresh()),
+				watcher.onDidDelete(() => this.scheduleRefresh()),
 			);
 		}
+	}
+
+	private scheduleRefresh(): void {
+		if (this.refreshTimer) {
+			clearTimeout(this.refreshTimer);
+		}
+		this.refreshTimer = setTimeout(() => {
+			this.refreshTimer = undefined;
+			this.refresh();
+		}, 200);
 	}
 
 	refresh(): void {
@@ -67,6 +78,10 @@ export abstract class BaseTarotTreeProvider implements vscode.TreeDataProvider<S
 	abstract getChildren(element?: SimpleTreeItem): Promise<SimpleTreeItem[]>;
 
 	dispose(): void {
+		if (this.refreshTimer) {
+			clearTimeout(this.refreshTimer);
+			this.refreshTimer = undefined;
+		}
 		for (const d of this.disposables) {
 			d.dispose();
 		}
