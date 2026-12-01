@@ -270,6 +270,63 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		await this.runPrompt(prompt);
 	}
 
+	async sendOrQueuePrompt(prompt: string): Promise<void> {
+		const trimmed = prompt.trim();
+		if (!trimmed) {
+			return;
+		}
+		if (this.runningSessionId) {
+			const activeAgent = this.runtimeManager.getActiveAgentId();
+			const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
+			this.promptQueue.enqueue(session.id, trimmed, this.attachments);
+			this.attachments = [];
+			this.postState();
+			return;
+		}
+		await this.runPrompt(trimmed);
+	}
+
+	getQueuedPromptCount(sessionId?: string): number {
+		const activeAgent = this.runtimeManager.getActiveAgentId();
+		const targetId = sessionId ?? this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy).id;
+		return this.promptQueue.size(targetId);
+	}
+
+	async deleteSessionById(sessionId: string): Promise<boolean> {
+		const liveSession = this.sessionStore.listSessions().find(s => s.id === sessionId);
+		let title = liveSession?.title;
+		if (!title && vscode.workspace.isTrusted) {
+			const persisted = await this.sessionStore.listPersistedSessions();
+			title = persisted.find(s => s.id === sessionId)?.title;
+		}
+		const displayTitle = title || sessionId;
+		const confirmLabel = vscode.l10n.t('Delete');
+		const confirm = await vscode.window.showWarningMessage(
+			vscode.l10n.t('Delete session "{0}"? This permanently removes it from .tarot/sessions.', displayTitle),
+			{ modal: true },
+			confirmLabel,
+		);
+		if (confirm !== confirmLabel) {
+			return false;
+		}
+		if (this.runningSessionId === sessionId) {
+			this.cancelActiveRun();
+		}
+		this.promptQueue.clear(sessionId);
+		if (liveSession) {
+			const next = this.sessionStore.closeSession(sessionId, this.runtimeManager.getActiveAgentId());
+			this.mode = next.mode;
+			this.autonomy = next.autonomy;
+			this.resetActiveProfileForMode(next.mode);
+		}
+		if (vscode.workspace.isTrusted) {
+			await this.sessionStore.deletePersistedSession(sessionId);
+		}
+		this.postState();
+		void vscode.window.showInformationMessage(vscode.l10n.t('Deleted session "{0}".', displayTitle));
+		return true;
+	}
+
 	async openInEditorTab(): Promise<void> {
 		if (this.editorPanel) {
 			this.editorPanel.reveal(vscode.ViewColumn.Active);

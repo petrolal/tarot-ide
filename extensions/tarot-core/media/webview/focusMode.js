@@ -221,21 +221,39 @@
 			|| (card.activeAgentId || '').toLowerCase().includes(q);
 	}
 
+	let olderSessionsOpen = false;
+
 	function renderSessionCard(card, isActive) {
-		const btn = document.createElement('button');
-		btn.type = 'button';
+		const btn = document.createElement('div');
+		btn.setAttribute('role', 'button');
+		btn.tabIndex = 0;
 		btn.className = 'session-card' + (isActive ? ' active' : '');
+		btn.title = card.summary ? `${card.title}\n${card.summary}` : (card.title || '');
 
 		const top = document.createElement('div');
 		top.className = 'session-card-top';
 		const title = document.createElement('span');
 		title.className = 'session-card-title';
 		title.textContent = card.title;
+		const right = document.createElement('span');
+		right.className = 'session-card-right';
 		const time = document.createElement('span');
 		time.className = 'session-card-time';
 		time.textContent = formatTime(card.updatedAt);
+		const delBtn = document.createElement('button');
+		delBtn.type = 'button';
+		delBtn.className = 'session-card-delete';
+		delBtn.textContent = '×';
+		delBtn.title = t('deleteSession');
+		delBtn.setAttribute('aria-label', `${t('deleteSession')}: ${card.title || card.id}`);
+		delBtn.addEventListener('click', e => {
+			e.stopPropagation();
+			vscode.postMessage({ type: 'deleteSession', sessionId: card.id });
+		});
+		right.appendChild(time);
+		right.appendChild(delBtn);
 		top.appendChild(title);
-		top.appendChild(time);
+		top.appendChild(right);
 		btn.appendChild(top);
 
 		if (card.summary) {
@@ -277,8 +295,15 @@
 		}
 		btn.appendChild(meta);
 
-		btn.addEventListener('click', () => {
+		const openCard = () => {
 			vscode.postMessage({ type: 'selectSession', sessionId: card.id });
+		};
+		btn.addEventListener('click', openCard);
+		btn.addEventListener('keydown', e => {
+			if (e.key === 'Enter' || e.key === ' ') {
+				e.preventDefault();
+				openCard();
+			}
 		});
 		return btn;
 	}
@@ -304,6 +329,10 @@
 		if (older.length > 0) {
 			const details = document.createElement('details');
 			details.className = 'older-sessions-group';
+			details.open = olderSessionsOpen;
+			details.addEventListener('toggle', () => {
+				olderSessionsOpen = details.open;
+			});
 			const summary = document.createElement('summary');
 			summary.textContent = `${t('olderSessions')} (${older.length})`;
 			details.appendChild(summary);
@@ -488,7 +517,26 @@
 		if (!autonomySelect.value) {
 			autonomySelect.value = 'acceptFileChanges';
 		}
-		sendBtn.textContent = state.isRunning ? t('stop') : t('send');
+		updateFocusSendButton();
+	}
+
+	function updateFocusSendButton() {
+		const isAnyRunning = Boolean(state && state.isRunning);
+		const isActiveRunning = Boolean(isAnyRunning && state.runningSessionId === state.activeSessionId);
+		const hasText = promptInput.value.trim().length > 0;
+		const queueCount = (state && typeof state.queueCount === 'number') ? state.queueCount : 0;
+
+		promptInput.placeholder = isAnyRunning ? t('composerQueuePlaceholder') : t('composerPlaceholder');
+		if (isActiveRunning && !hasText) {
+			sendBtn.textContent = t('stop');
+			sendBtn.classList.add('is-stop');
+		} else if (isAnyRunning) {
+			sendBtn.textContent = queueCount > 0 ? t('queueWithCount', queueCount) : t('queue');
+			sendBtn.classList.remove('is-stop');
+		} else {
+			sendBtn.textContent = t('send');
+			sendBtn.classList.remove('is-stop');
+		}
 	}
 
 	function renderInspector() {
@@ -500,6 +548,7 @@
 			btn.type = 'button';
 			btn.className = 'inspector-row';
 			btn.textContent = `${sp.slug} · ${sp.done}/${sp.total}`;
+			btn.title = btn.textContent;
 			btn.addEventListener('click', () => vscode.postMessage({ type: 'openSpec', dirPath: sp.dirPath }));
 			specsListEl.appendChild(btn);
 		}
@@ -510,6 +559,7 @@
 			btn.type = 'button';
 			btn.className = 'inspector-row';
 			btn.textContent = `[${f.status}] ${f.relativePath}`;
+			btn.title = f.relativePath;
 			btn.addEventListener('click', () => vscode.postMessage({ type: 'openDiff', relativePath: f.relativePath }));
 			filesListEl.appendChild(btn);
 		}
@@ -520,6 +570,7 @@
 			btn.type = 'button';
 			btn.className = 'inspector-row';
 			btn.textContent = `${r.recipeName} · ${r.status}`;
+			btn.title = btn.textContent;
 			btn.addEventListener('click', () => vscode.postMessage({ type: 'openWorkflowRun', runId: r.id }));
 			runsListEl.appendChild(btn);
 		}
@@ -1106,15 +1157,18 @@
 	}
 
 	function submit() {
-		if (state && state.isRunning) {
+		const text = promptInput.value.trim();
+		const isAnyRunning = Boolean(state && state.isRunning);
+		const isActiveRunning = Boolean(isAnyRunning && state.runningSessionId === state.activeSessionId);
+		if (isActiveRunning && !text) {
 			vscode.postMessage({ type: 'cancel' });
 			return;
 		}
-		const text = promptInput.value.trim();
 		if (!text) { return; }
 		closeFocusSlashMenu();
 		promptInput.value = '';
-		if (isFocusSlashCommand(text)) {
+		updateFocusSendButton();
+		if (!isAnyRunning && isFocusSlashCommand(text)) {
 			vscode.postMessage({ type: 'runSlashCommand', slashCommand: text });
 			return;
 		}
@@ -1217,6 +1271,7 @@
 
 	sendBtn.addEventListener('click', submit);
 	promptInput.addEventListener('input', () => {
+		updateFocusSendButton();
 		const val = promptInput.value;
 		if (val.startsWith('/') && !val.includes(' ')) {
 			closeFocusMentionMenu();

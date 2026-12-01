@@ -502,6 +502,11 @@
           "group": "inline@1"
         },
         {
+          "command": "tarot.sessions.delete",
+          "when": "view == tarot.views.sessions && viewItem == tarotSession",
+          "group": "inline@1"
+        },
+        {
           "command": "tarot.powers.installCurated",
           "when": "view == tarot.views.availablePowers && viewItem == tarotPowerAvailable",
           "group": "inline@1"
@@ -626,6 +631,10 @@
         },
         {
           "command": "tarot.sessions.open",
+          "when": "false"
+        },
+        {
+          "command": "tarot.sessions.delete",
           "when": "false"
         },
         {
@@ -1230,6 +1239,12 @@
         "command": "tarot.sessions.open",
         "title": "%command.sessions.open.title%",
         "category": "Tarot IDE"
+      },
+      {
+        "command": "tarot.sessions.delete",
+        "title": "%command.sessions.delete.title%",
+        "category": "Tarot IDE",
+        "icon": "$(trash)"
       },
       {
         "command": "tarot.agentConfig.open",

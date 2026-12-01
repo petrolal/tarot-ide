@@ -123,7 +123,7 @@ Inside the repository, use the **Launch VS Code** Run and Debug configuration fo
 | `tarot.agents.timeoutMs` | `300000` | Maximum execution timeout for a single agent run, in milliseconds. |
 | `tarot.agents.custom` | `[]` | Additional custom local agent CLIs to expose. |
 
-### Key Commands *(116 contributed in `package.json`)*
+### Key Commands *(117 contributed in `package.json`)*
 
 `tarot.welcome` · `tarot.agentPanel.open` · `tarot.agent.sendSelection` (`Ctrl+L` / `Cmd+L`) · `tarot.editor.inlineEdit` (`Ctrl+K`) · `tarot.terminal.nlToShell` (`Ctrl+Shift+K`) · `tarot.agent.toggleFocusMode` · `tarot.agent.rewind` · `tarot.agent.exportZip` · `tarot.browserPreview.open` · `tarot.review.acceptFile` (`Alt+Y`) · `tarot.review.rejectFile` (`Alt+N`) · `tarot.git.prePrReview` · `tarot.git.generateCommitMessage` · `tarot.specs.create` · `tarot.specs.checkDrift` · `tarot.workflows.runRecipe` · `tarot.steering.importExternalRules` · `tarot.hooks.create`
 

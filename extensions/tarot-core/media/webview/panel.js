@@ -87,6 +87,8 @@
 	let liveToolsCount = 0;
 	let liveRawText = '';
 	let liveRenderRaf = 0;
+	let liveSessionId = null;
+	let renderedSessionId = null;
 
 	function scheduleLiveRender() {
 		if (liveRenderRaf) {
@@ -94,7 +96,7 @@
 		}
 		liveRenderRaf = window.requestAnimationFrame(() => {
 			liveRenderRaf = 0;
-			if (liveBodyEl) {
+			if (liveBodyEl && (!liveSessionId || !state || liveSessionId === state.activeSessionId)) {
 				renderFormattedContent(liveBodyEl, liveRawText);
 				messagesEl.scrollTop = messagesEl.scrollHeight;
 			}
@@ -2218,12 +2220,22 @@
 				renderPromptQueue();
 				renderReviewBar();
 				updateSendButtonState();
-				if (!state.isRunning) {
+				if (!state.isRunning || (liveSessionId && liveSessionId !== state.activeSessionId)) {
 					statusRow.classList.add('hidden');
 					statusEl.textContent = '';
 				}
-				if (!liveBubbleEl) {
+				const sessionSwitched = state.activeSessionId !== renderedSessionId;
+				const viewingLiveSession = Boolean(liveBubbleEl && (!liveSessionId || liveSessionId === state.activeSessionId));
+				if (!viewingLiveSession || sessionSwitched) {
 					renderMessages();
+					renderedSessionId = state.activeSessionId || null;
+					if (viewingLiveSession && liveBubbleEl && !liveBubbleEl.isConnected) {
+						messagesEl.appendChild(liveBubbleEl);
+						if (liveRawText && liveBodyEl) {
+							renderFormattedContent(liveBodyEl, liveRawText);
+						}
+						messagesEl.scrollTop = messagesEl.scrollHeight;
+					}
 				}
 				break;
 			case 'focusInput':
@@ -2237,6 +2249,7 @@
 			case 'streamStart': {
 				liveRawText = '';
 				liveToolsCount = 0;
+				liveSessionId = msg.sessionId || (state && state.activeSessionId) || null;
 				const wrapper = document.createElement('div');
 				wrapper.className = 'msg assistant';
 
@@ -2253,14 +2266,18 @@
 
 				liveBubbleEl = wrapper;
 				liveBodyEl = body;
-				messagesEl.appendChild(wrapper);
-				messagesEl.scrollTop = messagesEl.scrollHeight;
+				if (!liveSessionId || !state || liveSessionId === state.activeSessionId) {
+					messagesEl.appendChild(wrapper);
+					messagesEl.scrollTop = messagesEl.scrollHeight;
+				}
 				break;
 			}
 			case 'streamChunk':
 				if (liveBodyEl) {
 					liveRawText += msg.content || '';
-					scheduleLiveRender();
+					if (!liveSessionId || !state || liveSessionId === state.activeSessionId) {
+						scheduleLiveRender();
+					}
 				}
 				break;
 			case 'streamTool':
@@ -2272,13 +2289,13 @@
 				}
 				break;
 			case 'streamThought':
-				if (msg.content) {
+				if (msg.content && (!liveSessionId || !state || liveSessionId === state.activeSessionId)) {
 					statusEl.textContent = String(msg.content).trim().slice(0, 140);
 					statusRow.classList.remove('hidden');
 				}
 				break;
 			case 'streamStatus':
-				if (msg.content) {
+				if (msg.content && (!liveSessionId || !state || liveSessionId === state.activeSessionId)) {
 					statusEl.textContent = msg.content;
 					statusRow.classList.remove('hidden');
 				}
@@ -2303,6 +2320,7 @@
 				liveToolsBody = null;
 				liveToolsCount = 0;
 				liveRawText = '';
+				liveSessionId = null;
 				statusRow.classList.add('hidden');
 				statusEl.textContent = '';
 				break;

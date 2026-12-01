@@ -29,6 +29,8 @@ export interface FocusModeActions {
 	readonly cancelRun: () => void;
 	readonly newSession: (mode?: AgentMode) => void;
 	readonly selectSession: (sessionId: string) => Promise<void>;
+	readonly deleteSession: (sessionId: string) => Promise<boolean>;
+	readonly getQueuedPromptCount: (sessionId?: string) => number;
 	readonly selectAgent: (agentId: AgentId) => Promise<void>;
 	readonly setMode: (mode: AgentMode) => Promise<void>;
 	readonly setAutonomy: (autonomy: AutonomyMode) => void;
@@ -231,6 +233,7 @@ export class TarotFocusModeManager implements vscode.Disposable {
 				},
 				isRunning: this.actions.getRunningSessionId() !== undefined,
 				runningSessionId: this.actions.getRunningSessionId(),
+				queueCount: this.actions.getQueuedPromptCount(session.id),
 				sessions: active,
 				olderSessions: older,
 				repos: folders.map(f => ({ name: path.basename(f.uri.fsPath), path: f.uri.fsPath })),
@@ -282,6 +285,15 @@ export class TarotFocusModeManager implements vscode.Disposable {
 				if (typeof msg.sessionId === 'string') {
 					await this.actions.selectSession(msg.sessionId);
 					await this.postState();
+				}
+				break;
+			case 'deleteSession':
+				if (typeof msg.sessionId === 'string') {
+					const deleted = await this.actions.deleteSession(msg.sessionId);
+					if (deleted) {
+						this.sessionsProvider.refresh();
+						await this.postState();
+					}
 				}
 				break;
 			case 'send':
@@ -481,10 +493,14 @@ export class TarotFocusModeManager implements vscode.Disposable {
 			changedFilesHeader: vscode.l10n.t('Changed Files'),
 			workflowRunsHeader: vscode.l10n.t('Workflow Runs'),
 			composerPlaceholder: vscode.l10n.t('Ask or delegate a task... (/command · @file · $skill)'),
+			composerQueuePlaceholder: vscode.l10n.t('Queue a follow-up prompt while another turn is running...'),
 			currentBranch: vscode.l10n.t('Current branch'),
 			createWorktree: vscode.l10n.t('+ New isolated worktree'),
 			send: vscode.l10n.t('Send'),
+			queue: vscode.l10n.t('Queue'),
+			queueWithCount: vscode.l10n.t('Queue ({0})'),
 			stop: vscode.l10n.t('Stop'),
+			deleteSession: vscode.l10n.t('Delete session'),
 			stepsLabel: vscode.l10n.t('{0} step(s)'),
 			thoughtLabel: vscode.l10n.t('Thought complete'),
 			parkedLabel: vscode.l10n.t('🔒 {0} sub-agent needs approval'),

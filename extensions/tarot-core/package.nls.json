@@ -93,6 +93,7 @@
 	"command.sessions.search.title": "Search Sessions",
 	"command.sessions.filter.title": "Filter Sessions",
 	"command.sessions.open.title": "Open Session",
+	"command.sessions.delete.title": "Delete Session",
 	"command.agentConfig.open.title": "Open Agent Config (Agents, Steering, Skills, MCP, Permissions)",
 	"command.schedule.open.title": "Open Schedule (Cron & Digests)",
 	"command.settings.open.title": "Open Tarot Settings",

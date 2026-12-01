@@ -223,9 +223,39 @@ body.resizing * {
 	border-color: var(--tarot-accent);
 	background: rgba(139, 92, 246, 0.1);
 }
-.session-card-top { display: flex; justify-content: space-between; gap: 6px; font-weight: 600; font-size: 12.5px; }
-.session-card-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-card-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-weight: 600; font-size: 12.5px; }
+.session-card-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.session-card-right { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .session-card-time { font-size: 11px; color: var(--tarot-muted); flex-shrink: 0; }
+.session-card-delete {
+	border: none;
+	background: transparent;
+	color: var(--tarot-muted);
+	cursor: pointer;
+	font-size: 14px;
+	line-height: 1;
+	padding: 0 3px;
+	border-radius: 4px;
+	opacity: 0;
+	transition: opacity 0.12s ease, color 0.12s ease, background 0.12s ease;
+}
+.session-card:hover .session-card-delete,
+.session-card:focus-within .session-card-delete {
+	opacity: 0.85;
+}
+.session-card-delete:hover {
+	opacity: 1;
+	color: #f87171;
+	background: rgba(248, 113, 113, 0.15);
+}
+.primary-pill-btn.is-stop {
+	background: #dc2626;
+	border-color: #dc2626;
+	color: #FFFFFF;
+}
+.primary-pill-btn.is-stop:hover {
+	background: #b91c1c;
+}
 .session-card-summary {
 	margin-top: 3px;
 	font-size: 11.5px;

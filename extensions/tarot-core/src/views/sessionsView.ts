@@ -193,6 +193,7 @@ export class SessionsTreeProvider implements vscode.TreeDataProvider<SessionTree
 				: card.status === 'running'
 					? new vscode.ThemeIcon('sync~spin')
 					: arcanaIcon(this.extensionUri, card.mode === 'spec' ? '05-the-hierophant.svg' : '00-the-fool.svg');
+		item.contextValue = 'tarotSession';
 		item.command = {
 			command: 'tarot.sessions.open',
 			title: vscode.l10n.t('Open Session'),

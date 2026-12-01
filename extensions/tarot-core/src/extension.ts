@@ -227,10 +227,12 @@ export function activate(context: vscode.ExtensionContext): void {
 		gitReviewService,
 		workflowRunStore,
 		{
-			sendPrompt: async prompt => { await agentPanelProvider.runExternalPrompt(prompt); },
+			sendPrompt: async prompt => { await agentPanelProvider.sendOrQueuePrompt(prompt); },
 			cancelRun: () => agentPanelProvider.cancelActiveRun(),
 			newSession: mode => agentPanelProvider.createNewSession(mode),
 			selectSession: async sessionId => { await agentPanelProvider.openSessionById(sessionId); },
+			deleteSession: async sessionId => agentPanelProvider.deleteSessionById(sessionId),
+			getQueuedPromptCount: sessionId => agentPanelProvider.getQueuedPromptCount(sessionId),
 			selectAgent: async agentId => { await runtimeManager.setActiveAgent(agentId); },
 			setMode: async mode => { await agentPanelProvider.setMode(mode); },
 			setAutonomy: autonomy => agentPanelProvider.setAutonomy(autonomy),
@@ -775,6 +777,20 @@ export function activate(context: vscode.ExtensionContext): void {
 				await focusModeManager.postState();
 			} else {
 				await vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`);
+			}
+		}),
+
+		vscode.commands.registerCommand('tarot.sessions.delete', async (itemOrId?: string | { sessionId?: string }) => {
+			const sessionId = typeof itemOrId === 'string' ? itemOrId : itemOrId?.sessionId;
+			if (!sessionId) {
+				return;
+			}
+			const deleted = await agentPanelProvider.deleteSessionById(sessionId);
+			if (deleted) {
+				sessionsProvider.refresh();
+				if (focusModeManager.isOpen()) {
+					await focusModeManager.postState();
+				}
 			}
 		}),
 
