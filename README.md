@@ -8,7 +8,7 @@
 
 Tarot IDE keeps the editor you already know and rebuilds the workflow around it: you describe intent in a spec, the IDE decomposes it into tasks, and a local AI agent CLI of your choice executes them — under your review, with checkpoints you can roll back.
 
-> **Status:** early development. Phases 1–2 are complete, Phase 3 (agentic core, Kiro parity) is in progress. See [Roadmap](#roadmap).
+> **Status:** active development. **Phases 1–5 are 100% complete** (Core Identity, Agentic Kiro-Parity Core, Packaging/CI, Tarot Crew) and **Phase 6 (`EVOLUTION_PLAN_V2.md`)** is in progress — all **P0 milestones** (`M6.1`–`M6.7`, `M6.11`–`M6.14b`, `M6.17`–`M6.20`, `M6.30`) are complete. See [Roadmap](#roadmap).
 
 ---
 
@@ -32,13 +32,25 @@ Author a spec in `.tarot/specs/<slug>/` and Tarot IDE drives the rest: an approv
 
 Persistent project conventions in `.tarot/steering/` — your coding standards, architecture rules and review expectations — scoped as `always`, `fileMatch` (glob), `auto` or `manual`, and injected into every agent prompt that matches. The Steering view can generate a starter document with an agent or hand you a blank one to edit.
 
-### Agent Hooks (`v1` schema)
+### Agent Hooks (`v1` schema) & Schedules
 
-Automate the work around the work. `tarot.hooks.create` scaffolds a `v1` hook file: several hooks per file, each with a path `matcher` regex, a timeout, and either a `command` or an `agent` action, on triggers spanning file create/save/delete, tool use, prompt submit and session lifecycle. Command actions receive the event as JSON on STDIN, where exit code `0` injects output as context and `2` blocks the operation. Authoring and the Hooks view are available today; the execution engine is part of the in-progress Phase 3 work.
+Automate the work around the work. `.tarot/hooks/*.json` supports `v1` hooks with regex `matcher`, timeouts, `command` or `agent` actions, triggers across file create/save/delete, tool use, prompt submit, compaction, task execution, and `SubagentStop`, automatic log offloading (`> 3,000` chars), and natural-language hook/schedule creation. Command actions receive event JSON on STDIN (`exit 0` injects output as context; `exit 2` blocks the operation) and respect Workspace Trust + `permissions.yaml`.
+
+### Inline Diff Review, Quick Edit (`Ctrl+K`) & Terminal AI
+
+- **Cursor-style Inline Diff Review**: Native Monaco overlay with per-hunk and per-file `Accept`/`Reject` (Git and non-Git workspaces), inline diff cards in chat, and post-edit diagnostic auto-detection (`✦ Fix N errors`).
+- **Inline Quick Edit (`Ctrl+K`) & CodeActions**: Edit selections inline with diff review, plus `✦ Fix / Explain / Refactor with Tarot`.
+- **Terminal AI**: Natural Language to Shell (`Ctrl+Shift+K`) gated by `permissions.yaml`, clickable pending shell command cards in chat, and Terminal Quick Fix.
+
+### External Rules Interoperability, Workflows, Powers & Tarot Crew
+
+- **Cross-IDE Rules**: Reads `.tarot/steering/`, `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/*.mdc`, `.cursorrules`, `.windsurfrules`, and `.github/copilot-instructions.md` with one-click import.
+- **Multi-Agent Workflows & Recipes**: Declarative DAG workflows (`step`, `sequence`, `repeat`, `parallel`, `watch`) with 7 bundled recipes and multi-CLI adversarial steps.
+- **Skills, Powers, Sub-agents & Tarot Crew**: Progressive-disclosure `SKILL.md`, on-demand MCP Powers, capability-based `permissions.yaml` (stored outside the repo), persistent Crewmates, hybrid semantic search, Heartbeat daemon, HMAC webhooks, and SSH remotes.
 
 ### Context providers
 
-Attach repo context to a prompt with `#` references: `#file`, `#folder`, `#spec`, `#steering`, `#problems`, `#gitDiff`, `#terminal` and `#codebase`.
+Attach repo context to a prompt with `#` providers (`#file`, `#folder`, `#spec`, `#steering`, `#problems`, `#gitDiff`, `#terminal`, `#codebase`, `#mcp`, `#current`, `#code`, `#url`, `#repository`, `#docs`) or inline `@`/`#` fuzzy autocomplete directly in the composer.
 
 ### Agent panel
 
@@ -111,9 +123,9 @@ Inside the repository, use the **Launch VS Code** Run and Debug configuration fo
 | `tarot.agents.timeoutMs` | `300000` | Maximum execution timeout for a single agent run, in milliseconds. |
 | `tarot.agents.custom` | `[]` | Additional custom local agent CLIs to expose. |
 
-### Commands
+### Key Commands *(112 contributed in `package.json`)*
 
-`tarot.welcome` · `tarot.agentPanel.open` · `tarot.agent.sendSelection` (`Ctrl+L` / `Cmd+L`) · `tarot.agent.openInEditorTab` · `tarot.agent.toggleFocusMode` · `tarot.git.generateCommitMessage` · `tarot.agents.select` · `tarot.agents.refresh` · `tarot.agents.selectById` · `tarot.specs.create` · `tarot.specs.runTask` · `tarot.specs.runTaskWith` · `tarot.steering.create` · `tarot.steering.generate` · `tarot.hooks.create`
+`tarot.welcome` · `tarot.agentPanel.open` · `tarot.agent.sendSelection` (`Ctrl+L` / `Cmd+L`) · `tarot.editor.inlineEdit` (`Ctrl+K`) · `tarot.terminal.nlToShell` (`Ctrl+Shift+K`) · `tarot.agent.toggleFocusMode` · `tarot.review.acceptFile` (`Alt+Y`) · `tarot.review.rejectFile` (`Alt+N`) · `tarot.git.prePrReview` · `tarot.git.generateCommitMessage` · `tarot.specs.create` · `tarot.workflows.runRecipe` · `tarot.steering.importExternalRules` · `tarot.hooks.create`
 
 ## Architecture
 
@@ -121,15 +133,27 @@ Tarot IDE follows an **Extension-First** rule: everything the product adds lives
 
 ```
 extensions/tarot-core/src/
-├── agents/         # CLI adapters (claude, codex, agy, custom), runtime, sessions, process runner
-├── specs/          # spec storage, task parsing, CodeLens
-├── steering/       # steering documents and scoping
-├── context/        # '#provider' context resolution
-├── checkpoints/    # workspace checkpoints and restore
-├── git/            # review queue and diff-based commit messages
-├── views/          # sidebar trees, webview panel and its string catalog
-├── config/         # settings access
-└── extension.ts    # activation, command registration
+├── agents/         # CLI/ACP adapters (claude, codex, agy, custom, acp), runtime, sessions, subagents
+├── checkpoints/    # Turn snapshots (Git & non-Git), restore & workspace pathGuard
+├── commands/       # Domain command registrars, slashCommandRegistry, NL hooks/shell, pendingShellCard
+├── common/         # Shared pure helpers (html, ids, fs)
+├── config/         # Typed tarot.* settings access
+├── context/        # '#' providers, '@' mentions, images/PDFs, Guided/Auto Compaction, SSRF urlSafety
+├── crew/           # Tarot Crew (crewmates, hybrid semantic search, heartbeat, webhooks, apps, SSH, devServers)
+├── editors/        # Inline Quick Edit (Ctrl+K), CodeActions, Terminal Quick Fix
+├── git/            # Pre-PR Review Queue, AI Commit Message, Git Worktrees
+├── hooks/          # Agent Hooks v1 engine, KeyedHookQueue, >3k log offloading, SubagentStop
+├── mcp/            # Hierarchical mcp.json discovery & secret redaction
+├── permissions/    # Capability-based permissions.yaml engine, shellParser, trustService
+├── powers/         # On-demand Agent Plugins (plugin.json / POWER.md)
+├── review/         # Cursor-style Inline Diff Review state, hunk engine & post-turn fs_write gate
+├── schedule/       # Cron scheduler & digests
+├── skills/         # Progressive-disclosure Agent Skills (SKILL.md)
+├── specs/          # EARS Feature/Bugfix Specs, PBT, taskGraph/taskRunner, CodeLens & Sync
+├── steering/       # Hierarchical Steering, AGENTS.md, external rules (CLAUDE.md/.cursor/rules) & lessons
+├── views/          # 17 TreeViews, Agent Panel, Focus Mode, Workflow Run Editor, visual config editors
+├── workflows/      # Declarative multi-agent DAG engine & bundled recipes
+└── extension.ts    # Activation & composition root
 ```
 
 Per-workspace artifacts live in `.tarot/` (specs, steering, hooks, sessions, checkpoints, `settings/mcp.json`), while permission files stay outside the repository, under `~/.tarot/` and the IDE's own data directory.
@@ -139,11 +163,12 @@ Per-workspace artifacts live in `.tarot/` (specs, steering, hooks, sessions, che
 | Phase | Scope | Status |
 | --- | --- | --- |
 | 1–2 | Fork identity, branding, themes, agent runtime, agent panel | ✅ Done |
-| 3 | Agentic core: Specs, Steering, Hooks, permissions, workflows, review queue, checkpoints (Kiro parity) | 🚧 In progress |
-| 4 | Packaging and distribution (installers, Open VSX publishing) | 📋 Planned |
-| 5 | Optional task-crew orchestration | 💭 Optional |
+| 3 | Agentic core: Specs (EARS/PBT), Steering, Hooks v1, Capability Permissions, Workflows, Skills/Powers, Sub-agents, Focus Mode, Schedules | ✅ Done |
+| 4 | Packaging and distribution (`.deb`/`.rpm`/ZIP CI/CD, Open VSX) | ✅ Done |
+| 5 | Tarot Crew (Crewmates, Hybrid Semantic Search, Heartbeat, HMAC Webhooks, Apps SDK, SSH Remotes) | ✅ Done |
+| 6 | Agentic Evolution v2 (`M6.1–M6.34`): Inline Diff Review, `Ctrl+K`, `/commands`, `@` mentions, Prompt Queue, Guided/Auto Compaction, External Rules, Parallel Worktrees, Tab FIM, Bugbot PR Review | 🚧 In progress *(all P0 done; next P1: `M6.8`)* |
 
-Phase 3 milestones are tracked individually in [`docs/MIGRATION_PLAN.md`](docs/MIGRATION_PLAN.md), which is the source of truth for scope and acceptance criteria. Upstream sync rules and the conflict matrix live in the same document.
+Active Phase 6 milestones are tracked in [`docs/EVOLUTION_PLAN_V2.md`](docs/EVOLUTION_PLAN_V2.md). Completed Phases 1–5 and the upstream conflict matrix live in [`docs/MIGRATION_PLAN.md`](docs/MIGRATION_PLAN.md).
 
 ## Documentation
 
@@ -151,7 +176,8 @@ Phase 3 milestones are tracked individually in [`docs/MIGRATION_PLAN.md`](docs/M
 | --- | --- |
 | [`AGENTS.md`](AGENTS.md) | Entry point for AI agents working in this repository: invariants, precedence, workflow. |
 | [`docs/PROJECT_CONTEXT.md`](docs/PROJECT_CONTEXT.md) | Product vision, stack, guardrails, use cases, `src/vs/` change map, module structure. |
-| [`docs/MIGRATION_PLAN.md`](docs/MIGRATION_PLAN.md) | Per-milestone specs and definitions of done, phases, upstream conflict matrix. |
+| [`docs/EVOLUTION_PLAN_V2.md`](docs/EVOLUTION_PLAN_V2.md) | Active Phase 6 roadmap (`M6.1–M6.34`) and technical debt tracker (`TD-01–TD-23`). |
+| [`docs/MIGRATION_PLAN.md`](docs/MIGRATION_PLAN.md) | Completed Phases 1–5 record and upstream sync conflict matrix. |
 | [`docs/KIRO_ARCHITECTURE_REFERENCE.md`](docs/KIRO_ARCHITECTURE_REFERENCE.md) | Validated reference for the Kiro-parity surfaces (Specs, Steering, Hooks, permissions, workflows). |
 
 > The project documentation is written in **Portuguese (pt-BR)**. The product UI, code, identifiers and commit messages are in **English**.

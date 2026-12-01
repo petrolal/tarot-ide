@@ -9,7 +9,7 @@ Funcionalidade: `${input:feature:Descreva a funcionalidade (ex.: comando, view, 
 
 ## 1. Contexto e enquadramento
 1. Leia `AGENTS.md`, `docs/PROJECT_CONTEXT.md` (Seção 3) e `.github/instructions/tarot-ide.instructions.md`.
-2. Verifique se a funcionalidade já está prevista em `docs/MIGRATION_PLAN.md`. Se pertencer a um marco pendente, **use o prompt `tarot-execute-milestone`** em vez deste.
+2. Verifique se a funcionalidade já está prevista em `docs/EVOLUTION_PLAN_V2.md`. Se pertencer a um marco pendente, **use o prompt `tarot-execute-milestone`** em vez deste.
 3. Se espelha um recurso do Kiro, leia a seção correspondente em `docs/KIRO_ARCHITECTURE_REFERENCE.md` e a tabela *Divergências Kiro × Tarot* (BYOA: o Tarot só impõe o que passa por ele; o resto é *advisory*).
 
 ## 2. Regra Extension-First
@@ -19,7 +19,7 @@ Funcionalidade: `${input:feature:Descreva a funcionalidade (ex.: comando, view, 
 ## 3. Requisitos de segurança (não negociáveis)
 - **BYOA/CLIs**: `spawn(bin, args, { shell: false })` via `agents/processRunner.ts`; sem concatenar entrada do usuário em shell; cancelamento com `vscode.CancellationToken`; sem log/persistência de credenciais.
 - **Workspace Trust**: antes de ler/executar qualquer coisa de `.tarot/` (hooks, agentes, steering, skills, MCP, workflows) cheque `vscode.workspace.isTrusted`; em não confiável, não carregue e informe ao usuário.
-- **Permissões**: ações de escrita/shell passam pela política (`deny > ask > allow > evaluate`) quando o marco M3.8a existir; até lá, peça confirmação explícita para ações destrutivas.
+- **Permissões**: ações de escrita/shell passam obrigatoriamente por `permissionsService` (`deny > ask > allow > evaluate`, sempre *fail-closed*).
 - **Webviews**: CSP estrita com `nonce`; `textContent`/DOM seguro; **nunca `innerHTML`** com saída de LLM/CLI; recursos via `webview.asWebviewUri`.
 - **Privacidade**: nada de telemetria Microsoft, `defaultChatAgent` ou URLs do Visual Studio Marketplace.
 
@@ -38,6 +38,6 @@ python3 -m json.tool extensions/tarot-core/package.json > /dev/null
 Teste manual com `./scripts/code.sh` quando houver UI (sandbox do Chrome no Ubuntu 24.04: ver `docs/PROJECT_CONTEXT.md` Seção 7).
 
 ## 6. Documentar e entregar
-- Atualize `docs/PROJECT_CONTEXT.md` (estrutura da Seção 6, casos de uso se aplicável) e `docs/MIGRATION_PLAN.md` quando a funcionalidade alterar o plano — em PT-BR.
+- Atualize `docs/PROJECT_CONTEXT.md` (estrutura da Seção 6, casos de uso se aplicável) e `docs/EVOLUTION_PLAN_V2.md` quando a funcionalidade alterar o plano — em PT-BR.
 - Commit atômico em `tarot-main` (código/commit em Inglês). Sem push sem pedido.
 - Responda com: arquivos criados/alterados, como usar a funcionalidade, verificações executadas e limitações (*advisory*, dependências de CLI).

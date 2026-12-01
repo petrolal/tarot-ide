@@ -1,7 +1,7 @@
 # Tarot IDE — Contexto, Stack, Regras e Casos de Uso
 
 > **Fonte única de verdade (Single Source of Truth)** para engenheiros e agentes de IA (`claude-code`, `codex`, `agy`, etc.) que atuam no desenvolvimento do **Tarot IDE**.
-> Leia este documento, `docs/KIRO_ARCHITECTURE_REFERENCE.md` (paridade oficial com o Kiro IDE) e `docs/MIGRATION_PLAN.md` antes de planejar ou alterar qualquer arquivo do repositório.
+> Leia este documento, `docs/EVOLUTION_PLAN_V2.md` (roadmap ativo Fase 6), `docs/KIRO_ARCHITECTURE_REFERENCE.md` (paridade oficial com o Kiro IDE) e `docs/MIGRATION_PLAN.md` (Fases 1–5 e matriz de conflitos) antes de planejar ou alterar qualquer arquivo do repositório.
 
 ---
 
@@ -58,7 +58,7 @@ Em vez de amarrar o usuário a um único modelo proprietário em nuvem ou ao Git
 | --- | --- | --- |
 | **Desktop (Electron)** | 100% — UI, tema Arcana, ícones, Open VSX, `tarot-core` e BYOA local (`claude`, `codex`, `agy`). | Nenhum. |
 | **Web remoto (`tarot-server` / `tarot-tunnel`)** | 100% — o navegador renderiza a UI (TreeViews + Webview do `Tarot Agent`) enquanto `tarot-core` roda no **Extension Host Node.js do servidor** com acesso aos CLIs BYOA, Git e `.tarot/`. | Requer `extensionKind: ["workspace"]` e assets via `webview.asWebviewUri`. |
-| **Web puro (somente browser, sem backend Node)** | Identidade visual (tema Arcana, ícones, `nls.ts`), Open VSX e ocultação do Copilot/Agents Window. | **Sem BYOA local** (browser não possui `child_process.spawn` nem acesso ao `PATH`/filesystem local); agentes nesse modo dependem de adaptador remoto/ACP futuro (Fase 5). |
+| **Web puro (somente browser, sem backend Node)** | Identidade visual (tema Arcana, ícones, `nls.ts`), Open VSX e ocultação do Copilot/Agents Window. | **Sem BYOA local** (browser não possui `child_process.spawn` nem acesso ao `PATH`/filesystem local); agentes nesse modo dependem de backend `tarot-server` ou ponte remota. |
 
 ---
 
@@ -73,7 +73,7 @@ Em vez de amarrar o usuário a um único modelo proprietário em nuvem ou ao Git
 ### 3.2 Regras de Git e Versionamento
 5. **Branch de desenvolvimento**: trabalhar sempre em `tarot-main` (ou feature branches criadas a partir dela). **Nunca** commitar na branch `main` (reservada exclusivamente para espelhar `upstream/main`).
 6. **Commits atômicos e verificados**: antes de commitar, validar JSON/XML modificados, rodar `pnpm exec gulp compile-extension:tarot-core` e, se tocou em `src/vs/`, rodar `node build/next/index.ts transpile` e `pnpm run typecheck-client`.
-7. **Manter docs sincronizadas**: qualquer novo arquivo em `src/vs/`, novo script em `package.json`, ou entrega de marco da Fase 3/4 deve atualizar `docs/PROJECT_CONTEXT.md` e `docs/MIGRATION_PLAN.md` no mesmo ciclo.
+7. **Manter docs sincronizadas**: qualquer novo arquivo em `src/vs/`, novo script em `package.json`, ou entrega de marco da Fase 6 deve atualizar `docs/EVOLUTION_PLAN_V2.md`, `docs/PROJECT_CONTEXT.md` e `docs/MIGRATION_PLAN.md` (matriz de conflitos) no mesmo ciclo.
 
 ### 3.3 Regras de Privacidade, Segurança e Execução de Agentes
 8. **Telemetria zero da Microsoft**: nunca reintroduzir `enableTelemetry: true`, `aiConfig`, `tasConfig`, `defaultChatAgent` ou endpoints proprietários Microsoft no `product.json`.
@@ -166,8 +166,8 @@ Em vez de amarrar o usuário a um único modelo proprietário em nuvem ou ao Git
 
 | Arquivo | Tipo | Finalidade |
 | --- | --- | --- |
-| `product.json` | Modificado | Rebranding completo para Tarot IDE, `Tarot Arcana Dark` + `Tarot Arcana Light` no topo de `onboardingThemes`, Open VSX Registry, `"enableTelemetry": false`, remoção de `defaultChatAgent`, `GitHub.copilot-chat`, `agentsTelemetryAppName` e `voiceWsUrl`, inclusão de `bierner.markdown-mermaid` (MIT, Open VSX) em `builtInExtensions` para preview nativo de diagramas Mermaid em Markdown/Specs, e recomendações sob demanda (`extensionRecommendations`, `configBasedExtensionTips` e `exeBasedExtensionTips` passivos sem pop-up de startup) de extensões open-source do Open VSX (Python/`basedpyright`/`ruff`, Go, Rust, clangd, Java, Docker, YAML, TOML, Vue, Svelte, Tailwind, Biome/ESLint/Prettier, Prisma, Terraform, EditorConfig). |
-| `package.json` | Modificado (4 scripts) | Scripts leves sem Copilot: `compile-tarot`, `watch-tarot`, `watch-tarot-fast`, `watch-tarot-core`. |
+| `product.json` | Modificado | Rebranding completo para Tarot IDE (com UUIDs/AppIds exclusivos Windows/macOS), `Tarot Arcana Dark` + `Tarot Arcana Light` no topo de `onboardingThemes`, Open VSX Registry, `"enableTelemetry": false`, `"extensionEnabledApiProposals"` (`tarot.tarot-core`: `terminalQuickFixProvider`), remoção de `defaultChatAgent`, `GitHub.copilot-chat`, `agentsTelemetryAppName`, `voiceWsUrl` e `webviewContentExternalBaseUrlTemplate`, inclusão de `bierner.markdown-mermaid` (MIT, Open VSX) em `builtInExtensions`, e recomendações sob demanda de extensões open-source do Open VSX. |
+| `package.json` | Modificado | `"license": "GPL-3.0"` + 4 scripts leves sem Copilot: `compile-tarot`, `watch-tarot`, `watch-tarot-fast`, `watch-tarot-core`. |
 | `scripts/code.sh` & `scripts/code.bat` | Modificados (2 linhas cada) | Passam `--disable-extension=GitHub.copilot-chat` em dev. |
 | `src/vs/nls.ts` | Modificado (~15 linhas) | `_rebrandMessage` em `_format` (antes da interpolação de `args`): rebranda `"Visual Studio Code"`, `"VS Code"` e `"Code - OSS"` para `"Tarot IDE"` em toda a UI do core (inclusive Language Packs), preservando URLs, argumentos e exceções legítimas (keymaps/importação). |
 | `src/vs/workbench/contrib/welcomeWalkthrough/browser/editor/vs_code_editor_walkthrough.ts` | Modificado (6 trechos) | Atualiza menções de marca no playground interativo em Markdown. |
@@ -177,15 +177,15 @@ Em vez de amarrar o usuário a um único modelo proprietário em nuvem ou ao Git
 | `src/vs/workbench/browser/media/code-icon.svg`, `src/vs/sessions/browser/media/vscode-icon.svg`, `src/vs/workbench/browser/parts/editor/media/letterpress-*.svg` | Modificados | Emblema vetorial da carta Tarot IDE na titlebar, banners, Welcome, Sessions e marca d'água do editor vazio. |
 | `resources/{linux,win32,darwin,server}/**` | Modificados | Ícones do SO/janela/web e manifestos (`code.desktop`, `code.appdata.xml`, `VisualElementsManifest.xml`, `manifest.json`). |
 | `resources/tarot/**` | Novo | Assets mestres de marca (`logo.png`, `splash.png`, ícones 64..1024px). |
-| `build/gulpfile.extensions.ts`, `build/gulpfile.vscode.ts`, `build/gulpfile.vscode.linux.ts`, `pnpm-workspace.yaml`, `build/npm/dirs.ts`, `pnpm-lock.yaml` | Modificados | Registro nativo da extensão built-in `extensions/tarot-core`, lockfile correspondente (`pnpm-lock.yaml` nunca deve ser resolvido manualmente em merges) e guarda `hasDefaultChatAgent` impedindo empacotamento de Copilot SDK/shim/symlink em produção. |
-| `AGENTS.md`, `README.md`, `.github/copilot-instructions.md`, `.github/{instructions,prompts}/tarot-*` | Modificados / Novos | Documentação de entrada do repositório/agentes, cabeçalho de precedência em `.github/copilot-instructions.md` e instruções/prompts reutilizáveis do Tarot. |
+| `build/gulpfile.extensions.ts`, `build/gulpfile.vscode.ts`, `build/gulpfile.vscode.linux.ts`, `build/linux/dependencies-generator.ts`, `pnpm-workspace.yaml`, `build/npm/dirs.ts`, `pnpm-lock.yaml` | Modificados | Registro nativo da extensão built-in `extensions/tarot-core`, empacotamento de `LICENSE-VSCODE-MIT.txt` + `NOTICE.md`, guarda `hasDefaultChatAgent` impedindo empacotamento de Copilot SDK/shim/symlink em produção e `FAIL_BUILD_FOR_NEW_DEPENDENCIES` opt-in. |
+| `AGENTS.md`, `README.md`, `.github/copilot-instructions.md`, `.github/{instructions,prompts}/tarot-*`, `.github/workflows/tarot-release.yml` | Modificados / Novos | Documentação de entrada do repositório/agentes, cabeçalho de precedência em `.github/copilot-instructions.md`, instruções/prompts reutilizáveis do Tarot e pipeline de release CI/CD. |
 | `src/vs/workbench/contrib/tarotSpecStepper/browser/*` & `src/vs/workbench/workbench.common.main.ts` | Novo (2 arquivos + 1 linha import) | Stepper visual nativo (ViewZone + OverlayWidget acima da linha 1 em `.tarot/specs/*/*.md`) com pills `[1 Requirements] › [2 Design] › [3 Task list]` + botões `Analyze` e `Review` (impossível via Extension API/CodeLens). |
 | `src/vs/workbench/contrib/tarotReview/browser/*` & `src/vs/workbench/workbench.common.main.ts` | Novo (2 arquivos + 1 linha import) | Inline Diff Review nativo estilo Cursor no editor único (`ViewZone` vermelha para linhas removidas, `decoration` verde para adicionadas, `ContentWidget` com pills `Accept`/`Reject` por hunk e `OverlayWidget` flutuante no rodapé `↑ 1 of N ↓ \| Reject File \| Accept File`), alimentado por `_tarot.inlineReview.setState` do `tarot-core` (impossível via Extension API). |
 | `extensions/tarot-core/**` | Novo | Extensão built-in central do Tarot IDE (tema, ícones, walkthrough e engine agêntica Kiro/BYOA). |
 | `src/vs/workbench/browser/parts/auxiliarybar/auxiliaryBarPart.ts` | Modificado (1 getter) | `override get snap(): boolean { return true; }`, espelhando `sidebarPart.ts`: a Secondary Side Bar (painel `Tarot Agent`) agora fecha ao ser arrastada abaixo do limite, como a Side Bar esquerda — a classe base (`paneCompositePart.ts`) só permite isso condicionalmente, o que deixava o painel direito "encavalado" em vez de colapsar. Puro comportamento de grid/sash, impossível via Extension API. |
 | `src/vs/workbench/contrib/webview/browser/webviewElement.ts` | Modificado (~11 linhas) | `_tarotDirectDropViewTypes` em `_startBlockingIframeDragEvents()`: evita aplicar `pointer-events: none` no iframe das webviews do chat (`tarot.views.agentPanel`, `tarot.agentEditorTab`, `tarot.agentFocusMode`) durante drag-and-drop de arquivos/imagens, permitindo arrastar arquivos do Explorer ou do SO direto para o chat sem exigir `Shift` (impossível via Extension API). |
 | `LICENSE`, `LICENSE.txt`, `LICENSE-VSCODE-MIT.txt`, `NOTICE.md` | Novo / Modificado | Licença GNU GPL v3.0 do Tarot IDE (`Copyright (c) 2026 Lucas Petrola`), atribuição obrigatória em forks (GPLv3 §7(b)), nota de dual-licensing comercial e preservação integral da MIT da Microsoft. |
-| `docs/**` | Novo | Documentação de contexto (`PROJECT_CONTEXT.md`) e plano de migração (`MIGRATION_PLAN.md`). |
+| `docs/**` | Novo | Documentação completa (`PROJECT_CONTEXT.md`, `EVOLUTION_PLAN_V2.md`, `MIGRATION_PLAN.md`, `KIRO_ARCHITECTURE_REFERENCE.md`). |
 
 ---
 
@@ -215,10 +215,10 @@ extensions/tarot-core/
 │   └── tarot-light-color-theme.json    # Tema oficial "Tarot Arcana Light" (UI + TextMate + Semantic)
 ├── tsconfig.json                       # Estende ../tsconfig.base.json + src/vscode-dts/vscode.d.ts
 └── src/
-    ├── extension.ts                    # Bootstrap, composição de serviços, registro das 15 TreeViews (5 containers na Activity Bar) + WebviewView + comandos base + KeyedHookQueue
+    ├── extension.ts                    # Bootstrap, composição de serviços, registro das 17 TreeViews (5 containers na Activity Bar) + WebviewView + comandos base + KeyedHookQueue
     ├── common/                         # TD-18 — Helpers compartilhados puros (`html.ts`, `ids.ts`, `fs.ts`: escapeHtml, createNonce, sanitizeSlug, readJsonSafe)
-    ├── commands/                       # Registradores e lógica de comandos (`workflowCommands.ts`, `specCommands.ts`, `scheduleAndLessonsCommands.ts`, `powersAndSkillsCommands.ts`, `crewCommands.ts`, `slashCommandRegistry.ts` [M6.2], `nlConfigGenerator.ts` [M6.5], `nlToShellHelpers.ts` + `nlToShellCommand.ts` [M6.6])
-    ├── editors/                        # M6.3 — Inline Quick Edit (`Ctrl+K`, `inlineEditHelpers.ts`, `inlineEditService.ts`) e CodeActions (`✦ Fix/Explain/Refactor with Tarot`, `tarotCodeActionProvider.ts`)
+    ├── commands/                       # Registradores e lógica de comandos (`workflowCommands.ts`, `specCommands.ts`, `scheduleAndLessonsCommands.ts`, `powersAndSkillsCommands.ts`, `crewCommands.ts`, `crewAutomationCommands.ts`, `slashCommandRegistry.ts` [M6.2], `nlConfigGenerator.ts` [M6.5], `nlToShellHelpers.ts` + `nlToShellCommand.ts` [M6.6], `pendingShellCard.ts` [M6.17])
+    ├── editors/                        # M6.3 + M6.19 — Inline Quick Edit (`Ctrl+K`, `inlineEditHelpers.ts`, `inlineEditService.ts`), CodeActions (`tarotCodeActionProvider.ts`) e Terminal Quick Fix (`terminalQuickFixModel.ts`, `terminalQuickFixProvider.ts`)
     ├── config/tarotConfig.ts           # Leitura tipada de configurações tarot.agents.*
     ├── agents/
     │   ├── types.ts                    # Contratos AgentAdapter (com listModels), AgentStatus, AgentEvent, AgentModelOption, ReasoningEffort, ContextProviderKind
@@ -231,7 +231,7 @@ extensions/tarot-core/
     │   ├── agentCatalog.ts             # M3.8b — Catálogo declarativo de CLIs ACP (agy-acp, kiro-cli, opencode, goose)
     │   ├── customAgentService.ts       # M3.8b — Descoberta e parse de Custom Agents (.tarot/agents/*.{md,json}, ~/.tarot/agents/, suporte a subpastas team/planner) + perfis Built-in
     │   ├── subagentManager.ts          # M3.8b + TD-22 + M6.14b — Herança estrita de permissões (evaluateSubagentCapability), validação de DAG imutável/review loops estruturados e execução paralela por onda (runSubagentDag com callback onSubagentStop)
-    │   └── adapters/                   # claudeAdapter, agyAdapter (--mode auto/accept-edits/plan + agyStreamParser), codexAdapter, customAdapter, acpAdapter + acpParser (JSON-RPC 2.0 sobre stdio), detectBinary.ts (TD-19)
+    │   └── adapters/                   # claudeAdapter (+ claudeStreamParser), agyAdapter (--mode auto/accept-edits/plan + agyStreamParser), codexAdapter, customAdapter, acpAdapter + acpParser (JSON-RPC 2.0 sobre stdio), detectBinary.ts (TD-19)
     ├── skills/
     │   └── skillsService.ts            # M3.8b + Activity Bar — Agent Skills (SKILL.md), progressive disclosure (/nome, $nome, match por tópico), criação de scaffold e importação por pasta local ou URL GitHub/GitLab
     ├── powers/
@@ -253,11 +253,13 @@ extensions/tarot-core/
     │   ├── urlSafety.ts                # Validação pura anti-SSRF para #URL (exige https://, bloqueia loopback/RFC1918/link-local/metadata)
     │   └── compactionService.ts        # M3.8c + M6.13 — Medidor real de tokens (computeContextMeter), compaction estruturada e Guided Compaction (`/compact <diretriz>`) com relatório de transparência, forkSessionMessages e export Markdown/JSONL
     ├── checkpoints/
+    │   ├── pathGuard.ts                # TD-05 — Guarda pura de fronteira de workspace (`isPathInsideRoot`)
     │   └── checkpointService.ts        # Snapshots por turno em .tarot/checkpoints/<session>/<cp>/ (Git e non-Git com backup leve <= 512 KB), rollback 1-clique, classificação Git (`-uall`) e revert seletivo por arquivo (restoreCheckpointFiles)
-    ├── review/                         # M6.1 + M6.7 — Cursor-style Inline Diff Review (Git & non-Git)
+    ├── review/                         # M6.1 + M6.7 + M6.18 — Cursor-style Inline Diff Review (Git & non-Git)
     │   ├── diffHunkEngine.ts           # Motor puro de diff por linha/hunk (computeDiffHunks, applyAcceptHunk, applyRejectHunk, buildInlineDiffPreviewHunks, parsePorcelainStatusLine)
+    │   ├── fileWriteReviewGate.ts      # TD-02 — Gate compartilhado pós-turno de `fs_write` (Chat, Cron, Crew e Subagent DAG)
     │   ├── reviewSessionModel.ts       # Máquina de estado pura da fila de revisão por arquivo
-    │   └── reviewSessionService.ts     # Sessão de revisão integrada ao overlay nativo Monaco (`_tarot.inlineReview.setState`), Accept/Reject por hunk e arquivo, cards inline no chat e sincronização bidirecional com o painel
+    │   └── reviewSessionService.ts     # Sessão de revisão integrada ao overlay nativo Monaco (`_tarot.inlineReview.setState`), Accept/Reject por hunk e arquivo, auto-diagnósticos pós-edição (`M6.18`), cards inline no chat e sincronização bidirecional com o painel
     ├── steering/
     │   ├── steeringService.ts          # Descoberta hierárquica (AGENTS.md raiz e subdiretórios, ~/.tarot/steering, .tarot/steering), 4 modos de inclusão, referências vivas #[[file:...]] e /<id>
     │   └── lessonsService.ts           # M3.10 — Lições aprendidas editáveis em `.tarot/steering/`, promoção para Skill e Audit / Prune Steering (redundância, workarounds obsoletos, frontmatter)
@@ -298,14 +300,20 @@ extensions/tarot-core/
     │   ├── workflowViewHelpers.ts      # Helpers puros de classificação/busca de runs e flattening da árvore de steps (testados via `node --test`)
     │   └── workflowEngine.ts           # Execução com checkpoint por fronteira, pause cooperativa, retomada pós-reinício e `updateWorkflow`
     ├── test/
-    │   └── *.test.ts                   # 75 suítes / 239 testes unitários puros via `node --test` (sem importar `vscode`)
+    │   └── *.test.ts                   # 79 suítes / 254 testes unitários puros via `node --test` (sem importar `vscode`)
     ├── git/
     │   ├── gitReviewService.ts         # Review Queue (git status/diff --numstat, HEAD diff, revert) + AI Commit Message (✦)
     │   └── worktreeManager.ts          # Worktrees Git isolados com rollback automático se falhar escrita do manifesto, aplicado em Run Task / Run all Tasks e sessões em Focus Mode
     └── views/
         ├── sessionsView.ts             # M3.9c — TreeView `SESSIONS` (busca, filtros, badges repo/worktree/Needs input/parked, Older Sessions e atalhos Schedule/Agent Config/Settings)
         ├── focusModeView.ts            # M3.9c — Tarot Agent Mode / Agent Focus Mode de 3 painéis (Sessions | Transcript+Composer com repo/worktree/agente | Inspector)
-        ├── tarotSidebarViews.ts        # 5 TreeViews (Specs, Hooks, Steering, Local Agents, MCP Servers) todas com gate de Workspace Trust
+        ├── tarotSidebarViews.ts        # TreeViews do hub principal (Specs, Hooks, Steering, Local Agents, MCP Servers) com gate de Workspace Trust
+        ├── powersView.ts               # TreeView + detalhe de Powers/Plugins
+        ├── skillsAndAgentsView.ts      # TreeViews de Skills e Custom Agents
+        ├── crewView.ts                 # TreeViews + dashboard de Tarot Crew (Crewmates, Memória, Knowledge)
+        ├── crewAutomationView.ts       # TreeViews + webview de Crew Apps, Heartbeat, Gateways e Remotes SSH
+        ├── subagentsPanel.ts           # Orquestrador visual de DAG de Sub-agentes
+        ├── visualConfigEditors.ts      # Editores visuais CSP-estritos de Hooks, Schedules e MCP Servers
         ├── workflowRunsView.ts         # M3.9b — TreeView `WORKFLOW RUNS` agrupada por status ("Needs you" primeiro) com busca
         ├── recipesView.ts              # M3.9b — TreeView `RECIPES` (Workspace/Global/Bundled) com ação inline `▷`
         ├── workflowRunEditor.ts        # M3.9b — Aba WebviewPanel `Workflow: <nome>` (árvore dockada, Follow, Go to active, Pause/Resume/Stop, + Add loops, Message step)
@@ -354,7 +362,7 @@ pnpm run typecheck-client
 
 ### 7.2 Bateria de Testes Automatizados & Invariantes
 ```bash
-# 1. Suíte unitária pura do tarot-core (75 suítes / 239 testes, ~5s, sem importar vscode)
+# 1. Suíte unitária pura do tarot-core (79 suítes / 254 testes, ~5s, sem importar vscode)
 node --test "extensions/tarot-core/out/test/**/*.test.js"
 
 # 2. Rodar um arquivo de teste específico

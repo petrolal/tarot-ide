@@ -5,7 +5,7 @@
 > Cada marco abaixo define: **Objetivo**, **Arquivos-Alvo**, **Contratos/Especificação**, **Critérios de Aceite (DoD)** e **Comandos de Verificação**.
 >
 > **Invariantes obrigatórias** (ver [AGENTS.md](../AGENTS.md) e [PROJECT_CONTEXT.md](./PROJECT_CONTEXT.md)):
-> - **100% Extension-First** (`extensions/tarot-core/`), sem tocar `src/vs/`.
+> - **Extension-First (90%+ em `extensions/tarot-core/`)**: só tocar `src/vs/` se tecnicamente impossível via Extension API, com diff mínimo registrado em `PROJECT_CONTEXT.md` §5 e `MIGRATION_PLAN.md`.
 > - **Package manager**: somente `pnpm` (nunca `npm`).
 > - **Segurança BYOA & Webviews**: `spawn(bin, args, { shell: false })`, `vscode.workspace.isTrusted` antes de carregar `.tarot/`, CSP estrita com `nonce` e **zero `innerHTML`**.
 > - **Idioma**: UI chrome em Inglês (`vscode.l10n.t()` + `package.nls.json`), prompts/templates gerados em PT-BR, docs em PT-BR.
@@ -34,7 +34,7 @@
 | **TD-14** | `recipesByRunId` nunca é limpo — memory leak | Recurso | **P1** | `views/workflowRunEditor.ts` | ✅ Corrigido |
 | **TD-15** | Listagem de digests ordena por nome do job, não por recência real | Correção | **P2** | `schedule/scheduleService.ts` | ✅ Corrigido |
 | **TD-16** | Workspace Trust garantido só por convenção de comentário, não no código | Arquitetura | **P2** | `hooks/hookEngine.ts`, `skills/skillsService.ts`, `mcp/mcpConfigService.ts`, `agents/customAgentService.ts`, `workflows/recipeLoader.ts`, `powers/powersService.ts` | ✅ Corrigido |
-| **TD-17** | `agentPanelView.ts` é um god object de ~2.100 linhas | Manutenibilidade | **P2** | `views/agentPanelView.ts` | ✅ Corrigido |
+| **TD-17** | `agentPanelView.ts` é um god object (~2.730 LOC + `panel.js` ~2.315 LOC) | Manutenibilidade | **P2** | `views/agentPanelView.ts`, `media/webview/panel.js` | 🚧 Reaberto (parcial) |
 | **TD-18** | Helpers duplicados (`escapeHtml`/nonce/ID/`sanitizeSlug`/`readJsonSafe`) espalhados | Reuso | **P3** | múltiplos arquivos em `views/`, `hooks/`, `commands/` | ✅ Corrigido |
 | **TD-19** | Lógica de `detect()` de adapter duplicada em 5 arquivos | Reuso | **P3** | `agents/adapters/*.ts` | ✅ Corrigido |
 | **TD-20** | `await`s sequenciais que poderiam ser paralelos (`Promise.all`) | Eficiência | **P3** | `hookEngine.ts`, `turnContextBuilder.ts`, `reviewSessionService.ts`, `heartbeatService.ts` | ✅ Corrigido |
@@ -140,7 +140,7 @@
 
 ### TD-17 — `agentPanelView.ts` é um god object
 
-**Problema**: ~2.100 linhas concentrando renderização de chat, slash commands, hooks/skills, seleção de modelo, contexto e sessão na mesma classe — como evidenciado pelo bug de estado compartilhado do TD-06.
+**Problema**: ~2.738 linhas (e `panel.js` ~2.315 linhas) concentrando renderização de chat, slash commands, hooks/skills, seleção de modelo, contexto e sessão na mesma classe — embora parte do dispatcher e catálogos já tenha sido extraída, o arquivo voltou a crescer com os marcos P0 da Fase 6.
 **Correção**: extrair responsabilidades autocontidas (ex.: dispatcher de slash commands, resolução de contexto, catálogo de perfis/skills) para colaboradores injetados, mantendo `AgentPanelView` como orquestrador fino. Fazer incrementalmente, sem quebrar a API pública da view.
 **Critério de Aceite**: pelo menos o dispatcher de slash commands e a resolução de catálogos dinâmicos (`refreshDynamicCatalogs`) vivem em módulos próprios testáveis isoladamente; suíte de testes existente continua verde.
 
@@ -206,10 +206,10 @@
 | **M6.15** | **Live Browser Preview (`localhost`) + Captura de Erros de Console no Chat** | Kiro `browser-harness` | P1 | `M6.4`, `devServerService.ts` | 📋 Planejado |
 | **M6.16** | **Spec Task Waves (Execução por Ondas de Dependência)** | Kiro Specs | P1 | `specService.ts` | 📋 Planejado |
 | **M6.16b** | **Evidence Summary Pré-PR Consolidado** | Frontier | P1 | `M6.10b`, `M6.16`, `specService.ts`, `gitReviewService.ts` | 📋 Planejado |
-| **M6.17** | **Card Clicável de Comandos Pendentes no Chat (`▶ Run & Feed Output`)** | Cursor + Claude Code | P0 | `permissionsService.ts`, `agentPanelView.ts` | 📋 Planejado |
-| **M6.18** | **Auto-Detecção de Diagnósticos Pós-Edição (`✦ Fix N errors` na Review Bar)** | Cursor + Windsurf | P0 | `M6.1`, `reviewSessionService.ts` | 📋 Planejado |
-| **M6.19** | **Quick Fix Direto em Erros do Terminal (`registerTerminalQuickFixProvider`)** | Cursor + VS Code | P0 | `extension.ts`, `agentPanelView.ts` | 📋 Planejado |
-| **M6.20** | **Compatibilidade Nativa com Regras Externas (`CLAUDE.md`, `.cursor/rules/*.mdc`, `.windsurfrules`)** | Cursor + Windsurf + Claude | P0 | `steeringService.ts` | 📋 Planejado |
+| **M6.17** | **Card Clicável de Comandos Pendentes no Chat (`▶ Run & Feed Output`)** | Cursor + Claude Code | P0 | `permissionsService.ts`, `agentPanelView.ts` | ✅ Concluído |
+| **M6.18** | **Auto-Detecção de Diagnósticos Pós-Edição (`✦ Fix N errors` na Review Bar)** | Cursor + Windsurf | P0 | `M6.1`, `reviewSessionService.ts` | ✅ Concluído |
+| **M6.19** | **Quick Fix Direto em Erros do Terminal (`registerTerminalQuickFixProvider`)** | Cursor + VS Code | P0 | `extension.ts`, `agentPanelView.ts` | ✅ Concluído |
+| **M6.20** | **Compatibilidade Nativa com Regras Externas (`CLAUDE.md`, `.cursor/rules/*.mdc`, `.windsurfrules`)** | Cursor + Windsurf + Claude | P0 | `steeringService.ts` | ✅ Concluído |
 | **M6.21** | **Execução Paralela Real em Background (Multi-Sessão Concorrente em Worktrees)** | Cursor + Zed | P1 | `agentPanelView.ts`, `worktreeManager.ts` | 📋 Planejado |
 | **M6.22** | **Tab Autocomplete Inline (Ghost-Text FIM Opt-in via Ollama / Endpoint Local)** | Cursor + Zed | P1 | `extension.ts`, `tarotConfig.ts` | 📋 Planejado |
 | **M6.23** | **Telemetria Local de Sessão (Tokens, Custo por Turno e Timeline de Ferramentas)** | Claude Code + Cursor | P1 | `sessionStore.ts`, `compactionService.ts`, `panel.js` | 📋 Planejado |
@@ -219,7 +219,7 @@
 | **M6.27** | **MCP Marketplace Interno de Workspace/Time** | Cursor | P2 | `mcpConfigService.ts` | 📋 Planejado |
 | **M6.28** | **Sign-In OAuth Diferido para MCP (Non-Blocking Auth)** | Kiro | P2 | `mcpConfigService.ts` | 📋 Planejado |
 | **M6.29** | **Memória Persistente por Sub-Agente (Formato Steering)** | Kiro | P1 | `subagentManager.ts`, `steeringService.ts` | 📋 Planejado |
-| **M6.30** | **Resumo Automático de Sessão sem Gatilho Manual** | Claude Code | P0 | `M6.13`, `compactionService.ts` | 📋 Planejado |
+| **M6.30** | **Resumo Automático de Sessão sem Gatilho Manual** | Claude Code | P0 | `M6.13`, `compactionService.ts` | ✅ Concluído |
 | **M6.31** | **Sincronização de Estado de Sessão entre Múltiplas Janelas** | Kiro | P2 | `sessionStore.ts`, `agentPanelView.ts` | 📋 Planejado |
 | **M6.32** | **Output Styles — Personas de Resposta Reutilizáveis** | Claude Code | P1 | `steeringService.ts`, `M6.2` | 📋 Planejado |
 | **M6.33** | **Safe Mode (Boot de Emergência sem AGENTS.md/Hooks/MCP/Skills)** | Claude Code | P1 | `extension.ts`, `permissionsService.ts` | 📋 Planejado |
@@ -406,7 +406,7 @@ Adicionar divisórias arrastáveis (drag handles) entre Sessions, Chat e Inspect
 Exportar uma sessão completa (transcrição Markdown, JSON da sessão, anexos e diffs) em um único arquivo `.zip` gerado em Node.js puro (sem binários externos).
 
 ### Arquivos-Alvo
-- `[NEW]` `extensions/tarot-core/src/sessions/zipExporter.ts`
+- `[NEW]` `extensions/tarot-core/src/context/zipExporter.ts`
 - `[MODIFY]` `extensions/tarot-core/src/extension.ts`, `package.json`
 - `[NEW]` `extensions/tarot-core/src/test/zipExporter.test.ts`
 
@@ -526,16 +526,16 @@ Integrar o `devServerService.ts` com um painel Webview de Preview para apps loca
 ## M6.16 — Spec Task Waves (Execução por Ondas de Dependência)
 
 ### Objetivo
-Executar as tarefas de uma Spec (`tasks.md`) em **ondas** calculadas pelo grafo de dependências declarado entre tarefas, em vez de sequencialmente uma a uma — permitindo que tarefas independentes dentro da mesma onda sejam agrupadas (e, quando `M6.21` estiver disponível, executadas em paralelo em worktrees distintos).
+Evoluir o executor de ondas já existente (`src/specs/taskGraph.ts` + `src/specs/taskRunner.ts`, entregue no M3.6.7) para executar **em paralelo** as tarefas independentes dentro de uma mesma onda usando worktrees isolados (`worktreeManager.ts` / `M6.21`), com agregação de checkpoints e resultados por onda.
 
 ### Arquivos-Alvo
-- `[MODIFY]` `extensions/tarot-core/src/specs/specService.ts`
+- `[MODIFY]` `extensions/tarot-core/src/specs/taskRunner.ts`
 - `[MODIFY]` `extensions/tarot-core/src/commands/specCommands.ts`
-- `[NEW]` `extensions/tarot-core/src/test/specTaskWaves.test.ts`
+- `[MODIFY]` `extensions/tarot-core/src/test/taskRunner.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] `Run All Tasks` calcula ondas a partir do grafo de dependências de `tasks.md`; tarefas sem dependência mútua ficam na mesma onda.
-- [ ] Falha em uma tarefa de uma onda interrompe apenas as tarefas dependentes dela, não as demais ondas já concluídas.
+- [ ] `Run All Tasks` oferece execução concorrente das tarefas independentes dentro da mesma onda em worktrees isolados (reaproveitando `computeTaskWaves` de `taskGraph.ts`).
+- [ ] Falha em uma tarefa de uma onda interrompe apenas as tarefas dependentes dela, preservando resultados e diffs das tarefas independentes concluídas.
 
 ---
 
@@ -566,7 +566,7 @@ Quando um agente headless (`claude`/`agy`/`codex`) sugerir um comando shell bloq
 - `[NEW]` `extensions/tarot-core/src/test/pendingShellCard.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] Comandos `deny` na política de permissões são bloqueados antes da execução; comandos aprovados rodam e anexam a saída ao próximo turno do agente.
+- [x] Comandos `deny` na política de permissões são bloqueados antes da execução; comandos aprovados rodam e anexam a saída ao próximo turno do agente.
 
 ---
 
@@ -580,7 +580,7 @@ Escutar `vscode.languages.onDidChangeDiagnostics` nos arquivos tocados pela sess
 - `[MODIFY]` `extensions/tarot-core/src/views/agentPanelView.ts` & `media/webview/{panel.js,panel.css}`
 
 ### Critérios de Aceite (DoD)
-- [ ] Detecta diagnósticos `DiagnosticSeverity.Error` nos arquivos pendentes de revisão e dispara prompt focado com arquivo + mensagens exatas de erro ao clicar.
+- [x] Detecta diagnósticos `DiagnosticSeverity.Error` nos arquivos pendentes de revisão e dispara prompt focado com arquivo + mensagens exatas de erro ao clicar.
 
 ---
 
@@ -594,7 +594,7 @@ Registrar `vscode.window.registerTerminalQuickFixProvider` para oferecer **`✦ 
 - `[MODIFY]` `extensions/tarot-core/src/extension.ts`, `package.json`
 
 ### Critérios de Aceite (DoD)
-- [ ] Erros comuns de build/test/runtime no terminal oferecem ação rápida **`✦ Fix with Tarot`** que abre o chat com o diagnóstico anexado.
+- [x] Erros comuns de build/test/runtime no terminal oferecem ação rápida **`✦ Fix with Tarot`** que abre o chat com o diagnóstico anexado.
 
 ---
 
@@ -608,7 +608,7 @@ Estender `steeringService.ts` para descobrir automaticamente arquivos de regras 
 - `[MODIFY]` `extensions/tarot-core/src/test/steeringService.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] Regras externas descobertas com precedência abaixo de `.tarot/steering/` e `AGENTS.md`, sem duplicação e com testes unitários cobrindo parsing de frontmatter `.mdc`.
+- [x] Regras externas descobertas com precedência abaixo de `.tarot/steering/` e `AGENTS.md`, sem duplicação e com testes unitários cobrindo parsing de frontmatter `.mdc`.
 
 ---
 
@@ -764,8 +764,8 @@ Disparar automaticamente um resumo de sessão (reaproveitando `compactionService
 - `[MODIFY]` `extensions/tarot-core/src/test/compactionService.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] Resumo automático dispara antes do limite de contexto ser atingido, com card explícito **`Auto-Summarized — ver detalhes`** mostrando o que foi preservado e o que foi condensado.
-- [ ] Comportamento configurável (threshold e on/off) e nunca executa silenciosamente sem indicação visual no chat.
+- [x] Resumo automático dispara antes do limite de contexto ser atingido, com card explícito **`Auto-Summarized — ver detalhes`** mostrando o que foi preservado e o que foi condensado.
+- [x] Comportamento configurável (threshold e on/off) e nunca executa silenciosamente sem indicação visual no chat.
 
 ---
 
@@ -775,7 +775,7 @@ Disparar automaticamente um resumo de sessão (reaproveitando `compactionService
 Sincronizar o estado de sessões ativas (histórico, fila de prompts `M6.12`, status de execução) entre múltiplas janelas do Tarot abertas para o mesmo workspace, evitando divergência quando o usuário alterna entre janelas.
 
 ### Arquivos-Alvo
-- `[MODIFY]` `extensions/tarot-core/src/sessions/sessionStore.ts`
+- `[MODIFY]` `extensions/tarot-core/src/agents/sessionStore.ts`
 - `[MODIFY]` `extensions/tarot-core/src/views/agentPanelView.ts`
 - `[NEW]` `extensions/tarot-core/src/test/sessionStoreSync.test.ts`
 

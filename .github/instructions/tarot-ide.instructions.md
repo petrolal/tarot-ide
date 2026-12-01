@@ -15,14 +15,14 @@ applyTo: "extensions/tarot-core/**,product.json,resources/**,.tarot/**,docs/**"
 | --- | --- | --- |
 | `common/` | Helpers puros compartilhados (`html.ts`, `ids.ts`, `fs.ts`) | ✅ |
 | `config/` | Leitura tipada de `tarot.*` (`tarotConfig.ts`) | ✅ |
-| `commands/` | Registradores por domínio, `slashCommandRegistry.ts`, `nlConfigGenerator.ts`, `nlToShellCommand.ts` | ✅ |
-| `editors/` | Inline Quick Edit (`Ctrl+K`) e CodeActions (`✦ Fix/Explain/Refactor with Tarot`) | ✅ |
+| `commands/` | Registradores por domínio, `slashCommandRegistry.ts`, `nlConfigGenerator.ts`, `nlToShellHelpers.ts` + `nlToShellCommand.ts`, `pendingShellCard.ts` (M6.17) | ✅ |
+| `editors/` | Inline Quick Edit (`Ctrl+K`), CodeActions (`✦ Fix/Explain/Refactor with Tarot`) e Terminal Quick Fix (`terminalQuickFixModel.ts`, `terminalQuickFixProvider.ts`, M6.19) | ✅ |
 | `agents/` | Contratos (`types.ts`), `processRunner.ts` (`spawn` seguro, cancelamento, timeout), `runtimeManager.ts`, `promptBuilder.ts`, `sessionStore.ts`, `customAgentService.ts`, `subagentManager.ts` (DAG + `onSubagentStop`), `adapters/` (`claude`, `codex`, `agy`, `custom`, `acp`, `detectBinary.ts`) | ✅ |
-| `context/` | Provedores `#`, `activeFileContext.ts`, `imageAttachmentService.ts` (PNG/JPEG/WebP/GIF + PDFs/binários até 20 MB), `inlineMentionService.ts` (`@`/`#`), `compactionService.ts` (incl. Guided Compaction `/compact <diretriz>`) | ✅ |
-| `checkpoints/` | Snapshot por turno em `.tarot/checkpoints/<session>/<cp>/` e Restore | ✅ |
-| `review/` | Cursor-style Inline Diff Review (`diffHunkEngine.ts`, `reviewSessionModel.ts`, `reviewSessionService.ts`, `fileWriteReviewGate.ts`) | ✅ |
-| `steering/` | `AGENTS.md` + `~/.tarot/steering` + `.tarot/steering`, 4 modos (`always`/`fileMatch`/`auto`/`manual`) e `lessonsService.ts` | ✅ |
-| `specs/` | `specService`, `specStepper`, `markdownReview`, `taskParser`, `taskGraph`, `taskRunner`, `taskCodeLensProvider`, `specSync` | ✅ |
+| `context/` | Provedores `#`, `urlSafety.ts` (anti-SSRF + DNS), `activeFileContext.ts`, `imageAttachmentService.ts` (PNG/JPEG/WebP/GIF + PDFs/binários até 20 MB), `inlineMentionService.ts` (`@`/`#`), `compactionService.ts` (Guided Compaction M6.13 + Resumo Automático M6.30) | ✅ |
+| `checkpoints/` | `pathGuard.ts` (TD-05) + snapshot por turno em `.tarot/checkpoints/<session>/<cp>/` e Restore | ✅ |
+| `review/` | Cursor-style Inline Diff Review (`diffHunkEngine.ts`, `reviewSessionModel.ts`, `reviewSessionService.ts`, `fileWriteReviewGate.ts`, auto-diagnósticos M6.18) | ✅ |
+| `steering/` | `AGENTS.md`, `~/.tarot/steering`, `.tarot/steering`, regras externas (`CLAUDE.md`, `.cursor/rules/*.mdc`, `.cursorrules`, `.windsurfrules`, `.github/copilot-instructions.md` — M6.20), 4 modos (`always`/`fileMatch`/`auto`/`manual`) e `lessonsService.ts` | ✅ |
+| `specs/` | `specService`, `markdownReview`, `taskParser`, `taskGraph`, `taskRunner`, `taskCodeLensProvider`, `taskDecorations`, `specSync`, `specTaskCheckpoints` *(stepper nativo em `src/vs/workbench/contrib/tarotSpecStepper/`)* | ✅ |
 | `git/` | `gitReviewService` (Review Queue, diff HEAD×working tree, revert, AI Commit Message) e `worktreeManager` | ✅ |
 | `hooks/` | Engine de Agent Hooks `v1`, `KeyedHookQueue`, offload de saída `> 3.000` chars em `.tarot/hooks/output/` e trigger `SubagentStop` | ✅ |
 | `permissions/` | `permissions.yaml`, `policyEngine`, `shellParser`, `presets`, `trustService` | ✅ |
@@ -66,7 +66,7 @@ Regra: **prefira os tokens CSS `--vscode-*`** (ex.: `--vscode-editor-background`
 
 - `product.json`: manter identidade Tarot, **Open VSX**, `enableTelemetry: false`, sem `defaultChatAgent`/`GitHub.copilot-chat`. Não colocar `tarot-core` em `builtInExtensions`.
 - `resources/**`: assets de marca em `resources/tarot/**`; manifestos de SO (`code.desktop`, `VisualElementsManifest.xml`, `manifest.json`) mantêm o nome Tarot.
-- `docs/**`: PT-BR; mantenha `PROJECT_CONTEXT.md` (Seção 5 para qualquer diff em `src/vs/`) e `MIGRATION_PLAN.md` sincronizados com cada entrega.
+- `docs/**`: PT-BR; mantenha `EVOLUTION_PLAN_V2.md`, `PROJECT_CONTEXT.md` (Seção 5 para qualquer diff em `src/vs/`) e `MIGRATION_PLAN.md` (matriz de conflitos) sincronizados com cada entrega.
 - `.tarot/**`: artefatos do usuário/workspace; só ler/escrever após checar `vscode.workspace.isTrusted`.
 
 ## 6. Checklist antes de concluir qualquer tarefa

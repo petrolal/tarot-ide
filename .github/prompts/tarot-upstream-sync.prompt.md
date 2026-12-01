@@ -32,20 +32,12 @@ pnpm exec gulp compile-extension:tarot-core
 git checkout tarot-main && git merge --no-ff sync/vscode-<TAG>
 ```
 
-## 2. Matriz de Conflitos (aplicar exatamente)
-| Arquivo | Risco | Regra |
-| --- | --- | --- |
-| `product.json` | Médio-Alto | Preservar identidade Tarot, Open VSX, `enableTelemetry: false` e ausência de `defaultChatAgent`/`GitHub.copilot-chat`; aceitar atualizações upstream de `builtInExtensions` (`js-debug`) e `webviewContentExternalBaseUrlTemplate`. |
-| `pnpm-lock.yaml` | Alto | **Nunca resolver manualmente**: `git checkout --theirs pnpm-lock.yaml && pnpm install`. |
-| `pnpm-workspace.yaml`, `build/npm/dirs.ts` | Baixo | Manter `extensions/tarot-core` em ordem alfabética. |
-| `build/gulpfile.extensions.ts` | Baixo | Manter `'extensions/tarot-core/tsconfig.json'` em `compilations`. |
-| `package.json`, `scripts/code.{sh,bat}` | Muito baixo | Manter scripts `*-tarot*` e `--disable-extension=GitHub.copilot-chat`. |
-| `src/vs/nls.ts` | Muito baixo | Manter `_rebrandMessage` em `_format` antes da interpolação de `args`. |
-| `src/vs/workbench/services/themes/common/workbenchThemeService.ts` | Muito baixo | Manter `COLOR_THEME_DARK = 'Tarot Arcana Dark'` e `FILE_ICON_THEME = 'tarot-arcana-icons'`. |
-| `src/vs/workbench/contrib/chat/browser/chat.shared.contribution.ts` e `src/vs/workbench/services/chat/common/chatEntitlementService.ts` | Muito baixo | Manter `chat.disableAIFeatures: true`, `copilotCliCommand`/`titleBar.signIn`/`welcomePage.signIn: false` e `ChatEntitlementContextKeys.Setup.hidden = true` quando `!productService.defaultChatAgent`. |
-| `onboardingVariationA.ts`, `defaultAccount.ts`, `extensionGalleryService.ts`, `extensionsWorkbenchService.ts`, `abstractExtensionManagementService.ts` | Muito baixo | Manter os guards contra `defaultChatAgent === undefined`. |
-| `vs_code_editor_walkthrough.ts`, SVGs internos (`code-icon.svg`, `vscode-icon.svg`, `letterpress-*.svg`), `resources/**` | Muito baixo | Manter a versão Tarot (`git checkout --ours`). |
-| `extensions/tarot-core/**`, `resources/tarot/**`, `docs/**`, `LICENSE`, `LICENSE-VSCODE-MIT.txt`, `NOTICE.md` | Nulo | Arquivos exclusivos do Tarot (em `LICENSE.txt` manter a GPL-3.0 do Tarot com `--ours`). |
+## 2. Matriz de Conflitos (fonte única de verdade)
+Aplique **exatamente** a tabela **"Matriz de Conflitos por Arquivo"** em `docs/MIGRATION_PLAN.md` (não duplicada aqui para evitar drift). Pontos-chave que nunca devem ser perdidos:
+- `product.json`: preservar identidade Tarot, `extensionEnabledApiProposals` (`tarot.tarot-core`), Open VSX, `enableTelemetry: false`, ausência de `defaultChatAgent`/`GitHub.copilot-chat` e ausência de `webviewContentExternalBaseUrlTemplate`.
+- `pnpm-lock.yaml`: **nunca resolver manualmente** (`git checkout --theirs pnpm-lock.yaml && pnpm install`).
+- `build/gulpfile.vscode.ts`: manter `hasDefaultChatAgent` e inclusão de `LICENSE-VSCODE-MIT.txt` + `NOTICE.md`.
+- `src/vs/`: manter `_rebrandMessage` (`nls.ts`), guards de `defaultChatAgent`, temas padrão Tarot (preservando HC), `auxiliaryBarPart.ts`, `webviewElement.ts` e contribuições isoladas `tarotSpecStepper/` + `tarotReview/`.
 
 ## 3. Invariantes pós-merge (verificar antes de integrar)
 - `product.json`: Open VSX em `extensionsGallery`; sem `defaultChatAgent`, `aiConfig`, `tasConfig`, `enableTelemetry: true`; sem URLs do Visual Studio Marketplace (`rg "marketplace.visualstudio|defaultChatAgent|enableTelemetry" product.json`).

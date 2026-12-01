@@ -33,7 +33,7 @@ O **Tarot IDE** é um fork do `microsoft/vscode` (Code - OSS `1.148.0`, branch d
 - Nunca logue nem persista tokens ou credenciais em `.tarot/` ou OutputChannels.
 
 **e) Idioma**
-- Documentação (`docs/`, specs, mensagens de commit de contexto/docs): **PT-BR**.
+- Documentação (`docs/`, specs, mensagens de commit de contexto/docs): **PT-BR** *(exceção: `README.md` em Inglês como vitrine pública do repositório GitHub)*.
 - Código, identificadores, comentários técnicos e mensagens de commit de código: **Inglês**.
 - **UI vs. prompts**: todo texto de *chrome* da UI (comandos, mensagens, placeholders, tooltips, TreeViews, painel agêntico) é **Inglês externalizado com `vscode.l10n.t()`** (+ `package.nls.json` para o manifesto); **prompts enviados aos agentes** e **templates de documentos gerados** (`.tarot/specs/**`, `.tarot/steering/**`, hooks) permanecem **PT-BR**. Em webviews, use o catálogo injetado (`window.__tarotL10n` + helper `t(key, ...)`) — detalhes em `docs/PROJECT_CONTEXT.md` §3.5.
 
@@ -46,11 +46,11 @@ O **Tarot IDE** é um fork do `microsoft/vscode` (Code - OSS `1.148.0`, branch d
 | Documento | Quando ler |
 | --- | --- |
 | `docs/PROJECT_CONTEXT.md` | **Sempre primeiro**: visão do produto, stack, regras e guardrails (Seção 3), casos de uso `UC-01..UC-11`, mapa de alterações em `src/vs/` (Seção 5), estrutura de `tarot-core` (Seção 6), comandos e troubleshooting. |
-| `docs/EVOLUTION_PLAN_V2.md` | **Débito Técnico & Correções de Segurança (`TD-01`–`TD-23`, prioridade sobre novos marcos até `P0`/`P1` estarem corrigidos) + Roadmap ativo (Fase 6: `M6.1–M6.34`)**: Cursor-style Inline Diff Review (`M6.1`), Auto-Contexto (`M6.1b`), `/comandos` unificados, Inline Edit `Ctrl+K`, Imagens no Chat, NL Hooks/Schedules, NL-to-Shell, Inline Diffs (`M6.7`), `/rewind`, Focus Mode redimensionável, Export `.zip` + Spec Drift, `@` Autocomplete inline, Prompt Queue, Guided Compaction, Hook Output/SubagentStop, Browser Preview, Evidence Summary Pré-PR, Comandos Pendentes no Chat, Auto-Diagnósticos Pós-Edição, Terminal Quick Fix, Regras Externas (`CLAUDE.md`/`.cursor/rules`), Multi-Sessão Paralela em Worktrees, Tab FIM Opt-in, Telemetria Local de Sessão (`M6.1–M6.23`) e, a partir de pesquisa de paridade competitiva (Kiro/Claude Code/Cursor, Nov/2026): Bugbot-Style PR Review, Background Agents via Gatilho Externo, Automations por Evento Git/PR, MCP Marketplace Interno, Sign-In OAuth Diferido para MCP, Memória por Sub-Agente, Resumo Automático de Sessão, Sync Multi-Janela, Output Styles, Safe Mode e Modo Acessibilidade (`M6.24–M6.34`). |
+| `docs/EVOLUTION_PLAN_V2.md` | **Débito Técnico (`TD-01`–`TD-23`, todos corrigidos exceto `TD-17` reaberto para decomposição incremental de `agentPanelView.ts`/`panel.js`) + Roadmap ativo (Fase 6: `M6.1–M6.34`)**: Cursor-style Inline Diff Review (`M6.1`), Auto-Contexto (`M6.1b`), `/comandos` unificados, Inline Edit `Ctrl+K`, Imagens no Chat, NL Hooks/Schedules, NL-to-Shell, Inline Diffs (`M6.7`), `/rewind`, Focus Mode redimensionável, Export `.zip` + Spec Drift, `@` Autocomplete inline, Prompt Queue, Guided Compaction, Hook Output/SubagentStop, Browser Preview, Evidence Summary Pré-PR, Comandos Pendentes no Chat, Auto-Diagnósticos Pós-Edição, Terminal Quick Fix, Regras Externas (`CLAUDE.md`/`.cursor/rules`), Multi-Sessão Paralela em Worktrees, Tab FIM Opt-in, Telemetria Local de Sessão (`M6.1–M6.23`) e paridade competitiva (Bugbot-Style PR Review, Background Agents via Gatilho Externo, Automations por Evento Git/PR, MCP Marketplace Interno, Sign-In OAuth Diferido para MCP, Memória por Sub-Agente, Resumo Automático de Sessão, Sync Multi-Janela, Output Styles, Safe Mode e Modo Acessibilidade: `M6.24–M6.34`). |
 | `docs/MIGRATION_PLAN.md` | Registro concluído das Fases 1–5 (`M3.1–M3.10`, Fase 4 `.deb`/CI e Fase 5 Tarot Crew) e **matriz de conflitos de sincronização com o upstream**. |
 | `docs/KIRO_ARCHITECTURE_REFERENCE.md` | Ao tocar Specs, Steering, Hooks, Permissões, Workflows, Sessions ou UX do painel: referência validada da doc oficial do Kiro (Seção 4) e tabela Kiro × Tarot. |
 
-**Status do plano**: **Fases 1–5 100% concluídas** (`MIGRATION_PLAN.md`) · **Fase 6 ativa (`docs/EVOLUTION_PLAN_V2.md`)** — `M6.1`–`M6.7` ✅ e `M6.11`–`M6.14b` ✅ concluídos · próximo P0: **`M6.17` (Card Clicável de Comandos Pendentes no Chat)**.
+**Status do plano**: **Fases 1–5 100% concluídas** (`MIGRATION_PLAN.md`) · **Fase 6 ativa (`docs/EVOLUTION_PLAN_V2.md`)** — todos os marcos **P0 concluídos** (`M6.1`–`M6.7`, `M6.11`–`M6.14b`, `M6.17`–`M6.20`, `M6.30` ✅) · próximo P1: **`M6.8` (Comando `/rewind` Interativo por Turno)**.
 Se este status divergir do `docs/EVOLUTION_PLAN_V2.md`, **o `EVOLUTION_PLAN_V2.md` vence**; atualize este arquivo.
 
 ## 4. Mapa Rápido do Repositório
@@ -62,7 +62,7 @@ Se este status divergir do `docs/EVOLUTION_PLAN_V2.md`, **o `EVOLUTION_PLAN_V2.m
 
 ## 5. Fluxos Padronizados (prompts reutilizáveis em `.github/prompts/`)
 
-- `tarot-execute-milestone.prompt.md` — executa o próximo marco pendente do `docs/EVOLUTION_PLAN_V2.md` (próximo P0: **M6.17**).
+- `tarot-execute-milestone.prompt.md` — executa o próximo marco pendente do `docs/EVOLUTION_PLAN_V2.md` (próximo P1: **M6.8**).
 - `tarot-new-feature.prompt.md` — nova funcionalidade isolada em `extensions/tarot-core/`.
 - `tarot-upstream-sync.prompt.md` — sincronização com tags do `microsoft/vscode` seguindo a matriz de conflitos.
 
@@ -71,5 +71,5 @@ Se este status divergir do `docs/EVOLUTION_PLAN_V2.md`, **o `EVOLUTION_PLAN_V2.m
 1. `pnpm exec gulp compile-extension:tarot-core` sem erros + `node --test "extensions/tarot-core/out/test/**/*.test.js"`; se tocou `src/vs/`: também `node build/next/index.ts transpile` e `pnpm run typecheck-client`.
 2. JSON/manifestos alterados (`package.json`, `product.json`, `*.nls.json`, temas) são válidos.
 3. Nenhuma violação das invariantes da Seção 2 (`rg "innerHTML|shell:\s*true" extensions/tarot-core/src extensions/tarot-core/media`).
-4. `docs/MIGRATION_PLAN.md` (status/DoD) e, se aplicável, `docs/PROJECT_CONTEXT.md` atualizados no mesmo ciclo.
+4. `docs/EVOLUTION_PLAN_V2.md` (status/DoD) e, se aplicável, `docs/PROJECT_CONTEXT.md` e `docs/MIGRATION_PLAN.md` (matriz de conflitos) atualizados no mesmo ciclo.
 5. Nenhum item `P0`/`P1` do **Débito Técnico** (`docs/EVOLUTION_PLAN_V2.md` §Débito Técnico & Correções de Segurança, `TD-01`–`TD-23`) foi reintroduzido; ao corrigir um item, marque seu status (`📋 Pendente` → `✅ Corrigido`) na mesma entrega.
