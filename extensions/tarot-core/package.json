@@ -912,6 +912,12 @@
         "icon": "$(history)"
       },
       {
+        "command": "tarot.agent.exportZip",
+        "title": "%command.agent.exportZip.title%",
+        "category": "Tarot IDE",
+        "icon": "$(file-zip)"
+      },
+      {
         "command": "tarot.git.generateCommitMessage",
         "title": "%command.git.generateCommitMessage.title%",
         "category": "Tarot IDE",

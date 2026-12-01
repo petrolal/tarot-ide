@@ -44,6 +44,7 @@
 	"command.agent.openInEditorTab.title": "Open Tarot Agent in Editor Tab",
 	"command.agent.toggleFocusMode.title": "Toggle Agent Focus Mode",
 	"command.agent.rewind.title": "Rewind Session (Fork or Restore Checkpoint)",
+	"command.agent.exportZip.title": "Export Session as Portable ZIP",
 	"command.git.generateCommitMessage.title": "Generate Commit Message with Local Agent",
 	"command.agents.select.title": "Select Local Agent",
 	"command.agents.refresh.title": "Refresh Local Agents",

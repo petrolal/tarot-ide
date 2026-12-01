@@ -73,7 +73,7 @@ export const BUILT_IN_SLASH_COMMANDS: readonly SlashCommandItem[] = [
 	{ command: '/recap', name: 'recap', description: 'Show a concise local recap of the active session', category: 'session', categoryLabel: SLASH_CATEGORY_LABELS.session },
 	{ command: '/context', name: 'context', description: 'Attach files, diff, problems, or specs (# context)', category: 'session', categoryLabel: SLASH_CATEGORY_LABELS.session },
 	{ command: '/clear', name: 'clear', description: 'Start a fresh chat session', category: 'session', categoryLabel: SLASH_CATEGORY_LABELS.session },
-	{ command: '/export', name: 'export', description: 'Export active session transcript (Markdown or JSON)', category: 'session', categoryLabel: SLASH_CATEGORY_LABELS.session },
+	{ command: '/export', name: 'export', description: 'Export active session transcript (ZIP, Markdown, or JSON)', category: 'session', categoryLabel: SLASH_CATEGORY_LABELS.session },
 	{ command: '/help', name: 'help', description: 'List all available slash commands', category: 'session', categoryLabel: SLASH_CATEGORY_LABELS.session },
 
 	// Config & Tools

@@ -808,6 +808,10 @@ export function activate(context: vscode.ExtensionContext): void {
 			await agentPanelProvider.rewindActiveSession();
 		}),
 
+		vscode.commands.registerCommand('tarot.agent.exportZip', async () => {
+			await agentPanelProvider.exportActiveSessionAsZip();
+		}),
+
 		vscode.commands.registerCommand('tarot.git.generateCommitMessage', async () => {
 			const root = await ensureWorkspaceFolder();
 			if (!root) {

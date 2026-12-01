@@ -54,6 +54,8 @@ import {
 	scanWorkspaceMentionCandidates,
 	searchMentionCandidates,
 } from '../context/inlineMentionService';
+import { createSessionZipBuffer, SessionZipBinaryAttachment } from '../context/zipExporter';
+import { isPathInsideRoot } from '../checkpoints/pathGuard';
 import { ChangedFileInfo, TarotGitReviewService } from '../git/gitReviewService';
 import { TarotWorktree, TarotWorktreeManager } from '../git/worktreeManager';
 import { runHooksForTrigger, selectHooksForTrigger, TarotHookEngine } from '../hooks/hookEngine';
@@ -622,12 +624,17 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		const session = this.sessionStore.getActiveSession(this.runtimeManager.getActiveAgentId(), this.mode, this.autonomy);
 		const fmt = await vscode.window.showQuickPick(
 			[
+				{ label: vscode.l10n.t('Portable Archive (.zip)'), description: vscode.l10n.t('Transcript, JSON bundle, diffs and attachments'), format: 'zip' as const },
 				{ label: vscode.l10n.t('Markdown (.md)'), format: 'md' as const },
 				{ label: vscode.l10n.t('Structured Bundle (session.json + messages.jsonl)'), format: 'jsonl' as const },
 			],
 			{ title: vscode.l10n.t('Export Chat Session') },
 		);
 		if (!fmt) {
+			return;
+		}
+		if (fmt.format === 'zip') {
+			await this.exportActiveSessionAsZip();
 			return;
 		}
 		if (fmt.format === 'md') {
@@ -657,6 +664,47 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		await fs.writeFile(path.join(outDir, 'session.json'), bundle.sessionJson, 'utf8');
 		await fs.writeFile(path.join(outDir, 'messages.jsonl'), bundle.messagesJsonl, 'utf8');
 		vscode.window.showInformationMessage(vscode.l10n.t('Exported session.json and messages.jsonl to {0}.', outDir));
+	}
+
+	async exportActiveSessionAsZip(): Promise<void> {
+		const session = this.sessionStore.getActiveSession(this.runtimeManager.getActiveAgentId(), this.mode, this.autonomy);
+		const uri = await vscode.window.showSaveDialog({
+			defaultUri: vscode.Uri.file(`${session.id}.zip`),
+			filters: { 'ZIP Archive': ['zip'] },
+		});
+		if (!uri) {
+			return;
+		}
+		const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+		const binaryAttachments: SessionZipBinaryAttachment[] = [];
+		if (cwd) {
+			const seenPaths = new Set<string>();
+			for (const msg of session.messages) {
+				for (const att of msg.attachments ?? []) {
+					if (!att.path || seenPaths.has(att.path)) {
+						continue;
+					}
+					if (!isPathInsideRoot(att.path, cwd)) {
+						continue;
+					}
+					seenPaths.add(att.path);
+					try {
+						const stat = await fs.stat(att.path);
+						if (stat.isFile() && stat.size <= 5 * 1024 * 1024) {
+							binaryAttachments.push({
+								fileName: path.basename(att.path),
+								data: await fs.readFile(att.path),
+							});
+						}
+					} catch {
+						// Best-effort attachment inclusion
+					}
+				}
+			}
+		}
+		const zipBuffer = createSessionZipBuffer(session, { binaryAttachments });
+		await fs.writeFile(uri.fsPath, zipBuffer);
+		vscode.window.showInformationMessage(vscode.l10n.t('Exported portable session archive to {0}.', path.basename(uri.fsPath)));
 	}
 
 	async compactActiveSession(

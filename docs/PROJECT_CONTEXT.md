@@ -251,7 +251,8 @@ extensions/tarot-core/
     │   ├── inlineMentionService.ts     # M6.11 — Autocomplete inline de `@`/`#` (arquivos, pastas, specs e símbolos do workspace)
     │   ├── contextProviders.ts         # Provedores # completos (#File, #Folder, #Problems, #Git Diff, #Terminal, #Codebase, #Steering, #Spec, #MCP, #Current, #Code, #URL, #Repository, #Docs)
     │   ├── urlSafety.ts                # Validação pura anti-SSRF para #URL (exige https://, bloqueia loopback/RFC1918/link-local/metadata)
-    │   └── compactionService.ts        # M3.8c + M6.13 — Medidor real de tokens (computeContextMeter), compaction estruturada e Guided Compaction (`/compact <diretriz>`) com relatório de transparência, forkSessionMessages e export Markdown/JSONL
+    │   ├── compactionService.ts        # M3.8c + M6.13 + M6.30 — Medidor real de tokens (computeContextMeter), compaction estruturada, Auto-Summary, Guided Compaction (`/compact <diretriz>`), forkSessionMessages e export Markdown/JSONL
+    │   └── zipExporter.ts              # M6.10 — Escritor PKZIP 2.0 puro em Node (`zlib.deflateRawSync` + CRC-32 + proteção Zip Slip) para exportação portátil `.zip` de sessões (transcrição, JSON/JSONL, diffs, anexos e manifest)
     ├── checkpoints/
     │   ├── pathGuard.ts                # TD-05 — Guarda pura de fronteira de workspace (`isPathInsideRoot`)
     │   └── checkpointService.ts        # Snapshots por turno em .tarot/checkpoints/<session>/<cp>/ (Git e non-Git com backup leve <= 512 KB), rollback 1-clique, classificação Git (`-uall`) e revert seletivo por arquivo (restoreCheckpointFiles)
@@ -300,7 +301,7 @@ extensions/tarot-core/
     │   ├── workflowViewHelpers.ts      # Helpers puros de classificação/busca de runs e flattening da árvore de steps (testados via `node --test`)
     │   └── workflowEngine.ts           # Execução com checkpoint por fronteira, pause cooperativa, retomada pós-reinício e `updateWorkflow`
     ├── test/
-    │   └── *.test.ts                   # 81 suítes / 269 testes unitários puros via `node --test` (sem importar `vscode`)
+    │   └── *.test.ts                   # 82 suítes / 273 testes unitários puros via `node --test` (sem importar `vscode`)
     ├── git/
     │   ├── gitReviewService.ts         # Review Queue (git status/diff --numstat, HEAD diff, revert) + AI Commit Message (✦)
     │   └── worktreeManager.ts          # Worktrees Git isolados com rollback automático se falhar escrita do manifesto, aplicado em Run Task / Run all Tasks e sessões em Focus Mode
@@ -364,7 +365,7 @@ pnpm run typecheck-client
 
 ### 7.2 Bateria de Testes Automatizados & Invariantes
 ```bash
-# 1. Suíte unitária pura do tarot-core (81 suítes / 269 testes, ~5s, sem importar vscode)
+# 1. Suíte unitária pura do tarot-core (82 suítes / 273 testes, ~5s, sem importar vscode)
 node --test "extensions/tarot-core/out/test/**/*.test.js"
 
 # 2. Rodar um arquivo de teste específico

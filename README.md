@@ -166,7 +166,7 @@ Per-workspace artifacts live in `.tarot/` (specs, steering, hooks, sessions, che
 | 3 | Agentic core: Specs (EARS/PBT), Steering, Hooks v1, Capability Permissions, Workflows, Skills/Powers, Sub-agents, Focus Mode, Schedules | ✅ Done |
 | 4 | Packaging and distribution (`.deb`/`.rpm`/ZIP CI/CD, Open VSX) | ✅ Done |
 | 5 | Tarot Crew (Crewmates, Hybrid Semantic Search, Heartbeat, HMAC Webhooks, Apps SDK, SSH Remotes) | ✅ Done |
-| 6 | Agentic Evolution v2 (`M6.1–M6.34`): Inline Diff Review, `Ctrl+K`, `/commands`, `/rewind`, Resizable Focus Mode, `@` mentions, Prompt Queue, Guided/Auto Compaction, External Rules, Parallel Worktrees, Tab FIM, Bugbot PR Review | 🚧 In progress *(all P0 + `M6.8–M6.9` done; next P1: `M6.10`)* |
+| 6 | Agentic Evolution v2 (`M6.1–M6.34`): Inline Diff Review, `Ctrl+K`, `/commands`, `/rewind`, Resizable Focus Mode, Portable `.zip` Export, `@` mentions, Prompt Queue, Guided/Auto Compaction, External Rules, Parallel Worktrees, Tab FIM, Bugbot PR Review | 🚧 In progress *(all P0 + `M6.8–M6.10` done; next P1: `M6.10b`)* |
 
 Active Phase 6 milestones are tracked in [`docs/EVOLUTION_PLAN_V2.md`](docs/EVOLUTION_PLAN_V2.md). Completed Phases 1–5 and the upstream conflict matrix live in [`docs/MIGRATION_PLAN.md`](docs/MIGRATION_PLAN.md).
 
