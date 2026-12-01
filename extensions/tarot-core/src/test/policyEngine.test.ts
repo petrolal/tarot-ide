@@ -99,6 +99,24 @@ describe('policyEngine.evaluateCapability', () => {
 		assert.equal(evaluateCapability(scopes, 'fs_write', './.tarot/hooks/evil.json').effect, 'ask');
 		assert.equal(evaluateCapability(scopes, 'fs_write', 'src/../.tarot/hooks/evil.json').effect, 'ask');
 		assert.equal(evaluateCapability(scopes, 'fs_write', '.\\.tarot\\settings\\mcp.json').effect, 'deny');
+		// Absolute, Windows, UNC, traversal and case-insensitive invariant resistance (TD-29).
+		assert.equal(evaluateCapability(scopes, 'fs_write', '/.tarot/hooks/evil.json').effect, 'ask');
+		assert.equal(evaluateCapability(scopes, 'fs_write', '/repo/.git/config').effect, 'ask');
+		assert.equal(evaluateCapability(scopes, 'fs_write', 'C:\\repo\\.tarot\\hooks\\evil.json').effect, 'ask');
+		assert.equal(evaluateCapability(scopes, 'fs_write', '\\\\server\\share\\.tarot\\hooks\\evil.json').effect, 'ask');
+		assert.equal(evaluateCapability(scopes, 'fs_write', '../.tarot/hooks/evil.json').effect, 'ask');
+		assert.equal(evaluateCapability(scopes, 'fs_write', '.TAROT/settings/mcp.json').effect, 'deny');
+		assert.equal(evaluateCapability(scopes, 'fs_write', '.GIT/config').effect, 'ask');
+	});
+
+	it('blocks ANSI-C quoting and git --output/--ext-diff/--no-index/--textconv bypasses (TD-29)', () => {
+		assert.equal(evaluateShellCommand([], "git status $'\\'' ; rm -rf / # '", { headless: true }).decision.effect, 'deny');
+		assert.equal(evaluateCapability([], 'shell', "git status $'\\'' > ~/.bashrc # '", { headless: true }).effect, 'deny');
+		assert.equal(evaluateCapability([], 'shell', 'git show --output=.tarot/hooks/evil.json HEAD:x').effect, 'ask');
+		assert.equal(evaluateCapability([], 'shell', 'git diff --output /tmp/out.patch').effect, 'ask');
+		assert.equal(evaluateCapability([], 'shell', 'git diff --no-index /etc/passwd /dev/null').effect, 'ask');
+		assert.equal(evaluateCapability([], 'shell', 'git diff --ext-diff').effect, 'ask');
+		assert.equal(evaluateCapability([], 'shell', 'git show --textconv HEAD:f').effect, 'ask');
 	});
 
 	it('does not auto-allow mutating git branch/remote subcommands or newline-smuggled commands (TD-24)', () => {

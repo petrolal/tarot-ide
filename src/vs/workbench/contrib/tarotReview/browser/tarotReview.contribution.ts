@@ -128,9 +128,14 @@ class TarotInlineReviewContribution extends Disposable implements IEditorContrib
 		};
 
 		this._register(this.editor.onDidChangeModel(() => {
+			// CodeEditorWidget._detachModel() destroys all ViewZones and resets zone IDs for
+			// the new model's View; clear stale IDs so clearDynamicElements() cannot remove
+			// ViewZones belonging to another contribution (e.g. TarotSpecStepper).
+			this.viewZoneIds = [];
 			this.currentHunkIndex = 0;
 			this.update();
 		}));
+		this._register(this.keybindingService.onDidUpdateKeybindings(() => this.update()));
 		this._register(this.editor.onDidChangeConfiguration(e => {
 			if (e.hasChanged(EditorOption.fontInfo) || e.hasChanged(EditorOption.lineHeight)) {
 				this.update();

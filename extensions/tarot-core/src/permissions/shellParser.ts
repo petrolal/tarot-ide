@@ -15,6 +15,7 @@ export type ParsedShellCommand =
 
 const UNPARSEABLE_PATTERNS: ReadonlyArray<{ regex: RegExp; reason: string }> = [
 	{ regex: /[\r\n]/, reason: 'multi-line command separator (newline)' },
+	{ regex: /\$'/, reason: "ANSI-C quoting ($'...')" },
 	{ regex: /\$\(/, reason: 'command substitution ($(...))' },
 	{ regex: /`/, reason: 'backtick command substitution' },
 	{ regex: /<\(/, reason: 'process substitution (<(...))' },
@@ -81,7 +82,10 @@ export function parseShellCommand(command: string): ParsedShellCommand {
 			continue;
 		}
 		if (ch === ')') {
-			parenDepth = Math.max(0, parenDepth - 1);
+			if (parenDepth === 0) {
+				return { ok: false, reason: 'Unbalanced parentheses.' };
+			}
+			parenDepth--;
 			current += ch;
 			continue;
 		}

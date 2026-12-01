@@ -66,4 +66,9 @@ describe('shellParser.parseShellCommand', () => {
 	it('flags output process substitution >(...) as unparseable (TD-24)', () => {
 		assert.equal(parseShellCommand('tee >(sh)').ok, false);
 	});
+
+	it('flags ANSI-C quoting ($\'...\') and stray closing parentheses as unparseable (TD-29)', () => {
+		assert.equal(parseShellCommand("git status $'\\'' ; rm -rf / # '").ok, false);
+		assert.equal(parseShellCommand('git status )').ok, false);
+	});
 });

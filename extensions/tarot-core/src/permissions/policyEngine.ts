@@ -25,8 +25,8 @@ export const TAROT_INVARIANT_RULES: readonly PermissionRule[] = [
 		capability: 'fs_write',
 		effect: 'ask',
 		match: [
-			'.git/**', '.vscode/**', '*.code-workspace',
-			'.tarot/agents/**', '.tarot/hooks/**', '.tarot/workflows/**', '.tarot/powers/**',
+			'**/.git/**', '**/.vscode/**', '**/*.code-workspace',
+			'**/.tarot/agents/**', '**/.tarot/hooks/**', '**/.tarot/workflows/**', '**/.tarot/powers/**',
 		],
 		reason: 'Tarot invariant: always ask before writing here.',
 	},
@@ -46,7 +46,7 @@ export interface EvaluationOptions {
 	readonly headless?: boolean;
 }
 
-function globToRegExp(pattern: string): RegExp {
+function globToRegExp(pattern: string, caseInsensitive = false): RegExp {
 	let out = '';
 	for (let i = 0; i < pattern.length; i++) {
 		const ch = pattern[i];
@@ -75,7 +75,7 @@ function globToRegExp(pattern: string): RegExp {
 		}
 		out += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
 	}
-	return new RegExp(`^${out}$`);
+	return new RegExp(`^${out}$`, caseInsensitive ? 'i' : undefined);
 }
 
 function simpleWildcardToRegExp(pattern: string): RegExp {
@@ -89,16 +89,16 @@ function normalizePolicyPath(raw: string): string {
 	return normalized.replace(/^(?:\.\/)+/, '');
 }
 
-function matchesPattern(capability: Capability, pattern: string, value: string): boolean {
+function matchesPattern(capability: Capability, pattern: string, value: string, caseInsensitive = false): boolean {
 	if (capability === 'fs_read' || capability === 'fs_write') {
-		return globToRegExp(pattern).test(normalizePolicyPath(value));
+		return globToRegExp(pattern, caseInsensitive).test(normalizePolicyPath(value));
 	}
 	return simpleWildcardToRegExp(pattern).test(value);
 }
 
-function ruleMatchesValue(rule: PermissionRule, capability: Capability, value: string | undefined): boolean {
+function ruleMatchesValue(rule: PermissionRule, capability: Capability, value: string | undefined, caseInsensitive = false): boolean {
 	if (!rule.match || rule.match.length === 0) {
-		if (rule.exclude && value !== undefined && rule.exclude.some(p => matchesPattern(capability, p, value))) {
+		if (rule.exclude && value !== undefined && rule.exclude.some(p => matchesPattern(capability, p, value, caseInsensitive))) {
 			return false;
 		}
 		return true;
@@ -106,10 +106,10 @@ function ruleMatchesValue(rule: PermissionRule, capability: Capability, value: s
 	if (value === undefined) {
 		return false;
 	}
-	if (!rule.match.some(p => matchesPattern(capability, p, value))) {
+	if (!rule.match.some(p => matchesPattern(capability, p, value, caseInsensitive))) {
 		return false;
 	}
-	if (rule.exclude && rule.exclude.some(p => matchesPattern(capability, p, value))) {
+	if (rule.exclude && rule.exclude.some(p => matchesPattern(capability, p, value, caseInsensitive))) {
 		return false;
 	}
 	// A `match`-scoped `allow` rule (e.g. presets.ts's read-only-shell/dev-shell, or any
@@ -135,7 +135,16 @@ const READ_ONLY_GIT_BRANCH_FLAGS = new Set([
  * splits segments on `;`/`&&`/`||`/`|`, so a redirection like `git show HEAD:f > ~/.bashrc`
  * reaches here as one untouched segment — it is still `git show`, but it is not read-only.
  */
+const UNSAFE_GIT_READ_FLAGS = new Set(['--output', '--ext-diff', '--no-index', '--textconv']);
+
+function hasUnsafeGitFlag(args: readonly string[]): boolean {
+	return args.some(tok => UNSAFE_GIT_READ_FLAGS.has(tok) || tok.startsWith('--output='));
+}
+
 function hasUnquotedRedirection(command: string): boolean {
+	if (/\$'/.test(command)) {
+		return true;
+	}
 	let inSingle = false;
 	let inDouble = false;
 	for (let i = 0; i < command.length; i++) {
@@ -161,7 +170,7 @@ function hasUnquotedRedirection(command: string): boolean {
 
 function isReadOnlyGitCommand(command: string): boolean {
 	const trimmed = command.trim();
-	if (/[\r\n]/.test(trimmed) || hasUnquotedRedirection(trimmed)) {
+	if (/[\r\n]/.test(trimmed) || /\$'/.test(trimmed) || hasUnquotedRedirection(trimmed)) {
 		return false;
 	}
 	const tokens = trimmed.split(/\s+/);
@@ -169,10 +178,13 @@ function isReadOnlyGitCommand(command: string): boolean {
 		return false;
 	}
 	const sub = tokens[1];
+	const rest = tokens.slice(2);
+	if (hasUnsafeGitFlag(rest)) {
+		return false;
+	}
 	if (READ_ONLY_GIT_SUBCOMMANDS.has(sub)) {
 		return true;
 	}
-	const rest = tokens.slice(2);
 	if (sub === 'branch') {
 		// Only allow listing/inspection flags; disallow branch creation, delete (-d/-D), rename (-m/-M), copy (-c/-C), etc.
 		return rest.every(tok => READ_ONLY_GIT_BRANCH_FLAGS.has(tok));
@@ -214,6 +226,7 @@ export function evaluateCapability(
 ): PermissionDecision {
 	let best: PermissionDecision | undefined;
 	for (const scope of scopes) {
+		const caseInsensitive = scope.id === 'tarot';
 		for (const rule of scope.rules) {
 			if (rule.effect === 'evaluate') {
 				continue;
@@ -221,7 +234,7 @@ export function evaluateCapability(
 			if (!ruleAppliesTo(rule, capability)) {
 				continue;
 			}
-			if (!ruleMatchesValue(rule, capability, value)) {
+			if (!ruleMatchesValue(rule, capability, value, caseInsensitive)) {
 				continue;
 			}
 			if (!best || effectIsMoreRestrictive(rule.effect, best.effect)) {

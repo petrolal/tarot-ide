@@ -46,6 +46,8 @@
 | **TD-26** | `CONTRIBUTING.md` e `SECURITY.md` ainda apontam para `microsoft/vscode` e `aka.ms/SECURITY.md` | Governança | **P1** | `CONTRIBUTING.md`, `SECURITY.md` | ✅ Corrigido |
 | **TD-27** | AppStream `metadata_license` inválido (`GPL-3.0`), `permissions: contents: write` amplo no CI e `LegalCopyright` sobrescrito em binários Win32 de terceiros | Empacotamento / CI | **P1** | `resources/linux/code.appdata.xml`, `.github/workflows/tarot-release.yml`, `build/gulpfile.vscode.ts` | ✅ Corrigido |
 | **TD-28** | Atalhos `Alt+Y`/`Alt+N` hardcoded (quebra macOS/customizações) e `hunk.id` não deduplicado no Inline Diff Review | UX / Correção | **P2** | `src/vs/workbench/contrib/tarotReview/browser/tarotReview.contribution.ts` | ✅ Corrigido |
+| **TD-29** | Bypass por ANSI-C quoting (`$'...'`), `git --output=`/`--ext-diff`/`--no-index`/`--textconv`, `)` solto e `TAROT_INVARIANT_RULES` por prefixo absoluto/Windows/UNC ou caixa | Segurança | **P0** | `permissions/shellParser.ts`, `permissions/policyEngine.ts` | ✅ Corrigido |
+| **TD-30** | `this.viewZoneIds` obsoleto em `onDidChangeModel` do Inline Diff Review (risco de remover ViewZone de outra contribuição) + refresh em `onDidUpdateKeybindings` | Correção | **P1** | `src/vs/workbench/contrib/tarotReview/browser/tarotReview.contribution.ts` | ✅ Corrigido |
 
 ### TD-01 — Bare `&` não separado em `parseShellCommand`
 
@@ -210,6 +212,16 @@
 
 **Problema**: a barra flutuante de Inline Diff Review exibia `'Alt+N'`/`'Alt+Y'` hardcoded (ignorando macOS e keybindings customizados) e `setPayload` não deduplicava `hunk.id` antes de registrar `OverlayWidget`s.
 **Correção**: injetar `@IKeybindingService` para resolver os labels reais de `tarot.review.rejectFile`/`tarot.review.acceptFile` e deduplicar `hunk.id` em `TarotInlineReviewStore.setPayload`.
+
+### TD-29 — Bypass por ANSI-C quoting (`$'...'`), flags de escrita/fuga em `git` e prefixos/caixa em `TAROT_INVARIANT_RULES`
+
+**Problema**: `parseShellCommand` e `hasUnquotedRedirection` não rejeitavam `$'...'` (onde Bash processa `\'` dentro de aspas simples, permitindo dessincronizar o parser), `isReadOnlyGitCommand` não bloqueava `--output`/`--output=`/`--ext-diff`/`--no-index`/`--textconv`, `)` solto era ignorado, e as regras `ask` de `TAROT_INVARIANT_RULES` sem prefixo `**/` + *case-sensitive* podiam ser contornadas por `/.tarot/...`, `C:\repo\.tarot\...`, `../.tarot/...` ou `.TAROT/...`.
+**Correção**: rejeitar `/\$'/` e `)` solto em `shellParser.ts`, bloquear `--output*`/`--ext-diff`/`--no-index`/`--textconv` e `/\$'/` em `policyEngine.ts`, prefixar `TAROT_INVARIANT_RULES` (`ask`) com `**/` e aplicar matching *case-insensitive* no escopo `'tarot'`, com testes de regressão.
+
+### TD-30 — `this.viewZoneIds` obsoleto em `onDidChangeModel` de `tarotReview.contribution.ts`
+
+**Problema**: ao trocar de model, `_detachModel()` reinicia os IDs de ViewZone para o novo `View`, mas `this.viewZoneIds` ainda continha os IDs antigos, podendo fazer `clearDynamicElements()` remover ViewZones de outra contribuição (ex.: `TarotSpecStepper`); além disso, alterações ao vivo de atalhos não atualizavam os badges da barra.
+**Correção**: limpar `this.viewZoneIds = []` em `onDidChangeModel` antes de `this.update()` e subscrever `this.keybindingService.onDidUpdateKeybindings`.
 
 ---
 
