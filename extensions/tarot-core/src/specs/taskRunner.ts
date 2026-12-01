@@ -49,7 +49,12 @@ export async function runTaskWaves(
 					}
 					continue;
 				}
-				const success = await execute(task);
+				let success = false;
+				try {
+					success = await execute(task);
+				} catch {
+					success = false;
+				}
 				results.push({ task, status: success ? 'succeeded' : 'failed' });
 				if (!success && task.numberLabel) {
 					failedLabels.add(task.numberLabel);

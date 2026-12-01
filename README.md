@@ -8,7 +8,7 @@
 
 Tarot IDE keeps the editor you already know and rebuilds the workflow around it: you describe intent in a spec, the IDE decomposes it into tasks, and a local AI agent CLI of your choice executes them — under your review, with checkpoints you can roll back.
 
-> **Status:** active development. **Phases 1–5 are 100% complete** (Core Identity, Agentic Kiro-Parity Core, Packaging/CI, Tarot Crew) and **Phase 6 (`EVOLUTION_PLAN_V2.md`)** is in progress — all **P0 milestones** (`M6.1`–`M6.7`, `M6.11`–`M6.14b`, `M6.17`–`M6.20`, `M6.30`) are complete. See [Roadmap](#roadmap).
+> **Status:** active development. **Phases 1–5 are 100% complete** (Core Identity, Agentic Kiro-Parity Core, Packaging/CI, Tarot Crew) and **Phase 6 (`EVOLUTION_PLAN_V2.md`)** is in progress — all **P0 milestones** + **P1 `M6.8`–`M6.10`** (`M6.1`–`M6.10`, `M6.11`–`M6.14b`, `M6.17`–`M6.20`, `M6.30`) are complete. See [Roadmap](#roadmap).
 
 ---
 
@@ -111,7 +111,7 @@ Inside the repository, use the **Launch VS Code** Run and Debug configuration fo
 - **`npm install` refuses to run** — expected. Use `pnpm install`.
 - **`./scripts/code.sh` starts but nothing loads** — the client output is stale or missing; run `pnpm run compile-tarot` (or start `pnpm run watch-tarot`) first.
 
-## Settings
+## Key Settings *(14 contributed in `package.json`)*
 
 | Setting | Default | Description |
 | --- | --- | --- |
@@ -176,7 +176,7 @@ Active Phase 6 milestones are tracked in [`docs/EVOLUTION_PLAN_V2.md`](docs/EVOL
 | --- | --- |
 | [`AGENTS.md`](AGENTS.md) | Entry point for AI agents working in this repository: invariants, precedence, workflow. |
 | [`docs/PROJECT_CONTEXT.md`](docs/PROJECT_CONTEXT.md) | Product vision, stack, guardrails, use cases, `src/vs/` change map, module structure. |
-| [`docs/EVOLUTION_PLAN_V2.md`](docs/EVOLUTION_PLAN_V2.md) | Active Phase 6 roadmap (`M6.1–M6.34`) and technical debt tracker (`TD-01–TD-30`). |
+| [`docs/EVOLUTION_PLAN_V2.md`](docs/EVOLUTION_PLAN_V2.md) | Active Phase 6 roadmap (`M6.1–M6.34`) and technical debt tracker (`TD-01–TD-40`). |
 | [`docs/MIGRATION_PLAN.md`](docs/MIGRATION_PLAN.md) | Completed Phases 1–5 record and upstream sync conflict matrix. |
 | [`docs/KIRO_ARCHITECTURE_REFERENCE.md`](docs/KIRO_ARCHITECTURE_REFERENCE.md) | Validated reference for the Kiro-parity surfaces (Specs, Steering, Hooks, permissions, workflows). |
 

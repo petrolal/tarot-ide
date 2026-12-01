@@ -55,8 +55,11 @@ export function shouldAutoSummarizeSession(params: {
 	if (params.idleMinutes > 0) {
 		const lastMsg = params.messages[params.messages.length - 1];
 		const lastTs = lastMsg?.timestamp ? Date.parse(lastMsg.timestamp) : NaN;
+		const summaryMsg = params.messages[0]?.compactionSummary ? params.messages[0] : undefined;
+		const summaryTs = summaryMsg?.timestamp ? Date.parse(summaryMsg.timestamp) : NaN;
+		const alreadyCompactedSinceLastMsg = Number.isFinite(summaryTs) && Number.isFinite(lastTs) && summaryTs >= lastTs;
 		const nowMs = params.nowMs ?? Date.now();
-		if (Number.isFinite(lastTs) && !lastMsg.compactionSummary && (nowMs - lastTs) >= params.idleMinutes * 60_000) {
+		if (Number.isFinite(lastTs) && !alreadyCompactedSinceLastMsg && (nowMs - lastTs) >= params.idleMinutes * 60_000) {
 			return { shouldTrigger: true, reason: 'auto-idle', meterPercent: meter.percent };
 		}
 	}

@@ -216,6 +216,7 @@ export class TarotWorkflowEngine {
 		workspaceRoot: string,
 		run: WorkflowRunState,
 		hooks: WorkflowEngineHooks,
+		suppressRunFailure = false,
 	): Promise<boolean> {
 		let previousOutput: string | undefined;
 
@@ -229,7 +230,7 @@ export class TarotWorkflowEngine {
 				return false;
 			}
 
-			const ok = await this.executeNode(recipe, node, workspaceRoot, run, hooks, previousOutput);
+			const ok = await this.executeNode(recipe, node, workspaceRoot, run, hooks, previousOutput, suppressRunFailure);
 			if (!ok || run.status !== 'running') {
 				return false;
 			}
@@ -317,16 +318,24 @@ export class TarotWorkflowEngine {
 			}
 
 			case 'sequence':
-				return this.executeNodeList(recipe, node.steps, workspaceRoot, run, hooks);
+				return this.executeNodeList(recipe, node.steps, workspaceRoot, run, hooks, suppressRunFailure);
 
 			case 'repeat':
-				return this.executeRepeat(recipe, node, workspaceRoot, run, hooks);
+				return this.executeRepeat(recipe, node, workspaceRoot, run, hooks, suppressRunFailure);
 
 			case 'parallel': {
 				const policy = node.joinPolicy ?? 'all';
 				const allowBranchFailure = policy !== 'all';
 				const branchResults = await Promise.all(
-					node.branches.map(branch => this.executeNode(recipe, branch, workspaceRoot, run, hooks, undefined, allowBranchFailure)),
+					node.branches.map(branch =>
+						this.executeNode(recipe, branch, workspaceRoot, run, hooks, undefined, allowBranchFailure)
+							.catch(err => {
+								if (!allowBranchFailure) {
+									throw err;
+								}
+								return false;
+							}),
+					),
 				);
 				if (run.status === 'paused' || run.status === 'aborted') {
 					return false;
@@ -411,6 +420,7 @@ export class TarotWorkflowEngine {
 		workspaceRoot: string,
 		run: WorkflowRunState,
 		hooks: WorkflowEngineHooks,
+		suppressRunFailure = false,
 	): Promise<boolean> {
 		let completedIterations = run.repeatProgress[node.id] ?? 0;
 
@@ -423,7 +433,7 @@ export class TarotWorkflowEngine {
 				this.resetStepStatuses(node.steps, run);
 			}
 
-			const ok = await this.executeNodeList(recipe, node.steps, workspaceRoot, run, hooks);
+			const ok = await this.executeNodeList(recipe, node.steps, workspaceRoot, run, hooks, suppressRunFailure);
 			if (!ok || run.status !== 'running') {
 				return false;
 			}

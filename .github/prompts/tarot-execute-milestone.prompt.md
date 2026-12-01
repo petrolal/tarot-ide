@@ -9,7 +9,7 @@ Marco alvo: `${input:milestone:Deixe vazio para o próximo marco pendente em doc
 
 ## 1. Ler antes de codar (obrigatório)
 1. `AGENTS.md` e `docs/PROJECT_CONTEXT.md` (invariantes, Seção 3, Seção 5, Seção 6).
-2. A seção completa do marco em `docs/EVOLUTION_PLAN_V2.md` (**Objetivo, Arquivos-Alvo, Contratos/Especificação, DoD**) e a tabela de Débito Técnico (`TD-01`–`TD-30`, todos corrigidos exceto `TD-17` reaberto).
+2. A seção completa do marco em `docs/EVOLUTION_PLAN_V2.md` (**Objetivo, Arquivos-Alvo, Contratos/Especificação, DoD**) e a tabela de Débito Técnico (`TD-01`–`TD-40`, todos corrigidos exceto `TD-17` reaberto).
 3. `docs/KIRO_ARCHITECTURE_REFERENCE.md` (Seção 3 e Seção 4 correspondente ao tema do marco).
 4. `.github/instructions/tarot-ide.instructions.md` e o código existente que o marco estende (`extensions/tarot-core/src/**`).
 Confirme `git branch --show-current` = `tarot-main` e `git status` limpo (ou entenda as mudanças pendentes). Se o marco depender de outro não concluído, **pare e avise**.

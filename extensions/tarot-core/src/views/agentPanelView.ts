@@ -413,6 +413,10 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		this.postState();
 	}
 
+	private resolveSessionCwd(session: { readonly worktreePath?: string; readonly repoRoot?: string }): string | undefined {
+		return session.worktreePath ?? session.repoRoot ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+	}
+
 	/**
 	 * Interactive `/rewind` flow (`M6.8`): lets the user pick any prior turn in the active
 	 * session (or jump directly via `/rewind <turn#>`) and choose between **Fork Conversation**
@@ -464,7 +468,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			selectedTurn = picked.turn;
 		}
 
-		const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+		const cwd = this.resolveSessionCwd(session);
 		const choices = buildRewindActionChoices(selectedTurn, Boolean(cwd));
 		const actionItems = choices.map(choice => choice.kind === 'restore'
 			? {
@@ -1289,12 +1293,19 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				break;
 			case 'restoreCheckpoint':
 				if (msg.checkpointId) {
-					const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 					const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
+					if (this.runningSessionId === session.id) {
+						void vscode.window.showWarningMessage(vscode.l10n.t('Cannot restore checkpoint while the agent is still running in this session.'));
+						break;
+					}
+					const cwd = this.resolveSessionCwd(session);
 					if (cwd) {
 						const restored = await this.checkpointService.restoreCheckpoint(cwd, session.id, msg.checkpointId);
 						if (restored) {
 							await this.sessionStore.truncateBeforeCheckpoint(session, msg.checkpointId);
+							if (this.reviewSessionService?.getActiveSessionInfo()?.sessionId === session.id) {
+								await this.reviewSessionService.markResolvedExternally();
+							}
 							await this.refreshChangedFiles();
 							this.postState();
 						}
@@ -1933,8 +1944,12 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				await this.rewindActiveSession(turnArg);
 			},
 			undoLastCheckpoint: async () => {
-				const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 				const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
+				if (this.runningSessionId === session.id) {
+					void vscode.window.showWarningMessage(vscode.l10n.t('Cannot undo while the agent is still running in this session.'));
+					return;
+				}
+				const cwd = this.resolveSessionCwd(session);
 				const lastWithCheckpoint = [...session.messages].reverse().find(m => Boolean(m.checkpointId));
 				if (!cwd || !lastWithCheckpoint?.checkpointId) {
 					void vscode.window.showInformationMessage(vscode.l10n.t('No checkpoint available to undo in this session.'));
@@ -2423,7 +2438,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 						usedTools.push(event.toolName);
 						this.postMessage({ type: 'streamTool', toolName: event.toolName });
 						if (workspaceHooks.length > 0) {
-							void this.runPreToolUseHook(workspaceHooks, event.toolName, cwd, session.id);
+							void this.runPreToolUseHook(workspaceHooks, event.toolName, cwd, session.id, this.activeCancellation);
 						}
 					} else if (event.type === 'tool_end' && event.toolName && workspaceHooks.length > 0) {
 						void this.runPostToolUseHook(workspaceHooks, event.toolName, cwd, session.id);
@@ -2525,10 +2540,15 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				void this.runStopHooks(workspaceHooks, cwd, session.id);
 			}
 
-			if (!wasCancelled && this.promptQueue.size(session.id) > 0) {
-				queueMicrotask(() => {
-					void this.drainPromptQueue(session.id);
-				});
+			if (!wasCancelled && !hadError) {
+				const nextQueuedSessionId = this.promptQueue.size(session.id) > 0
+					? session.id
+					: this.sessionStore.listSessions().find(s => this.promptQueue.size(s.id) > 0)?.id;
+				if (nextQueuedSessionId) {
+					queueMicrotask(() => {
+						void this.drainPromptQueue(nextQueuedSessionId);
+					});
+				}
 			}
 		}
 
@@ -2539,21 +2559,36 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		if (this.runningSessionId) {
 			return;
 		}
+		const target = this.sessionStore.selectSession(sessionId);
+		if (!target) {
+			this.promptQueue.clear(sessionId);
+			return;
+		}
 		const next = this.promptQueue.shift(sessionId);
 		if (!next) {
 			return;
 		}
-		if (next.attachments.length > 0) {
-			this.attachments = [...next.attachments];
-		}
+		this.mode = target.mode;
+		this.autonomy = target.autonomy;
+		// Always replace attachments with the queued turn's snapshot so draft composer attachments never leak.
+		this.attachments = [...next.attachments];
 		this.postState();
 		await this.runPrompt(next.prompt);
 	}
 
-	private async runPreToolUseHook(hooks: readonly HookDefinition[], toolName: string, cwd: string, sessionId: string): Promise<void> {
+	private async runPreToolUseHook(
+		hooks: readonly HookDefinition[],
+		toolName: string,
+		cwd: string,
+		sessionId: string,
+		turnCts?: vscode.CancellationTokenSource,
+	): Promise<void> {
 		const result = await runHooksForTrigger(hooks, 'PreToolUse', { cwd, session_id: sessionId, tool_name: toolName }, { matchInput: toolName, runCommand: this.runGatedHookCommand });
 		this.logHookWarnings(result.warnings);
 		if (result.blocked) {
+			if (turnCts && this.activeCancellation !== turnCts) {
+				return;
+			}
 			this.outputChannel.appendLine(`[Hooks] PreToolUse "${result.blockedBy?.name}" denied tool "${toolName}" — cancelling the run.`);
 			this.postMessage({ type: 'streamError', content: vscode.l10n.t('Hook "{0}" blocked tool "{1}"; stopping the agent.', result.blockedBy?.name ?? '?', toolName) });
 			this.cancelActiveRun();
