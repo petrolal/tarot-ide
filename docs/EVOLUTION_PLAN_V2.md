@@ -250,7 +250,7 @@
 | **M6.8** | **Comando `/rewind` Interativo por Turno (*Fork* vs *Restore Checkpoint*)** | Kiro | P1 | `M6.2`, `checkpointService.ts` | ✅ Concluído |
 | **M6.9** | **Painéis Redimensionáveis (Drag Handles) + Strip só de Ícones no Focus Mode** | Kiro | P1 | `focusMode.{js,css}` | ✅ Concluído |
 | **M6.10** | **Exportação Portável de Sessão `.zip`** | Kiro | P1 | `compactionService.ts` | ✅ Concluído |
-| **M6.10b** | **Spec-to-Code Drift Check (`tarot.specs.checkDrift`)** | Kiro | P1 | `specService.ts` | 📋 Planejado |
+| **M6.10b** | **Spec-to-Code Drift Check (`tarot.specs.checkDrift`)** | Kiro | P1 | `specService.ts` | ✅ Concluído |
 | **M6.11** | **Autocomplete Inline de Arquivos & Símbolos (`@arquivo` / `#arquivo`) no Composer** | Kiro + Cursor | P0 | `M6.1b`, `panel.js`, `focusMode.js` | ✅ Concluído |
 | **M6.12** | **Fila de Mensagens (*Prompt Queue*) enquanto o Agente Executa** | Kiro + Cursor | P0 | `agentPanelView.ts`, `panel.js` | ✅ Concluído |
 | **M6.13** | **Guided Compaction (`/compact <diretriz>`)** | Kiro (Nov/2026) | P0 | `M6.2`, `compactionService.ts` | ✅ Concluído |
@@ -478,11 +478,12 @@ Exportar uma sessão completa (transcrição Markdown, JSON da sessão, anexos e
 Comando `tarot.specs.checkDrift` que compara o estado atual do código contra `.tarot/specs/<slug>/{requirements,design}.md` e gera relatório de aderência/drift.
 
 ### Arquivos-Alvo
-- `[MODIFY]` `extensions/tarot-core/src/commands/specCommands.ts`, `src/specs/specService.ts`
+- `[NEW]` `extensions/tarot-core/src/specs/specDriftCheck.ts`
+- `[MODIFY]` `extensions/tarot-core/src/commands/specCommands.ts`, `package.json`, `package.nls.json`
 - `[NEW]` `extensions/tarot-core/src/test/specDriftCheck.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] `tarot.specs.checkDrift` funcional para qualquer Spec do workspace, apontando requisitos/design sem cobertura correspondente no código atual.
+- [x] `tarot.specs.checkDrift` funcional para qualquer Spec do workspace, apontando requisitos/design sem cobertura correspondente no código atual.
 
 ---
 

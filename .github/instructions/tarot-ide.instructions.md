@@ -22,7 +22,7 @@ applyTo: "extensions/tarot-core/**,product.json,resources/**,.tarot/**,docs/**"
 | `checkpoints/` | `pathGuard.ts` (TD-05) + snapshot por turno em `.tarot/checkpoints/<session>/<cp>/` e Restore | ✅ |
 | `review/` | Cursor-style Inline Diff Review (`diffHunkEngine.ts`, `reviewSessionModel.ts`, `reviewSessionService.ts`, `fileWriteReviewGate.ts`, auto-diagnósticos M6.18) | ✅ |
 | `steering/` | `AGENTS.md`, `~/.tarot/steering`, `.tarot/steering`, regras externas (`CLAUDE.md`, `.cursor/rules/*.mdc`, `.cursorrules`, `.windsurfrules`, `.github/copilot-instructions.md` — M6.20), 4 modos (`always`/`fileMatch`/`auto`/`manual`) e `lessonsService.ts` | ✅ |
-| `specs/` | `specService`, `markdownReview`, `taskParser`, `taskGraph`, `taskRunner`, `taskCodeLensProvider`, `taskDecorations`, `specSync`, `specTaskCheckpoints` *(stepper nativo em `src/vs/workbench/contrib/tarotSpecStepper/`)* | ✅ |
+| `specs/` | `specService`, `markdownReview`, `taskParser`, `taskGraph`, `taskRunner`, `taskCodeLensProvider`, `taskDecorations`, `specSync`, `specDriftCheck` (M6.10b), `specTaskCheckpoints` *(stepper nativo em `src/vs/workbench/contrib/tarotSpecStepper/`)* | ✅ |
 | `git/` | `gitReviewService` (Review Queue, diff HEAD×working tree, revert, AI Commit Message) e `worktreeManager` | ✅ |
 | `hooks/` | Engine de Agent Hooks `v1`, `KeyedHookQueue`, offload de saída `> 3.000` chars em `.tarot/hooks/output/` e trigger `SubagentStop` | ✅ |
 | `permissions/` | `permissions.yaml`, `policyEngine`, `shellParser`, `presets`, `trustService` | ✅ |

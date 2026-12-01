@@ -8,6 +8,7 @@ import * as vscode from 'vscode';
 import { AgentRuntimeManager } from '../agents/runtimeManager';
 import { TarotCheckpointService } from '../checkpoints/checkpointService';
 import { formatMarkdownReviewBatch, MarkdownReviewComment } from '../specs/markdownReview';
+import { analyzeSpecDrift, buildDriftAgentPrompt, formatDriftReportMarkdown } from '../specs/specDriftCheck';
 import { SpecCreationKind, TarotSpecService } from '../specs/specService';
 import { readTaskCheckpoint } from '../specs/specTaskCheckpoints';
 import { SpecTaskCodeLensProvider } from '../specs/taskCodeLensProvider';
@@ -330,6 +331,50 @@ export function registerSpecCommands(deps: SpecCommandsDeps): vscode.Disposable[
 				prompt,
 				vscode.l10n.t('💬 Markdown Review ({0} comments on {1})', count, fileName),
 			);
+		}),
+
+		vscode.commands.registerCommand('tarot.specs.checkDrift', async (uri?: vscode.Uri) => {
+			if (!vscode.workspace.isTrusted) {
+				vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before running Spec-to-Code Drift Check.'));
+				return;
+			}
+			const root = await deps.ensureWorkspaceFolder();
+			if (!root) {
+				return;
+			}
+			const specDir = await resolveSpecDirFromUriOrPick(
+				uri,
+				deps.specService,
+				deps.ensureWorkspaceFolder,
+				vscode.l10n.t('Check Spec-to-Code Drift — Pick Spec'),
+			);
+			if (!specDir) {
+				return;
+			}
+			const report = await analyzeSpecDrift(root, specDir);
+			const markdown = formatDriftReportMarkdown(report);
+			const doc = await vscode.workspace.openTextDocument({ language: 'markdown', content: markdown });
+			await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: true });
+
+			const reconcileLabel = vscode.l10n.t('Ask Agent to Reconcile');
+			const missingCount = report.designFiles.filter(f => !f.exists).length;
+			const uncoveredCount = report.requirements.filter(r => r.status !== 'covered').length;
+			const summaryMsg = report.status === 'aligned'
+				? vscode.l10n.t('Spec "{0}" is aligned ({1}% adherence).', report.specSlug, report.adherenceScore)
+				: vscode.l10n.t(
+					'Spec "{0}" drift detected ({1}% adherence · {2} missing design file(s), {3} uncovered requirement(s)).',
+					report.specSlug,
+					report.adherenceScore,
+					missingCount,
+					uncoveredCount,
+				);
+			const choice = await vscode.window.showInformationMessage(summaryMsg, reconcileLabel);
+			if (choice === reconcileLabel) {
+				await deps.agentPanelProvider.runBatchPrompt(
+					buildDriftAgentPrompt(report),
+					vscode.l10n.t('🔍 Spec Drift Audit ({0})', report.specSlug),
+				);
+			}
 		}),
 	];
 }

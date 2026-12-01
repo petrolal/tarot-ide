@@ -289,6 +289,7 @@ extensions/tarot-core/
     │   ├── taskCodeLensProvider.ts     # CodeLens ▶ Run Task / ▶ Run Task with... / ✓ Task completed / ↺ View changes / ▶ Run all Tasks / ↻ Sync Files
     │   ├── taskDecorations.ts          # Barra vertical verde na margem esquerda de blocos de tarefas concluídas (`- [x]`) em `.tarot/specs/*/tasks.md`
     │   ├── specSync.ts                 # Merge puro do Sync Files preservando tarefas concluídas via numberLabel + titleSimilarity
+    │   ├── specDriftCheck.ts           # M6.10b — Análise pura de Spec-to-Code Drift (requisitos EARS × tasks × arquivos de `design.md`), score de aderência e relatório Markdown
     │   └── specTaskCheckpoints.ts      # Sidecar `.tarot/specs/<slug>/.task-checkpoints.json` com chave estável `computeTaskCheckpointKey` (numberLabel ou `title:<sha1-10>`)
     ├── workflows/                      # M3.9a — Motor de Workflows & Recipes
     │   ├── workflowTypes.ts            # Schema oficial de recipes, nós (step/sequence/repeat/parallel/watch), runs e agentes bundled
@@ -301,7 +302,7 @@ extensions/tarot-core/
     │   ├── workflowViewHelpers.ts      # Helpers puros de classificação/busca de runs e flattening da árvore de steps (testados via `node --test`)
     │   └── workflowEngine.ts           # Execução com checkpoint por fronteira, pause cooperativa, retomada pós-reinício e `updateWorkflow`
     ├── test/
-    │   └── *.test.ts                   # 82 suítes / 273 testes unitários puros via `node --test` (sem importar `vscode`)
+    │   └── *.test.ts                   # 83 suítes / 277 testes unitários puros via `node --test` (sem importar `vscode`)
     ├── git/
     │   ├── gitReviewService.ts         # Review Queue (git status/diff --numstat, HEAD diff, revert) + AI Commit Message (✦)
     │   └── worktreeManager.ts          # Worktrees Git isolados com rollback automático se falhar escrita do manifesto, aplicado em Run Task / Run all Tasks e sessões em Focus Mode
@@ -365,7 +366,7 @@ pnpm run typecheck-client
 
 ### 7.2 Bateria de Testes Automatizados & Invariantes
 ```bash
-# 1. Suíte unitária pura do tarot-core (82 suítes / 273 testes, ~5s, sem importar vscode)
+# 1. Suíte unitária pura do tarot-core (83 suítes / 277 testes, ~5s, sem importar vscode)
 node --test "extensions/tarot-core/out/test/**/*.test.js"
 
 # 2. Rodar um arquivo de teste específico

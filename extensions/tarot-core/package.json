@@ -440,6 +440,11 @@
           "group": "navigation@51"
         },
         {
+          "command": "tarot.specs.checkDrift",
+          "when": "resourceFilename =~ /^(requirements|bugfix|design|tasks)\\.md$/",
+          "group": "navigation@52"
+        },
+        {
           "command": "tarot.review.acceptFile",
           "when": "tarot.hasPendingReview",
           "group": "navigation@10"
@@ -975,6 +980,12 @@
         "title": "%command.specs.syncFiles.title%",
         "category": "Tarot IDE",
         "icon": "$(sync)"
+      },
+      {
+        "command": "tarot.specs.checkDrift",
+        "title": "%command.specs.checkDrift.title%",
+        "category": "Tarot IDE",
+        "icon": "$(search-fuzzy)"
       },
       {
         "command": "tarot.specs.viewTaskChanges",
