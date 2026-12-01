@@ -11,7 +11,7 @@ import { AttachedContext, ContextProviderKind } from '../agents/types';
 import { formatMcpContext, TarotMcpConfigService } from '../mcp/mcpConfigService';
 import { TarotSpecService } from '../specs/specService';
 import { TarotSteeringService } from '../steering/steeringService';
-import { validateSafeHttpsUrl } from './urlSafety';
+import { validateSafeHttpsUrlWithDns } from './urlSafety';
 
 const MAX_CONTENT_CHARS = 12_000;
 const MAX_URL_RESPONSE_BYTES = 512 * 1024;
@@ -222,7 +222,7 @@ export async function resolveContextProvider(kind: ContextProviderKind): Promise
 				vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before attaching Steering documents.'));
 				return undefined;
 			}
-			const docs = await steeringService.discover(root);
+			const docs = await steeringService.discover(root, { trusted: vscode.workspace.isTrusted });
 			if (docs.length === 0) {
 				vscode.window.showInformationMessage(vscode.l10n.t('No Steering file found in .tarot/steering/, ~/.tarot/steering/ or AGENTS.md.'));
 				return undefined;
@@ -311,7 +311,7 @@ export async function resolveContextProvider(kind: ContextProviderKind): Promise
 			if (!rawUrl?.trim()) {
 				return undefined;
 			}
-			const validation = validateSafeHttpsUrl(rawUrl);
+			const validation = await validateSafeHttpsUrlWithDns(rawUrl);
 			if (!validation.ok) {
 				vscode.window.showWarningMessage(vscode.l10n.t('Blocked URL: {0}', validation.reason));
 				return undefined;

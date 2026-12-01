@@ -72,7 +72,7 @@ export class TarotPermissionsService implements vscode.Disposable {
 
 	private scopesCache: readonly PermissionScope[] | undefined;
 	private sessionRules: PermissionRule[] = [];
-	private workspaceWatcher: vscode.FileSystemWatcher | undefined;
+	private workspaceWatcherDisposables: vscode.Disposable[] = [];
 	private watchedWorkspacePath: string | undefined;
 	/** Last reported errors per `permissions.yaml` path, so a toast only reappears when the errors actually change (e.g. the user fixed one typo but another rule is still malformed), not on every reload of an already-known-bad file. */
 	private readonly lastReportedErrors = new Map<string, string>();
@@ -104,16 +104,18 @@ export class TarotPermissionsService implements vscode.Disposable {
 		if (this.watchedWorkspacePath === workspacePath) {
 			return;
 		}
-		this.workspaceWatcher?.dispose();
+		while (this.workspaceWatcherDisposables.length) {
+			this.workspaceWatcherDisposables.pop()?.dispose();
+		}
 		this.watchedWorkspacePath = workspacePath;
-		this.workspaceWatcher = vscode.workspace.createFileSystemWatcher(
+		const watcher = vscode.workspace.createFileSystemWatcher(
 			new vscode.RelativePattern(vscode.Uri.file(path.dirname(workspacePath)), path.basename(workspacePath)),
 		);
-		this.disposables.push(
-			this.workspaceWatcher,
-			this.workspaceWatcher.onDidCreate(() => this.invalidate()),
-			this.workspaceWatcher.onDidChange(() => this.invalidate()),
-			this.workspaceWatcher.onDidDelete(() => this.invalidate()),
+		this.workspaceWatcherDisposables.push(
+			watcher,
+			watcher.onDidCreate(() => this.invalidate()),
+			watcher.onDidChange(() => this.invalidate()),
+			watcher.onDidDelete(() => this.invalidate()),
 		);
 	}
 
@@ -266,6 +268,9 @@ export class TarotPermissionsService implements vscode.Disposable {
 	}
 
 	dispose(): void {
+		while (this.workspaceWatcherDisposables.length) {
+			this.workspaceWatcherDisposables.pop()?.dispose();
+		}
 		for (const d of this.disposables) {
 			d.dispose();
 		}

@@ -10,6 +10,7 @@
 	const reviewBarEl = document.getElementById('review-bar');
 	const reviewToggleBtn = document.getElementById('btn-review-toggle');
 	const reviewHeaderActionsEl = document.getElementById('review-header-actions');
+	const reviewFixErrorsBtn = document.getElementById('btn-review-fix-errors');
 	const reviewAcceptAllBtn = document.getElementById('btn-review-accept-all');
 	const reviewRejectAllBtn = document.getElementById('btn-review-reject-all');
 	const reviewRefreshBtn = document.getElementById('btn-review-refresh');
@@ -835,6 +836,43 @@
 				}
 			}
 
+			if (msg.role === 'system' && msg.compactionSummary) {
+				const cs = msg.compactionSummary;
+				const card = document.createElement('details');
+				card.className = 'compaction-summary-card';
+
+				const summaryEl = document.createElement('summary');
+				summaryEl.className = 'compaction-summary-header';
+				const titleSpan = document.createElement('span');
+				titleSpan.className = 'compaction-summary-title';
+				titleSpan.textContent = cs.trigger === 'manual' ? `✦ ${t('manualCompactedTitle')}` : `✦ ${t('autoSummarizedTitle')}`;
+				summaryEl.appendChild(titleSpan);
+				card.appendChild(summaryEl);
+
+				const metaEl = document.createElement('div');
+				metaEl.className = 'compaction-summary-meta';
+				if (Array.isArray(cs.preservedItems) && cs.preservedItems.length > 0) {
+					const pLine = document.createElement('div');
+					pLine.textContent = t('compactionPreservedLabel', cs.preservedItems.join(' · '));
+					metaEl.appendChild(pLine);
+				}
+				if (cs.condensedSummary) {
+					const cLine = document.createElement('div');
+					cLine.textContent = t('compactionCondensedLabel', cs.condensedSummary);
+					metaEl.appendChild(cLine);
+				}
+				card.appendChild(metaEl);
+
+				const body = document.createElement('div');
+				body.className = 'msg-body compaction-summary-body';
+				renderFormattedContent(body, msg.content || '');
+				card.appendChild(body);
+
+				wrapper.appendChild(card);
+				messagesEl.appendChild(wrapper);
+				continue;
+			}
+
 			const body = document.createElement('div');
 			body.className = 'msg-body';
 			renderFormattedContent(body, msg.content || '');
@@ -1113,6 +1151,72 @@
 				wrapper.appendChild(fwEl);
 			}
 
+			if (msg.role === 'assistant' && Array.isArray(msg.pendingShellCommands) && msg.pendingShellCommands.length > 0) {
+				const cmdsWrap = document.createElement('div');
+				cmdsWrap.className = 'pending-shell-cards';
+				for (const item of msg.pendingShellCommands) {
+					const card = document.createElement('div');
+					card.className = `pending-shell-card status-${item.status || 'pending'}`;
+
+					const header = document.createElement('div');
+					header.className = 'pending-shell-header';
+
+					const label = document.createElement('span');
+					label.className = 'pending-shell-label';
+					label.textContent = t('pendingShellTitle');
+					header.appendChild(label);
+
+					if (item.status === 'running') {
+						const badge = document.createElement('span');
+						badge.className = 'pending-shell-status running';
+						badge.textContent = t('pendingShellRunning');
+						header.appendChild(badge);
+					} else if (item.status === 'completed') {
+						const badge = document.createElement('span');
+						badge.className = 'pending-shell-status completed';
+						badge.textContent = t('pendingShellCompleted');
+						header.appendChild(badge);
+					} else if (item.status === 'failed') {
+						const badge = document.createElement('span');
+						badge.className = 'pending-shell-status failed';
+						badge.textContent = t('pendingShellFailed', String(item.exitCode ?? '?'));
+						header.appendChild(badge);
+					} else if (item.status === 'denied') {
+						const badge = document.createElement('span');
+						badge.className = 'pending-shell-status denied';
+						badge.textContent = t('pendingShellDenied');
+						header.appendChild(badge);
+					}
+					card.appendChild(header);
+
+					const codeEl = document.createElement('code');
+					codeEl.className = 'pending-shell-command';
+					codeEl.textContent = item.command;
+					card.appendChild(codeEl);
+
+					if (item.outputPreview) {
+						const outEl = document.createElement('pre');
+						outEl.className = 'pending-shell-output';
+						outEl.textContent = item.outputPreview;
+						card.appendChild(outEl);
+					}
+
+					if (!item.status || item.status === 'pending' || item.status === 'failed') {
+						const runBtn = document.createElement('button');
+						runBtn.type = 'button';
+						runBtn.className = 'pending-shell-run-btn';
+						runBtn.textContent = t('pendingShellRun');
+						runBtn.addEventListener('click', () => {
+							vscode.postMessage({ type: 'runPendingShellCommand', messageId: msg.id, commandId: item.id });
+						});
+						card.appendChild(runBtn);
+					}
+
+					cmdsWrap.appendChild(card);
+				}
+				wrapper.appendChild(cmdsWrap);
+			}
+
 			if (msg.role === 'assistant' && (msg.elapsedMs || msg.checkpointId || msg.totalTokens)) {
 				const footer = document.createElement('div');
 				footer.className = 'msg-footer';
@@ -1176,6 +1280,13 @@
 		reviewBarEl.classList.remove('hidden');
 		if (reviewHeaderActionsEl) {
 			reviewHeaderActionsEl.classList.toggle('hidden', !hasPending);
+		}
+		if (reviewFixErrorsBtn) {
+			const errCount = typeof state.pendingDiagnosticErrorCount === 'number' ? state.pendingDiagnosticErrorCount : 0;
+			reviewFixErrorsBtn.classList.toggle('hidden', !hasPending || errCount <= 0);
+			if (errCount > 0) {
+				reviewFixErrorsBtn.textContent = t('reviewFixErrors', String(errCount));
+			}
 		}
 		const totalAdded = files.reduce((acc, f) => acc + (f.added || 0), 0);
 		const totalRemoved = files.reduce((acc, f) => acc + (f.removed || 0), 0);
@@ -1449,6 +1560,9 @@
 		reviewExpanded = !reviewExpanded;
 		renderReviewBar();
 	});
+	if (reviewFixErrorsBtn) {
+		reviewFixErrorsBtn.addEventListener('click', () => vscode.postMessage({ type: 'fixReviewDiagnostics' }));
+	}
 	if (reviewAcceptAllBtn) {
 		reviewAcceptAllBtn.addEventListener('click', () => vscode.postMessage({ type: 'acceptAllReview' }));
 	}

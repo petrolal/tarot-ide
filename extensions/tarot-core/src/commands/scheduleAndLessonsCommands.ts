@@ -389,7 +389,7 @@ export function registerScheduleAndLessonsCommands(deps: ScheduleAndLessonsDeps)
 			if (!root) {
 				return;
 			}
-			const docs = await deps.steeringService.discover(root);
+			const docs = await deps.steeringService.discover(root, { trusted: vscode.workspace.isTrusted });
 			if (docs.length === 0) {
 				vscode.window.showInformationMessage(vscode.l10n.t('No steering documents found to promote.'));
 				return;
@@ -425,7 +425,7 @@ export function registerScheduleAndLessonsCommands(deps: ScheduleAndLessonsDeps)
 				return;
 			}
 			const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-			const docs = await deps.steeringService.discover(root);
+			const docs = await deps.steeringService.discover(root, { trusted: vscode.workspace.isTrusted });
 			if (docs.length === 0) {
 				vscode.window.showInformationMessage(vscode.l10n.t('No Steering documents found to audit.'));
 				return;

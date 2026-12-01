@@ -97,12 +97,16 @@ export class TarotHookVisualEditorPanel implements vscode.Disposable {
 				'tarot.hookVisualEditor',
 				title,
 				vscode.ViewColumn.Active,
-				{ enableScripts: true, retainContextWhenHidden: true },
+				{ enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] },
 			);
+			const panelDisposables: vscode.Disposable[] = [];
 			this.panel.onDidDispose(() => {
 				this.panel = undefined;
 				this.activeHook = undefined;
-			}, null, this.disposables);
+				while (panelDisposables.length) {
+					panelDisposables.pop()?.dispose();
+				}
+			}, null, panelDisposables);
 			this.panel.webview.onDidReceiveMessage(async msg => {
 				if (!msg || typeof msg !== 'object' || !this.activeHook) {
 					return;
@@ -119,7 +123,7 @@ export class TarotHookVisualEditorPanel implements vscode.Disposable {
 				} else if (m.type === 'delete') {
 					await this.deleteHook(this.activeHook);
 				}
-			}, null, this.disposables);
+			}, null, panelDisposables);
 			this.panel.webview.html = this.buildHtml(this.panel.webview);
 		} else {
 			this.panel.title = title;
@@ -335,12 +339,16 @@ export class TarotScheduleVisualEditorPanel implements vscode.Disposable {
 				'tarot.scheduleVisualEditor',
 				title,
 				vscode.ViewColumn.Active,
-				{ enableScripts: true, retainContextWhenHidden: true },
+				{ enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] },
 			);
+			const panelDisposables: vscode.Disposable[] = [];
 			this.panel.onDidDispose(() => {
 				this.panel = undefined;
 				this.activeJob = undefined;
-			}, null, this.disposables);
+				while (panelDisposables.length) {
+					panelDisposables.pop()?.dispose();
+				}
+			}, null, panelDisposables);
 			this.panel.webview.onDidReceiveMessage(async msg => {
 				if (!msg || typeof msg !== 'object' || !this.activeJob) {
 					return;
@@ -360,7 +368,7 @@ export class TarotScheduleVisualEditorPanel implements vscode.Disposable {
 				} else if (m.type === 'delete') {
 					await this.deleteJob(this.activeJob);
 				}
-			}, null, this.disposables);
+			}, null, panelDisposables);
 			this.panel.webview.html = this.buildHtml(this.panel.webview);
 		} else {
 			this.panel.title = title;
@@ -597,11 +605,15 @@ export class TarotMcpVisualEditorPanel implements vscode.Disposable {
 				'tarot.mcpVisualEditor',
 				vscode.l10n.t('MCP Servers Configuration'),
 				vscode.ViewColumn.Active,
-				{ enableScripts: true, retainContextWhenHidden: true },
+				{ enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] },
 			);
+			const panelDisposables: vscode.Disposable[] = [];
 			this.panel.onDidDispose(() => {
 				this.panel = undefined;
-			}, null, this.disposables);
+				while (panelDisposables.length) {
+					panelDisposables.pop()?.dispose();
+				}
+			}, null, panelDisposables);
 			this.panel.webview.onDidReceiveMessage(async msg => {
 				if (!msg || typeof msg !== 'object') {
 					return;
@@ -622,7 +634,7 @@ export class TarotMcpVisualEditorPanel implements vscode.Disposable {
 				} else if (m.type === 'removeServer' && typeof m.name === 'string') {
 					await this.removeServer(m.name);
 				}
-			}, null, this.disposables);
+			}, null, panelDisposables);
 			this.panel.webview.html = this.buildHtml(this.panel.webview);
 		} else {
 			this.panel.reveal(vscode.ViewColumn.Active);

@@ -186,12 +186,16 @@ export class TarotCrewAppPanel implements vscode.Disposable {
 				'tarot.crewApp',
 				title,
 				vscode.ViewColumn.Active,
-				{ enableScripts: true, retainContextWhenHidden: true },
+				{ enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] },
 			);
+			const panelDisposables: vscode.Disposable[] = [];
 			this.panel.onDidDispose(() => {
 				this.panel = undefined;
 				this.activeApp = undefined;
-			}, null, this.disposables);
+				while (panelDisposables.length) {
+					panelDisposables.pop()?.dispose();
+				}
+			}, null, panelDisposables);
 			this.panel.webview.onDidReceiveMessage(async msg => {
 				if (!msg || typeof msg !== 'object' || !this.activeApp) {
 					return;
@@ -207,7 +211,7 @@ export class TarotCrewAppPanel implements vscode.Disposable {
 					const output = await this.actions.runAction(this.activeApp, action);
 					void this.panel?.webview.postMessage({ type: 'output', label: action.label, output });
 				}
-			}, null, this.disposables);
+			}, null, panelDisposables);
 			this.panel.webview.html = this.buildHtml(this.panel.webview);
 		} else {
 			this.panel.title = title;

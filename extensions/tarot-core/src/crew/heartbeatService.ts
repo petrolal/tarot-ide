@@ -209,11 +209,12 @@ export class TarotHeartbeatService {
 		}
 
 		if (check.kind === 'command' && check.command) {
-			if (checkCommandAllowed) {
-				const allowed = await checkCommandAllowed(check.command);
-				if (!allowed) {
-					return { checkId: check.id, name: check.name, status: 'error', summary: 'Denied by Tarot permissions policy' };
-				}
+			if (!checkCommandAllowed) {
+				return { checkId: check.id, name: check.name, status: 'error', summary: 'Denied: no permissions policy evaluator configured' };
+			}
+			const allowed = await checkCommandAllowed(check.command);
+			if (!allowed) {
+				return { checkId: check.id, name: check.name, status: 'error', summary: 'Denied by Tarot permissions policy' };
 			}
 			const res = await runHookCommand(
 				check.command,

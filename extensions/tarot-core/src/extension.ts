@@ -32,6 +32,12 @@ import { TarotHeartbeatService } from './crew/heartbeatService';
 import { buildSelectionActionPrompt } from './editors/inlineEditHelpers';
 import { TarotInlineEditService } from './editors/inlineEditService';
 import { TarotCodeActionProvider } from './editors/tarotCodeActionProvider';
+import { buildTerminalFixPrompt, TerminalErrorContext } from './editors/terminalQuickFixModel';
+import {
+	TAROT_TERMINAL_FIX_COMMAND,
+	TAROT_TERMINAL_QUICK_FIX_ID,
+	TarotTerminalQuickFixProvider,
+} from './editors/terminalQuickFixProvider';
 import { TAROT_GIT_HEAD_SCHEME, TarotGitHeadContentProvider, TarotGitReviewService } from './git/gitReviewService';
 import { TarotWorktreeManager } from './git/worktreeManager';
 import { KeyedHookQueue, runHooksForTrigger, TarotHookEngine } from './hooks/hookEngine';
@@ -285,6 +291,17 @@ export function activate(context: vscode.ExtensionContext): void {
 		new TarotCodeActionProvider(),
 		{ providedCodeActionKinds: TarotCodeActionProvider.providedCodeActionKinds },
 	);
+	let terminalQuickFixRegistration: vscode.Disposable | undefined;
+	if (typeof vscode.window.registerTerminalQuickFixProvider === 'function') {
+		try {
+			terminalQuickFixRegistration = vscode.window.registerTerminalQuickFixProvider(
+				TAROT_TERMINAL_QUICK_FIX_ID,
+				new TarotTerminalQuickFixProvider(),
+			);
+		} catch (err) {
+			outputChannel.appendLine(`[TerminalQuickFix] Skipping registration: ${err instanceof Error ? err.message : String(err)}`);
+		}
+	}
 	const devServerService = new TarotDevServerService();
 	const devServerTerminals = new Map<string, vscode.Terminal>();
 	const terminalCloseSub = vscode.window.onDidCloseTerminal(term => {
@@ -298,6 +315,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	context.subscriptions.push(
 		focusModeStatusBar,
 		codeActionRegistration,
+		...(terminalQuickFixRegistration ? [terminalQuickFixRegistration] : []),
 		registerNlToShellCommand({ runtimeManager, permissionsService, outputChannel }),
 		subagentsDagPanel,
 		recipePreviewPanel,
@@ -642,6 +660,20 @@ export function activate(context: vscode.ExtensionContext): void {
 			await inlineEditService.runDiagnosticFix(targetUri, targetRange, targetDiags);
 		}),
 
+		vscode.commands.registerCommand(TAROT_TERMINAL_FIX_COMMAND, async (payload?: TerminalErrorContext) => {
+			if (!vscode.workspace.isTrusted) {
+				void vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before asking Tarot to fix terminal errors.'));
+				return;
+			}
+			const context: TerminalErrorContext = payload ?? {
+				commandLine: '',
+				outputLines: [],
+			};
+			const prompt = buildTerminalFixPrompt(context);
+			await vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`);
+			await agentPanelProvider.runExternalPrompt(prompt);
+		}),
+
 		vscode.commands.registerCommand('tarot.editor.explainSelection', async (uri?: vscode.Uri, range?: vscode.Range) => {
 			if (!vscode.workspace.isTrusted) {
 				void vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before asking Tarot to explain code.'));
@@ -886,6 +918,24 @@ export function activate(context: vscode.ExtensionContext): void {
 				const doc = await vscode.workspace.openTextDocument(path.join(root, '.tarot', 'steering', 'product.md'));
 				await vscode.window.showTextDocument(doc);
 			}
+		}),
+
+		vscode.commands.registerCommand('tarot.steering.importExternalRules', async () => {
+			if (!vscode.workspace.isTrusted) {
+				void vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before importing external rules into .tarot/steering/.'));
+				return;
+			}
+			const root = await ensureWorkspaceFolder();
+			if (!root) {
+				return;
+			}
+			const imported = await steeringService.importExternalRulesToSteering(root);
+			if (imported.length === 0) {
+				void vscode.window.showInformationMessage(vscode.l10n.t('No external rules (CLAUDE.md, .cursor/rules/*.mdc, .cursorrules, .windsurfrules, .github/copilot-instructions.md) were found in this workspace.'));
+				return;
+			}
+			steeringProvider.refresh();
+			void vscode.window.showInformationMessage(vscode.l10n.t('Imported {0} external rule file(s) into .tarot/steering/.', imported.length));
 		}),
 
 		vscode.commands.registerCommand('tarot.hooks.createNaturalLanguage', async () => {

@@ -26,6 +26,9 @@
   "activationEvents": [
     "onStartupFinished"
   ],
+  "enabledApiProposals": [
+    "terminalQuickFixProvider"
+  ],
   "capabilities": {
     "virtualWorkspaces": false,
     "untrustedWorkspaces": {
@@ -698,12 +701,24 @@
           "default": true,
           "description": "%config.ui.openAgentPanelOnStartup.description%"
         },
+        "tarot.compaction.autoEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.compaction.autoEnabled.description%"
+        },
         "tarot.compaction.autoThreshold": {
           "type": "number",
           "default": 0.8,
           "minimum": 0.5,
           "maximum": 0.95,
           "description": "%config.compaction.autoThreshold.description%"
+        },
+        "tarot.compaction.idleMinutes": {
+          "type": "number",
+          "default": 30,
+          "minimum": 0,
+          "maximum": 1440,
+          "description": "%config.compaction.idleMinutes.description%"
         },
         "tarot.compaction.excludeMessages": {
           "type": "number",
@@ -1036,6 +1051,15 @@
       {
         "command": "tarot.steering.generate",
         "title": "%command.steering.generate.title%",
+        "category": "Tarot IDE",
+        "icon": {
+          "light": "icons/arcana/light/02-high-priestess.svg",
+          "dark": "icons/arcana/02-high-priestess.svg"
+        }
+      },
+      {
+        "command": "tarot.steering.importExternalRules",
+        "title": "%command.steering.importExternalRules.title%",
         "category": "Tarot IDE",
         "icon": {
           "light": "icons/arcana/light/02-high-priestess.svg",
@@ -1585,6 +1609,19 @@
           }
         ],
         "priority": "default"
+      }
+    ],
+    "terminalQuickFixes": [
+      {
+        "id": "tarot.terminal.quickFix",
+        "commandLineMatcher": ".+",
+        "commandExitResult": "error",
+        "outputMatcher": {
+          "anchor": "bottom",
+          "offset": 0,
+          "length": 35,
+          "lineMatcher": "(?:error(?:\\s+TS\\d+)?\\s*:|Error:|TypeError:|ReferenceError:|SyntaxError:|AssertionError|FAIL\\s|ERR_MODULE_NOT_FOUND|Cannot find module|ENOENT|Command failed|exited with code|Traceback \\(most recent call last\\)|panic:|error\\[E\\d+\\])"
+        }
       }
     ]
   },

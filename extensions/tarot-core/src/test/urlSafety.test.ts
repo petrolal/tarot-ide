@@ -5,7 +5,7 @@
 
 import * as assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { validateSafeHttpsUrl } from '../context/urlSafety';
+import { validateSafeHttpsUrl, validateSafeHttpsUrlWithDns } from '../context/urlSafety';
 
 describe('urlSafety.validateSafeHttpsUrl', () => {
 	it('allows public https:// URLs', () => {
@@ -27,11 +27,26 @@ describe('urlSafety.validateSafeHttpsUrl', () => {
 			'https://192.168.1.1/router',
 			'https://[::1]/secret',
 			'https://[fe80::1]/link',
+			'https://[febf::1]/link-upper',
 			'https://[fc00::1]/ula',
 		];
 		for (const u of blocked) {
 			const res = validateSafeHttpsUrl(u);
 			assert.equal(res.ok, false, `Expected ${u} to be blocked`);
 		}
+	});
+
+	it('blocks hostnames whose DNS resolves to private/loopback IPs (SSRF DNS rebinding)', async () => {
+		const blocked = await validateSafeHttpsUrlWithDns(
+			'https://127.0.0.1.nip.io/secret',
+			async () => [{ address: '127.0.0.1', family: 4 }],
+		);
+		assert.equal(blocked.ok, false);
+
+		const allowed = await validateSafeHttpsUrlWithDns(
+			'https://docs.example.com/guide',
+			async () => [{ address: '93.184.216.34', family: 4 }],
+		);
+		assert.equal(allowed.ok, true);
 	});
 });

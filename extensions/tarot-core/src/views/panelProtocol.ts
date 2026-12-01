@@ -36,6 +36,7 @@ export type WebviewIncomingMessage =
 	| { readonly type: 'compactSession' }
 	| { readonly type: 'approveSpecGate'; readonly messageId?: string }
 	| { readonly type: 'resolveFileWriteGate'; readonly messageId?: string; readonly keep?: boolean }
+	| { readonly type: 'runPendingShellCommand'; readonly messageId?: string; readonly commandId?: string }
 	| { readonly type: 'openInEditorTab' }
 	| { readonly type: 'toggleFocusMode' }
 	| { readonly type: 'openFileDiff'; readonly relativePath?: string; readonly fileStatus?: ChangedFileInfo['status'] }
@@ -44,6 +45,7 @@ export type WebviewIncomingMessage =
 	| { readonly type: 'rejectReviewFile'; readonly relativePath?: string }
 	| { readonly type: 'acceptAllReview' }
 	| { readonly type: 'rejectAllReview' }
+	| { readonly type: 'fixReviewDiagnostics' }
 	| { readonly type: 'openReviewDiff' }
 	| { readonly type: 'refreshChangedFiles' }
 	| { readonly type: 'runSlashCommand'; readonly slashCommand?: string }

@@ -217,12 +217,16 @@ export class TarotPowerDetailPanel implements vscode.Disposable {
 				'tarot.powerDetail',
 				title,
 				vscode.ViewColumn.Active,
-				{ enableScripts: true, retainContextWhenHidden: true },
+				{ enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] },
 			);
+			const panelDisposables: vscode.Disposable[] = [];
 			this.panel.onDidDispose(() => {
 				this.panel = undefined;
 				this.currentTarget = undefined;
-			}, null, this.disposables);
+				while (panelDisposables.length) {
+					panelDisposables.pop()?.dispose();
+				}
+			}, null, panelDisposables);
 			this.panel.webview.onDidReceiveMessage(async msg => {
 				if (!msg || typeof msg !== 'object') {
 					return;
@@ -236,7 +240,7 @@ export class TarotPowerDetailPanel implements vscode.Disposable {
 				} else if (m.type === 'openFile' && typeof m.path === 'string') {
 					await this.actions.openFile(m.path);
 				}
-			}, null, this.disposables);
+			}, null, panelDisposables);
 			this.panel.webview.html = this.buildShellHtml(this.panel.webview);
 		} else {
 			this.panel.title = title;

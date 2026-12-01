@@ -19,7 +19,7 @@ export class CustomCliAdapter implements AgentAdapter {
 		this.id = config.id;
 		this.displayName = config.displayName || config.id;
 		this.binary = config.binary;
-		this.installHint = `Configure '${config.binary}' em tarot.agents.custom`;
+		this.installHint = vscode.l10n.t("Configure '{0}' in tarot.agents.custom", config.binary);
 	}
 
 	async detect(): Promise<AgentStatus> {

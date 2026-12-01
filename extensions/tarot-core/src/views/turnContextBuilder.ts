@@ -74,6 +74,7 @@ export async function assembleTurnSystemContext(
 				prompt: input.prompt,
 				activeFiles: [...input.activeFiles],
 				attachments: [...input.attachments],
+				trusted: isTrusted,
 			})
 			: Promise.resolve({ applied: [], formattedContext: undefined as string | undefined }),
 		isTrusted && activeProfile?.includePowers !== false

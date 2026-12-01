@@ -143,12 +143,16 @@ export class TarotRecipePreviewPanel implements vscode.Disposable {
 				'tarot.recipePreview',
 				title,
 				vscode.ViewColumn.Active,
-				{ enableScripts: true, retainContextWhenHidden: true },
+				{ enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] },
 			);
+			const panelDisposables: vscode.Disposable[] = [];
 			this.panel.onDidDispose(() => {
 				this.panel = undefined;
 				this.currentRecipe = undefined;
-			}, null, this.disposables);
+				while (panelDisposables.length) {
+					panelDisposables.pop()?.dispose();
+				}
+			}, null, panelDisposables);
 			this.panel.webview.onDidReceiveMessage(async msg => {
 				if (!msg || typeof msg !== 'object' || !this.currentRecipe) {
 					return;
@@ -177,7 +181,7 @@ export class TarotRecipePreviewPanel implements vscode.Disposable {
 					const doc = await vscode.workspace.openTextDocument(destFile);
 					await vscode.window.showTextDocument(doc);
 				}
-			}, null, this.disposables);
+			}, null, panelDisposables);
 			this.panel.webview.html = this.buildHtml(this.panel.webview);
 		} else {
 			this.panel.title = title;

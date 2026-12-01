@@ -23,6 +23,7 @@ import {
 	getActiveReviewFile,
 	PendingReviewFile,
 	removeReviewFile,
+	ReviewDiagnosticError,
 	ReviewSessionState,
 	selectReviewFile,
 } from './reviewSessionModel';
@@ -163,6 +164,8 @@ export class TarotReviewSessionService implements vscode.CodeLensProvider, vscod
 	readonly onDidChangeState = this.stateEmitter.event;
 	private readonly statusBarItem: vscode.StatusBarItem;
 	private readonly disposables: vscode.Disposable[] = [];
+	private diagnosticErrors: ReviewDiagnosticError[] = [];
+	private lastDiagnosticSignature = '';
 
 	constructor(
 		private readonly checkpointService: TarotCheckpointService,
@@ -185,7 +188,63 @@ export class TarotReviewSessionService implements vscode.CodeLensProvider, vscod
 					}
 				}
 			}),
+			vscode.languages.onDidChangeDiagnostics(e => {
+				if (!this.state || this.state.pending.length === 0) {
+					return;
+				}
+				const touchesPending = e.uris.some(uri => {
+					if (uri.scheme !== 'file' || !this.state) {
+						return false;
+					}
+					const rel = path.relative(this.state.cwd, uri.fsPath).replace(/\\/g, '/');
+					return this.hasPendingFile(rel);
+				});
+				if (touchesPending && this.refreshPendingDiagnostics()) {
+					this.stateEmitter.fire();
+				}
+			}),
 		);
+	}
+
+	getPendingDiagnosticErrors(): readonly ReviewDiagnosticError[] {
+		return this.diagnosticErrors;
+	}
+
+	private refreshPendingDiagnostics(): boolean {
+		const state = this.state;
+		if (!state || state.pending.length === 0) {
+			const changed = this.diagnosticErrors.length > 0;
+			this.diagnosticErrors = [];
+			this.lastDiagnosticSignature = '';
+			return changed;
+		}
+		const collected: ReviewDiagnosticError[] = [];
+		for (const file of state.pending) {
+			if (file.status === 'deleted') {
+				continue;
+			}
+			const uri = vscode.Uri.file(path.join(state.cwd, file.relativePath));
+			const diags = vscode.languages.getDiagnostics(uri);
+			for (const d of diags) {
+				if (d.severity !== vscode.DiagnosticSeverity.Error) {
+					continue;
+				}
+				const rawCode = typeof d.code === 'object' && d.code !== null ? d.code.value : d.code;
+				collected.push({
+					relativePath: file.relativePath,
+					line: d.range.start.line + 1,
+					column: d.range.start.character + 1,
+					message: d.message,
+					source: d.source,
+					code: rawCode !== undefined ? String(rawCode) : undefined,
+				});
+			}
+		}
+		const sig = collected.map(e => `${e.relativePath}:${e.line}:${e.column}:${e.message}`).join('\n');
+		const changed = sig !== this.lastDiagnosticSignature;
+		this.diagnosticErrors = collected;
+		this.lastDiagnosticSignature = sig;
+		return changed;
 	}
 
 	hasPendingReview(): boolean {
@@ -692,6 +751,7 @@ export class TarotReviewSessionService implements vscode.CodeLensProvider, vscod
 			this.statusBarItem.hide();
 		}
 		await this.pushInlineReviewOverlay();
+		this.refreshPendingDiagnostics();
 		this.codeLensEmitter.fire();
 		this.stateEmitter.fire();
 	}

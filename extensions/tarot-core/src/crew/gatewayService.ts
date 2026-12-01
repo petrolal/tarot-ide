@@ -7,7 +7,7 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as http from 'node:http';
 import * as path from 'node:path';
-import { validateSafeHttpsUrl } from '../context/urlSafety';
+import { validateSafeHttpsUrlWithDns } from '../context/urlSafety';
 
 export type GatewayKind = 'slack' | 'discord' | 'telegram' | 'teams';
 
@@ -123,7 +123,7 @@ export class TarotGatewayService {
 			? `https://api.telegram.org/bot${encodeURIComponent(secretUrlOrToken.trim())}/sendMessage`
 			: secretUrlOrToken.trim();
 
-		const urlCheck = await validateSafeHttpsUrl(targetUrl);
+		const urlCheck = await validateSafeHttpsUrlWithDns(targetUrl);
 		if (!urlCheck.ok) {
 			return { ok: false, status: 0, error: urlCheck.reason };
 		}

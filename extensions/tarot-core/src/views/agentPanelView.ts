@@ -24,15 +24,27 @@ import {
 } from '../agents/types';
 import { CheckpointDiffEntry, TarotCheckpointService } from '../checkpoints/checkpointService';
 import { reviewFileWritesForTurn } from '../review/fileWriteReviewGate';
+import { buildFixReviewDiagnosticsPrompt } from '../review/reviewSessionModel';
 import { TarotReviewSessionService } from '../review/reviewSessionService';
 import { BUILT_IN_SLASH_COMMANDS, SlashCommandItem } from '../commands/slashCommandRegistry';
+import {
+	buildShellOutputFollowUpPrompt,
+	executePendingShellCommand,
+	extractPendingShellCommands,
+} from '../commands/pendingShellCard';
 import { getTarotConfig } from '../config/tarotConfig';
 import {
 	ActiveFileSnapshot,
 	buildAutoActiveFileAttachment,
 	buildAutoActiveFileChip,
 } from '../context/activeFileContext';
-import { compactConversationMessages, computeContextMeter, formatSessionExportBundle, formatSessionExportMarkdown } from '../context/compactionService';
+import {
+	compactConversationMessages,
+	computeContextMeter,
+	formatSessionExportBundle,
+	formatSessionExportMarkdown,
+	shouldAutoSummarizeSession,
+} from '../context/compactionService';
 import { resolveContextProvider } from '../context/contextProviders';
 import { ImageAttachmentPayload, saveBinaryAttachment, saveImageAttachment } from '../context/imageAttachmentService';
 import {
@@ -550,7 +562,11 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		vscode.window.showInformationMessage(vscode.l10n.t('Exported session.json and messages.jsonl to {0}.', outDir));
 	}
 
-	async compactActiveSession(interactive = false, guidance?: string): Promise<boolean> {
+	async compactActiveSession(
+		interactive = false,
+		guidance?: string,
+		trigger?: 'auto-threshold' | 'auto-idle' | 'manual',
+	): Promise<boolean> {
 		const session = this.sessionStore.getActiveSession(this.runtimeManager.getActiveAgentId(), this.mode, this.autonomy);
 		const cfg = vscode.workspace.getConfiguration('tarot.compaction');
 		const excludeMessages = cfg.get<number>('excludeMessages', 4);
@@ -602,10 +618,12 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			}
 		}
 
+		const effectiveTrigger = trigger ?? (interactive ? 'manual' : 'auto-threshold');
 		const result = compactConversationMessages(session.messages, {
 			excludeMessages,
 			postCompactionContext: postContext,
 			guidance: trimmedGuidance,
+			trigger: effectiveTrigger,
 		});
 		if (!result.compacted) {
 			return false;
@@ -1165,6 +1183,11 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 					await this.handleResolveFileWriteGate(msg.messageId, msg.keep);
 				}
 				break;
+			case 'runPendingShellCommand':
+				if (msg.messageId && msg.commandId) {
+					await this.handleRunPendingShellCommand(msg.messageId, msg.commandId);
+				}
+				break;
 			case 'openInEditorTab':
 				await this.openInEditorTab();
 				break;
@@ -1218,6 +1241,9 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				break;
 			case 'rejectAllReview':
 				await this.reviewSessionService?.rejectAll();
+				break;
+			case 'fixReviewDiagnostics':
+				await this.handleFixReviewDiagnostics();
 				break;
 			case 'openReviewDiff':
 				await this.reviewSessionService?.openActiveDiff();
@@ -1749,7 +1775,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			addAttachment: (att) => this.addAttachment(att),
 			runPrompt: (prompt, options) => this.runPrompt(prompt, options),
 			discoverSkills: (root, trusted) => this.skillsService.discover(root, trusted),
-			discoverSteering: (root) => this.steeringService.discover(root),
+			discoverSteering: (root) => this.steeringService.discover(root, { trusted: vscode.workspace.isTrusted }),
 			selectAgentProfile: (profileId) => this.selectAgentProfile(profileId),
 			openDiff: async () => {
 				if (this.reviewSessionService?.hasPendingReview()) {
@@ -2035,6 +2061,97 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		this.postState();
 	}
 
+	private async handleRunPendingShellCommand(messageId: string, commandId: string): Promise<void> {
+		if (!vscode.workspace.isTrusted) {
+			vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before running suggested shell commands.'));
+			return;
+		}
+		const activeAgent = this.runtimeManager.getActiveAgentId();
+		const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
+		const msg = session.messages.find(m => m.id === messageId);
+		const entry = msg?.pendingShellCommands?.find(c => c.id === commandId);
+		if (!entry || entry.status === 'running') {
+			return;
+		}
+
+		const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd();
+		const cwd = session.worktreePath ?? session.repoRoot ?? workspaceRoot;
+
+		entry.status = 'running';
+		this.postState();
+
+		const result = await executePendingShellCommand(
+			entry.command,
+			cwd,
+			async (cmd) => {
+				if (!this.permissionsService) {
+					return { effect: 'ask' as const };
+				}
+				const evaluated = await this.permissionsService.evaluateShellCommand(cmd);
+				const mappedEffect: 'allow' | 'ask' | 'deny' = evaluated.decision.effect === 'allow'
+					? 'allow'
+					: evaluated.decision.effect === 'deny'
+						? 'deny'
+						: 'ask';
+				return { effect: mappedEffect, reason: evaluated.decision.reason };
+			},
+			{
+				confirmAsk: async (cmd, reason) => {
+					const runLabel = vscode.l10n.t('Run Command');
+					const detail = reason ? `${cmd}\n\n${reason}` : cmd;
+					const choice = await vscode.window.showWarningMessage(
+						vscode.l10n.t('Allow Tarot to run this shell command?'),
+						{ modal: true, detail },
+						runLabel,
+					);
+					return choice === runLabel;
+				},
+			},
+		);
+
+		entry.status = result.status;
+		entry.exitCode = result.exitCode;
+		const combinedPreview = [result.stdout, result.stderr].filter(Boolean).join('\n').trim();
+		entry.outputPreview = combinedPreview.length > 400 ? `${combinedPreview.slice(0, 400)}…` : combinedPreview || result.reason;
+		await this.sessionStore.saveSession(session);
+		this.postState();
+
+		if (result.status === 'denied') {
+			vscode.window.showWarningMessage(vscode.l10n.t('Command blocked: {0}', result.reason ?? entry.command));
+			return;
+		}
+
+		const followUpPrompt = buildShellOutputFollowUpPrompt(entry.command, result);
+		const displayPrompt = `▶ ${entry.command} (exit ${result.exitCode ?? '?'})`;
+		if (this.runningSessionId) {
+			this.promptQueue.enqueue(session.id, followUpPrompt, []);
+			this.postState();
+			return;
+		}
+		await this.runPrompt(followUpPrompt, { displayPrompt });
+	}
+
+	private async handleFixReviewDiagnostics(): Promise<void> {
+		if (!vscode.workspace.isTrusted) {
+			vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before asking Tarot to fix diagnostics.'));
+			return;
+		}
+		const errors = this.reviewSessionService?.getPendingDiagnosticErrors() ?? [];
+		if (errors.length === 0) {
+			return;
+		}
+		const prompt = buildFixReviewDiagnosticsPrompt(errors);
+		const displayPrompt = vscode.l10n.t('✦ Fix {0} post-edit error(s)', errors.length);
+		const activeAgent = this.runtimeManager.getActiveAgentId();
+		const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
+		if (this.runningSessionId) {
+			this.promptQueue.enqueue(session.id, prompt, []);
+			this.postState();
+			return;
+		}
+		await this.runPrompt(prompt, { displayPrompt });
+	}
+
 	private async runPrompt(
 		prompt: string,
 		options?: {
@@ -2080,11 +2197,18 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			void vscode.window.showWarningMessage(concurrency.sharedWorkspaceWarning);
 		}
 
-		// Auto-compaction near configured threshold (default 80%, MIGRATION_PLAN.md M3.8c)
-		const autoThreshold = vscode.workspace.getConfiguration('tarot.compaction').get<number>('autoThreshold', 0.8);
-		const preMeter = computeContextMeter(session.messages, this.attachments);
-		if (preMeter.percent / 100 >= autoThreshold) {
-			await this.compactActiveSession(false);
+		// Auto-summarization near context limit or after configured idle period (M6.30)
+		const compactionCfg = vscode.workspace.getConfiguration('tarot.compaction');
+		const autoDecision = shouldAutoSummarizeSession({
+			enabled: compactionCfg.get<boolean>('autoEnabled', true),
+			messages: session.messages,
+			attachments: this.attachments,
+			autoThreshold: compactionCfg.get<number>('autoThreshold', 0.8),
+			excludeMessages: compactionCfg.get<number>('excludeMessages', 4),
+			idleMinutes: compactionCfg.get<number>('idleMinutes', 30),
+		});
+		if (autoDecision.shouldTrigger) {
+			await this.compactActiveSession(false, undefined, autoDecision.reason);
 		}
 
 		const workspaceHooks = vscode.workspace.isTrusted ? await this.hookEngine.discover(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath, true) : [];
@@ -2244,6 +2368,10 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				? await this.reviewSessionService.buildInlineDiffCards(cwd, checkpointId, fileWriteReview.diffEntries).catch(() => undefined)
 				: undefined;
 
+			const pendingShellCommands = !wasCancelled && !hadError
+				? extractPendingShellCommands(accumulatedText)
+				: [];
+
 			if (accumulatedText.trim().length > 0 || usedTools.length > 0 || taskProgress || fileWriteGate || (inlineDiffs && inlineDiffs.length > 0)) {
 				await this.sessionStore.appendMessage(session, {
 					role: 'assistant',
@@ -2257,6 +2385,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 					approvalGate: !wasCancelled && !hadError ? options?.nextApprovalGate : undefined,
 					fileWriteGate,
 					inlineDiffs: inlineDiffs && inlineDiffs.length > 0 ? inlineDiffs : undefined,
+					pendingShellCommands: pendingShellCommands.length > 0 ? pendingShellCommands : undefined,
 					elapsedMs,
 					totalTokens,
 					checkpointId,
@@ -2455,7 +2584,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			{
 				discoverCustomAgents: (wsRoot, trusted) => this.customAgentService.discover(wsRoot, trusted),
 				discoverSkills: (wsRoot, trusted) => this.skillsService.discover(wsRoot, trusted),
-				discoverSteering: (wsRoot) => this.steeringService.discover(wsRoot),
+				discoverSteering: (wsRoot) => this.steeringService.discover(wsRoot, { trusted: vscode.workspace.isTrusted }),
 			},
 			{ workspaceRoot: root, trusted: vscode.workspace.isTrusted },
 		);
@@ -2571,6 +2700,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			slashCommands: this.slashCommands,
 			changedFiles: this.changedFiles,
 			pendingReviewFiles: this.reviewSessionService?.getPendingFiles().map(f => f.relativePath) ?? [],
+			pendingDiagnosticErrorCount: this.reviewSessionService?.getPendingDiagnosticErrors().length ?? 0,
 			messages: activeSession.messages,
 			contextPercent: meter.percent,
 			contextUsedTokens: meter.usedTokens,

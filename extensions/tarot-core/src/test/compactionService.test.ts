@@ -12,6 +12,7 @@ import {
 	forkSessionMessages,
 	formatSessionExportBundle,
 	formatSessionExportMarkdown,
+	shouldAutoSummarizeSession,
 } from '../context/compactionService';
 
 function makeMsg(overrides: Partial<SessionMessage>): SessionMessage {
@@ -146,5 +147,70 @@ describe('compactionService fork & export', () => {
 		const bundle = formatSessionExportBundle(session);
 		assert.equal(JSON.parse(bundle.sessionJson).messageCount, 1);
 		assert.equal(bundle.messagesJsonl.trim().split('\n').length, 1);
+	});
+});
+
+describe('M6.30 auto-summarization trigger & transparent summary card', () => {
+	it('triggers on context threshold and attaches explicit compactionSummary metadata', () => {
+		const msgs = [
+			makeMsg({ id: '1', role: 'user', content: 'start' }),
+			makeMsg({ id: '2', role: 'assistant', content: 'resp 1' }),
+			makeMsg({ id: '3', role: 'user', content: 'next' }),
+			makeMsg({ id: '4', role: 'assistant', content: 'resp 2', totalTokens: 170_000 }),
+			makeMsg({ id: '5', role: 'user', content: 'more' }),
+			makeMsg({ id: '6', role: 'assistant', content: 'resp 3', totalTokens: 170_000 }),
+		];
+		const decision = shouldAutoSummarizeSession({
+			enabled: true,
+			messages: msgs,
+			attachments: [],
+			autoThreshold: 0.8,
+			excludeMessages: 4,
+			idleMinutes: 30,
+		});
+		assert.equal(decision.shouldTrigger, true);
+		assert.equal(decision.reason, 'auto-threshold');
+
+		const compacted = compactConversationMessages(msgs, { excludeMessages: 4, trigger: 'auto-threshold' });
+		assert.equal(compacted.compacted, true);
+		assert.equal(compacted.messages[0].compactionSummary?.trigger, 'auto-threshold');
+		assert.equal(compacted.messages[0].compactionSummary?.removedCount, 2);
+		assert.ok((compacted.messages[0].compactionSummary?.preservedItems.length ?? 0) > 0);
+	});
+
+	it('triggers on idle timeout and respects autoEnabled=false', () => {
+		const oldTs = '2026-11-25T10:00:00Z';
+		const nowMs = Date.parse('2026-11-25T11:00:00Z'); // 60 minutes later
+		const msgs = [
+			makeMsg({ id: '1', role: 'user', content: 'a', timestamp: oldTs }),
+			makeMsg({ id: '2', role: 'assistant', content: 'b', timestamp: oldTs }),
+			makeMsg({ id: '3', role: 'user', content: 'c', timestamp: oldTs }),
+			makeMsg({ id: '4', role: 'assistant', content: 'd', timestamp: oldTs }),
+			makeMsg({ id: '5', role: 'user', content: 'e', timestamp: oldTs }),
+			makeMsg({ id: '6', role: 'assistant', content: 'f', timestamp: oldTs }),
+		];
+
+		const idleDecision = shouldAutoSummarizeSession({
+			enabled: true,
+			messages: msgs,
+			attachments: [],
+			autoThreshold: 0.8,
+			excludeMessages: 4,
+			idleMinutes: 30,
+			nowMs,
+		});
+		assert.equal(idleDecision.shouldTrigger, true);
+		assert.equal(idleDecision.reason, 'auto-idle');
+
+		const disabledDecision = shouldAutoSummarizeSession({
+			enabled: false,
+			messages: msgs,
+			attachments: [],
+			autoThreshold: 0.8,
+			excludeMessages: 4,
+			idleMinutes: 30,
+			nowMs,
+		});
+		assert.equal(disabledDecision.shouldTrigger, false);
 	});
 });

@@ -14,6 +14,7 @@ export interface DiscoveredDevServerScript {
 }
 
 const DEV_SCRIPT_NAME_RE = /^(dev|start|serve|preview|watch|storybook)(:|$|-)/i;
+const SAFE_SCRIPT_NAME_RE = /^[a-zA-Z0-9._:-]+$/;
 
 /**
  * Pure parser that discovers dev-server scripts (`dev`, `start`, `serve`, `preview`, `watch*`)
@@ -32,7 +33,7 @@ export function extractDevServerScripts(rawPackageJson: unknown, packageDir: str
 		if (typeof value !== 'string' || !value.trim()) {
 			continue;
 		}
-		if (!DEV_SCRIPT_NAME_RE.test(name)) {
+		if (!DEV_SCRIPT_NAME_RE.test(name) || !SAFE_SCRIPT_NAME_RE.test(name)) {
 			continue;
 		}
 		out.push({

@@ -233,7 +233,7 @@ export class SteeringTreeProvider extends BaseTarotTreeProvider {
 			return [];
 		}
 		const root = getWorkspaceRoot();
-		const docs = await this.steeringService.discover(root);
+		const docs = await this.steeringService.discover(root, { trusted: vscode.workspace.isTrusted });
 		if (docs.length === 0) {
 			return [];
 		}

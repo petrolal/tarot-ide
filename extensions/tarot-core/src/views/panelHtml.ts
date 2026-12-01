@@ -71,6 +71,7 @@ export function buildAgentPanelHtml(webview: vscode.Webview, extensionUri: vscod
 						<span id="review-summary-text">0 ${s.filesChanged}</span>
 					</button>
 					<div id="review-header-actions" class="review-header-actions hidden">
+						<button id="btn-review-fix-errors" class="review-action-pill review-pill-fix hidden" type="button" title="${s.reviewFixErrorsTitle}"></button>
 						<button id="btn-review-accept-all" class="review-action-pill review-pill-accept" type="button" title="${s.reviewAcceptAll}">✓ ${s.reviewAcceptAll}</button>
 						<button id="btn-review-reject-all" class="review-action-pill review-pill-reject" type="button" title="${s.reviewRejectAll}">✕ ${s.reviewRejectAll}</button>
 					</div>

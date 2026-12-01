@@ -17,6 +17,51 @@ export interface CompactionOptions {
 	readonly postCompactionContext?: string;
 	/** Optional explicit user directive for Guided Compaction (`/compact <guidance>`, M6.13). */
 	readonly guidance?: string;
+	/** What triggered this compaction (`auto-threshold`, `auto-idle`, or `manual`, M6.30). */
+	readonly trigger?: 'auto-threshold' | 'auto-idle' | 'manual';
+}
+
+export interface AutoSummarizeDecision {
+	readonly shouldTrigger: boolean;
+	readonly reason?: 'auto-threshold' | 'auto-idle';
+	readonly meterPercent: number;
+}
+
+/**
+ * Evaluates whether a session should be automatically summarized before the next turn
+ * (M6.30): triggers when context usage reaches `autoThreshold` OR when the session has been
+ * idle for at least `idleMinutes` with enough earlier messages to summarize. Pure — unit-testable.
+ */
+export function shouldAutoSummarizeSession(params: {
+	readonly enabled: boolean;
+	readonly messages: readonly Pick<SessionMessage, 'content' | 'thought' | 'totalTokens' | 'timestamp' | 'compactionSummary'>[];
+	readonly attachments: readonly Pick<AttachedContext, 'content' | 'selection'>[];
+	readonly autoThreshold: number;
+	readonly excludeMessages: number;
+	readonly idleMinutes: number;
+	readonly nowMs?: number;
+	readonly windowTokens?: number;
+}): AutoSummarizeDecision {
+	const meter = computeContextMeter(params.messages, params.attachments, { windowTokens: params.windowTokens });
+	const keepCount = Math.max(1, params.excludeMessages);
+	if (!params.enabled || params.messages.length <= keepCount + 1) {
+		return { shouldTrigger: false, meterPercent: meter.percent };
+	}
+
+	if (meter.percent / 100 >= params.autoThreshold) {
+		return { shouldTrigger: true, reason: 'auto-threshold', meterPercent: meter.percent };
+	}
+
+	if (params.idleMinutes > 0) {
+		const lastMsg = params.messages[params.messages.length - 1];
+		const lastTs = lastMsg?.timestamp ? Date.parse(lastMsg.timestamp) : NaN;
+		const nowMs = params.nowMs ?? Date.now();
+		if (Number.isFinite(lastTs) && !lastMsg.compactionSummary && (nowMs - lastTs) >= params.idleMinutes * 60_000) {
+			return { shouldTrigger: true, reason: 'auto-idle', meterPercent: meter.percent };
+		}
+	}
+
+	return { shouldTrigger: false, meterPercent: meter.percent };
 }
 
 export interface CompactionResult {
@@ -254,6 +299,13 @@ export function compactConversationMessages(
 		role: 'system',
 		mode: tail[tail.length - 1]?.mode ?? 'vibe',
 		content: summaryLines.join('\n'),
+		compactionSummary: {
+			trigger: options?.trigger ?? 'manual',
+			removedCount: toCompact.length,
+			preservedItems,
+			condensedSummary,
+			guidedFocus,
+		},
 		timestamp: new Date().toISOString(),
 	};
 

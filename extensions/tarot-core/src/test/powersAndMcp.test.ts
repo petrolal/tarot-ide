@@ -70,7 +70,7 @@ describe('powers, mcpConfigService, acpAdapter & steering M3.8b complements', ()
 			assert.match(expanded, /#\[\[file:\.\.\/etc\/passwd\]\]/);
 
 			const svc = new TarotSteeringService();
-			const docs = await svc.discover(tmp);
+			const docs = await svc.discover(tmp, { trusted: true });
 			assert.ok(docs.some(d => d.fileName === 'packages/api/AGENTS.md' && d.inclusion === 'fileMatch'));
 		} finally {
 			await fs.rm(tmp, { recursive: true, force: true });

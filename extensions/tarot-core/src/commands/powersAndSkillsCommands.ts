@@ -322,7 +322,7 @@ export function registerPowersAndSkillsCommands(deps: PowersAndSkillsCommandDeps
 			const description = await vscode.window.showInputBox({
 				title: vscode.l10n.t('Skill Description'),
 				prompt: vscode.l10n.t('Describe when agents should activate this Skill.'),
-				placeHolder: 'Checklist de release, changelog e validação de build',
+				placeHolder: vscode.l10n.t('Release checklist, changelog, and build validation'),
 			});
 			if (description === undefined) {
 				return;

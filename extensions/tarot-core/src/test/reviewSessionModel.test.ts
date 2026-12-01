@@ -7,6 +7,7 @@ import * as assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
 	advanceReviewFile,
+	buildFixReviewDiagnosticsPrompt,
 	createReviewSessionState,
 	getActiveReviewFile,
 	removeReviewFile,
@@ -54,5 +55,17 @@ describe('reviewSessionModel (M6.1 Cursor-Style Diff Review)', () => {
 
 		state = removeReviewFile(state, 'b.ts');
 		assert.equal(state, undefined);
+	});
+
+	it('builds a focused PT-BR prompt for post-edit review diagnostics (M6.18)', () => {
+		assert.equal(buildFixReviewDiagnosticsPrompt([]), '');
+		const prompt = buildFixReviewDiagnosticsPrompt([
+			{ relativePath: 'src/app.ts', line: 12, column: 5, message: 'Cannot find name "foo".', source: 'ts', code: '2304' },
+			{ relativePath: 'src/app.ts', line: 18, column: 1, message: 'Type "string" is not assignable to type "number".', source: 'ts', code: '2322' },
+		]);
+		assert.match(prompt, /Foram detectados 2 erro\(s\)/);
+		assert.match(prompt, /### src\/app\.ts/);
+		assert.match(prompt, /Linha 12:5 — Cannot find name "foo"\. \[ts 2304\]/);
+		assert.match(prompt, /Linha 18:1 — Type "string" is not assignable to type "number"\./);
 	});
 });

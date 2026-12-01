@@ -67,6 +67,7 @@ export class TarotWorkflowRunEditorManager implements vscode.Disposable {
 		panel.webview.html = this.buildHtml(panel.webview, run.recipeName);
 		this.panels.set(runId, panel);
 
+		const panelDisposables: vscode.Disposable[] = [];
 		panel.webview.onDidReceiveMessage(async (msg: { type?: string; stepId?: string; message?: string }) => {
 			if (!msg || typeof msg !== 'object') {
 				return;
@@ -97,7 +98,7 @@ export class TarotWorkflowRunEditorManager implements vscode.Disposable {
 					}
 					break;
 			}
-		});
+		}, null, panelDisposables);
 
 		panel.onDidDispose(() => {
 			this.panels.delete(runId);
@@ -105,7 +106,10 @@ export class TarotWorkflowRunEditorManager implements vscode.Disposable {
 			// (step tree, prompts, agent configs) for every run ever opened stayed retained for
 			// the life of the extension host.
 			this.recipesByRunId.delete(runId);
-		});
+			while (panelDisposables.length) {
+				panelDisposables.pop()?.dispose();
+			}
+		}, null, panelDisposables);
 
 		this.postRunState(panel, run, focusStepId);
 	}

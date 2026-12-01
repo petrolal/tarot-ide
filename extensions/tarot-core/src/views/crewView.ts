@@ -261,12 +261,16 @@ export class TarotCrewmateDashboardPanel implements vscode.Disposable {
 				'tarot.crewmateDashboard',
 				title,
 				vscode.ViewColumn.Active,
-				{ enableScripts: true, retainContextWhenHidden: true },
+				{ enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] },
 			);
+			const panelDisposables: vscode.Disposable[] = [];
 			this.panel.onDidDispose(() => {
 				this.panel = undefined;
 				this.activeCrewmate = undefined;
-			}, null, this.disposables);
+				while (panelDisposables.length) {
+					panelDisposables.pop()?.dispose();
+				}
+			}, null, panelDisposables);
 			this.panel.webview.onDidReceiveMessage(async msg => {
 				if (!msg || typeof msg !== 'object' || !this.activeCrewmate) {
 					return;
@@ -284,7 +288,7 @@ export class TarotCrewmateDashboardPanel implements vscode.Disposable {
 					await this.actions.appendNote(this.activeCrewmate, m.note.trim());
 					await this.postState();
 				}
-			}, null, this.disposables);
+			}, null, panelDisposables);
 			this.panel.webview.html = this.buildShellHtml(this.panel.webview);
 		} else {
 			this.panel.title = title;

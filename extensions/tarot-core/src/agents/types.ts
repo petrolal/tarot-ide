@@ -148,6 +148,23 @@ export interface InlineDiffCard {
 	}>;
 }
 
+export interface PendingShellCommand {
+	readonly id: string;
+	readonly command: string;
+	readonly reason?: string;
+	status?: 'pending' | 'running' | 'completed' | 'denied' | 'failed';
+	exitCode?: number | null;
+	outputPreview?: string;
+}
+
+export interface CompactionSummaryCard {
+	readonly trigger: 'auto-threshold' | 'auto-idle' | 'manual';
+	readonly removedCount: number;
+	readonly preservedItems: readonly string[];
+	readonly condensedSummary: string;
+	readonly guidedFocus?: string;
+}
+
 export interface SessionMessage {
 	readonly id: string;
 	readonly role: 'user' | 'assistant' | 'system';
@@ -162,6 +179,8 @@ export interface SessionMessage {
 	readonly approvalGate?: SpecApprovalGate;
 	readonly fileWriteGate?: FileWriteApprovalGate;
 	readonly inlineDiffs?: readonly InlineDiffCard[];
+	readonly pendingShellCommands?: readonly PendingShellCommand[];
+	readonly compactionSummary?: CompactionSummaryCard;
 	readonly elapsedMs?: number;
 	readonly totalTokens?: number;
 	readonly checkpointId?: string;

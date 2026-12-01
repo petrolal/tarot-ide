@@ -2180,3 +2180,151 @@ body.vscode-high-contrast-light textarea:focus-visible {
 	outline-offset: 1px;
 }
 
+/* M6.17 — Pending Shell Command Card */
+.pending-shell-cards {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin-top: 8px;
+}
+
+.pending-shell-card {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 8px 10px;
+	border-radius: 8px;
+	border: 1px solid rgba(196, 165, 247, 0.28);
+	background: rgba(24, 19, 36, 0.72);
+}
+
+.pending-shell-card.status-completed {
+	border-color: rgba(74, 222, 128, 0.35);
+}
+
+.pending-shell-card.status-denied,
+.pending-shell-card.status-failed {
+	border-color: rgba(248, 113, 113, 0.35);
+}
+
+.pending-shell-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	font-size: 11px;
+}
+
+.pending-shell-label {
+	color: #B4A7D6;
+	font-weight: 600;
+}
+
+.pending-shell-status {
+	font-size: 10.5px;
+	padding: 1px 6px;
+	border-radius: 4px;
+}
+
+.pending-shell-status.running {
+	color: #F5E08E;
+	background: rgba(245, 224, 142, 0.14);
+}
+
+.pending-shell-status.completed {
+	color: #4ADE80;
+	background: rgba(74, 222, 128, 0.14);
+}
+
+.pending-shell-status.failed,
+.pending-shell-status.denied {
+	color: #F87171;
+	background: rgba(248, 113, 113, 0.14);
+}
+
+.pending-shell-command {
+	display: block;
+	font-family: var(--vscode-editor-font-family, monospace);
+	font-size: 11.5px;
+	padding: 5px 8px;
+	border-radius: 5px;
+	background: rgba(0, 0, 0, 0.32);
+	color: #F2EFE9;
+	overflow-x: auto;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+.pending-shell-output {
+	margin: 0;
+	padding: 6px 8px;
+	border-radius: 5px;
+	background: rgba(0, 0, 0, 0.25);
+	color: #CFC7E0;
+	font-family: var(--vscode-editor-font-family, monospace);
+	font-size: 11px;
+	max-height: 110px;
+	overflow: auto;
+	white-space: pre-wrap;
+}
+
+.pending-shell-run-btn {
+	align-self: flex-start;
+	padding: 4px 10px;
+	border-radius: 6px;
+	border: 1px solid rgba(79, 209, 197, 0.45);
+	background: rgba(79, 209, 197, 0.15);
+	color: #4FD1C5;
+	font-size: 11.5px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.pending-shell-run-btn:hover {
+	background: rgba(79, 209, 197, 0.26);
+}
+
+/* M6.18 — Post-edit Diagnostics Pill in Review Bar */
+.review-pill-fix {
+	background: rgba(248, 113, 113, 0.16);
+	border-color: rgba(248, 113, 113, 0.48);
+	color: #FCA5A5;
+}
+
+.review-pill-fix:hover {
+	background: rgba(248, 113, 113, 0.28);
+	color: #FECACA;
+}
+
+/* M6.30 — Explicit Auto-Summarized Session Card */
+.compaction-summary-card {
+	border: 1px solid rgba(196, 165, 247, 0.32);
+	border-radius: 8px;
+	background: rgba(196, 165, 247, 0.08);
+	padding: 8px 10px;
+}
+
+.compaction-summary-header {
+	cursor: pointer;
+	font-weight: 600;
+	font-size: 12px;
+	color: #D8C7FA;
+	list-style: none;
+}
+
+.compaction-summary-meta {
+	margin-top: 6px;
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	font-size: 11px;
+	color: #B4A7D6;
+}
+
+.compaction-summary-body {
+	margin-top: 8px;
+	padding-top: 8px;
+	border-top: 1px solid rgba(196, 165, 247, 0.18);
+}
+
+

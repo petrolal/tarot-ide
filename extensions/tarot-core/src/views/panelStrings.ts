@@ -124,6 +124,8 @@ export interface TarotPanelStrings {
 	readonly reviewRejectFile: string;
 	readonly reviewAcceptAll: string;
 	readonly reviewRejectAll: string;
+	readonly reviewFixErrors: string;
+	readonly reviewFixErrorsTitle: string;
 	readonly reviewOpenDiff: string;
 	readonly currentFileBadge: string;
 	readonly dismissCurrentFile: string;
@@ -134,6 +136,16 @@ export interface TarotPanelStrings {
 	readonly promptQueueClear: string;
 	readonly promptQueuePlaceholder: string;
 	readonly promptQueueSendTitle: string;
+	readonly pendingShellTitle: string;
+	readonly pendingShellRun: string;
+	readonly pendingShellRunning: string;
+	readonly pendingShellCompleted: string;
+	readonly pendingShellFailed: string;
+	readonly pendingShellDenied: string;
+	readonly autoSummarizedTitle: string;
+	readonly manualCompactedTitle: string;
+	readonly compactionPreservedLabel: string;
+	readonly compactionCondensedLabel: string;
 }
 
 /** Builds the localized webview string catalog for the current UI language. */
@@ -247,6 +259,8 @@ export function getPanelStrings(): TarotPanelStrings {
 		reviewRejectFile: vscode.l10n.t('Reject & revert {0}'),
 		reviewAcceptAll: vscode.l10n.t('Accept All'),
 		reviewRejectAll: vscode.l10n.t('Reject All'),
+		reviewFixErrors: vscode.l10n.t('✦ Fix {0} error(s)'),
+		reviewFixErrorsTitle: vscode.l10n.t('Ask Tarot to fix post-edit errors in pending review files'),
 		reviewOpenDiff: vscode.l10n.t('Review Diff'),
 		currentFileBadge: vscode.l10n.t('current'),
 		dismissCurrentFile: vscode.l10n.t('Exclude current file from this turn'),
@@ -257,5 +271,15 @@ export function getPanelStrings(): TarotPanelStrings {
 		promptQueueClear: vscode.l10n.t('Clear'),
 		promptQueuePlaceholder: vscode.l10n.t('Queue a follow-up prompt while Tarot is working...'),
 		promptQueueSendTitle: vscode.l10n.t('Add to queue (Enter)'),
+		pendingShellTitle: vscode.l10n.t('Suggested command'),
+		pendingShellRun: vscode.l10n.t('▶ Run & Send Output to Tarot'),
+		pendingShellRunning: vscode.l10n.t('Running...'),
+		pendingShellCompleted: vscode.l10n.t('✓ Ran (exit 0)'),
+		pendingShellFailed: vscode.l10n.t('✕ Exited ({0})'),
+		pendingShellDenied: vscode.l10n.t('⊘ Blocked by permissions'),
+		autoSummarizedTitle: vscode.l10n.t('Auto-Summarized — view details'),
+		manualCompactedTitle: vscode.l10n.t('Session Compacted — view details'),
+		compactionPreservedLabel: vscode.l10n.t('Preserved: {0}'),
+		compactionCondensedLabel: vscode.l10n.t('Condensed: {0}'),
 	};
 }

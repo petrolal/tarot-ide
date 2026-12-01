@@ -108,3 +108,51 @@ export function selectReviewFile(
 	}
 	return { ...state, activeIndex: idx };
 }
+
+export interface ReviewDiagnosticError {
+	readonly relativePath: string;
+	readonly line: number;
+	readonly column: number;
+	readonly message: string;
+	readonly source?: string;
+	readonly code?: string;
+}
+
+/**
+ * Builds a focused PT-BR prompt (AGENTS.md §2e) listing post-edit diagnostics (`Error`)
+ * detected in files currently pending review (M6.18).
+ */
+export function buildFixReviewDiagnosticsPrompt(
+	errors: readonly ReviewDiagnosticError[],
+	maxItems = 25,
+): string {
+	if (errors.length === 0) {
+		return '';
+	}
+	const shown = errors.slice(0, maxItems);
+	const byFile = new Map<string, ReviewDiagnosticError[]>();
+	for (const err of shown) {
+		const list = byFile.get(err.relativePath) ?? [];
+		list.push(err);
+		byFile.set(err.relativePath, list);
+	}
+
+	const lines: string[] = [
+		`Foram detectados ${errors.length} erro(s) de compilação/lint nos arquivos editados nesta revisão. Por favor, corrija todos eles diretamente:`,
+		'',
+	];
+	for (const [relativePath, fileErrors] of byFile.entries()) {
+		lines.push(`### ${relativePath}`);
+		for (const err of fileErrors) {
+			const meta = [err.source, err.code].filter(Boolean).join(' ');
+			const suffix = meta ? ` [${meta}]` : '';
+			lines.push(`- Linha ${err.line}:${err.column} — ${err.message}${suffix}`);
+		}
+		lines.push('');
+	}
+	if (errors.length > maxItems) {
+		lines.push(`*(+ ${errors.length - maxItems} erro(s) adicional(is) omitido(s))*`, '');
+	}
+	lines.push('Mantenha as alterações mínimas e garanta que não restem erros de compilação ou tipo.');
+	return lines.join('\n');
+}
