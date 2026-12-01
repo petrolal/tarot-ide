@@ -160,9 +160,9 @@ export function registerScheduleAndLessonsCommands(deps: ScheduleAndLessonsDeps)
 				cts.dispose();
 			}
 
-			// Unattended run — the CLI's own auto-approve is never sufficient review on its own;
-			// re-check every write against the configured fs_write policy (TD-02, AGENTS.md §2d).
-			if (!hadError && checkpointId) {
+			// Unattended run — always re-check every write against the configured fs_write policy
+			// even if the CLI errored or timed out, so denied edits cannot survive on disk (TD-02, TD-31).
+			if (checkpointId) {
 				await reviewFileWritesForTurn(
 					{ checkpointService: deps.checkpointService, permissionsService: deps.permissionsService, outputChannel: deps.outputChannel },
 					{ cwd: root, sessionId: session.id, checkpointId, autonomy: 'acceptFileChanges', headless: true },

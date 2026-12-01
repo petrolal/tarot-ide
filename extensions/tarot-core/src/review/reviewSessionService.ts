@@ -58,13 +58,20 @@ function buildBeforeUri(cwd: string, checkpointId: string, file: PendingReviewFi
 	});
 }
 
-async function readOriginalBeforeContent(payload: BeforeUriPayload): Promise<string> {
+interface BeforeSnapshot {
+	readonly content: string;
+	readonly hasSnapshot: boolean;
+}
+
+const MAX_BEFORE_CACHE_ENTRIES = 200;
+
+async function readOriginalBeforeContent(payload: BeforeUriPayload): Promise<BeforeSnapshot> {
 	if (payload.status === 'added') {
-		return '';
+		return { content: '', hasSnapshot: true };
 	}
 	if (payload.backupAbsPath) {
 		try {
-			return await fs.readFile(payload.backupAbsPath, 'utf8');
+			return { content: await fs.readFile(payload.backupAbsPath, 'utf8'), hasSnapshot: true };
 		} catch {
 			// Fall through to git HEAD
 		}
@@ -73,10 +80,10 @@ async function readOriginalBeforeContent(payload: BeforeUriPayload): Promise<str
 	if (gitBin) {
 		const res = await execSimple(gitBin, ['-C', payload.cwd, 'show', `HEAD:${payload.relativePath}`], 6000);
 		if (res.exitCode === 0) {
-			return res.stdout;
+			return { content: res.stdout, hasSnapshot: true };
 		}
 	}
-	return '';
+	return { content: '', hasSnapshot: false };
 }
 
 /**
@@ -86,7 +93,23 @@ async function readOriginalBeforeContent(payload: BeforeUriPayload): Promise<str
 export class TarotCheckpointBeforeContentProvider implements vscode.TextDocumentContentProvider, vscode.Disposable {
 	private readonly changeEmitter = new vscode.EventEmitter<vscode.Uri>();
 	readonly onDidChange = this.changeEmitter.event;
-	private readonly contentCache = new Map<string, string>();
+	private readonly contentCache = new Map<string, BeforeSnapshot>();
+	private readonly overriddenKeys = new Set<string>();
+
+	private putCache(key: string, snap: BeforeSnapshot): void {
+		if (this.contentCache.has(key)) {
+			this.contentCache.delete(key);
+		}
+		this.contentCache.set(key, snap);
+		while (this.contentCache.size > MAX_BEFORE_CACHE_ENTRIES) {
+			const oldest = this.contentCache.keys().next().value;
+			if (oldest === undefined) {
+				break;
+			}
+			this.contentCache.delete(oldest);
+			this.overriddenKeys.delete(oldest);
+		}
+	}
 
 	async provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
 		let payload: BeforeUriPayload | undefined;
@@ -101,37 +124,46 @@ export class TarotCheckpointBeforeContentProvider implements vscode.TextDocument
 		const key = makeCacheKey(payload.checkpointId, payload.relativePath);
 		const cached = this.contentCache.get(key);
 		if (cached !== undefined) {
-			return cached;
+			return cached.content;
 		}
-		const content = await readOriginalBeforeContent(payload);
-		this.contentCache.set(key, content);
-		return content;
+		const snap = await readOriginalBeforeContent(payload);
+		this.putCache(key, snap);
+		return snap.content;
 	}
 
-	async getBeforeContent(cwd: string, checkpointId: string, file: PendingReviewFile): Promise<string> {
+	async getBeforeSnapshot(cwd: string, checkpointId: string, file: PendingReviewFile): Promise<BeforeSnapshot> {
 		const key = makeCacheKey(checkpointId, file.relativePath);
 		const cached = this.contentCache.get(key);
 		if (cached !== undefined) {
 			return cached;
 		}
-		const content = await readOriginalBeforeContent({
+		const snap = await readOriginalBeforeContent({
 			cwd,
 			checkpointId,
 			relativePath: file.relativePath,
 			backupAbsPath: file.backupAbsPath,
 			status: file.status,
 		});
-		this.contentCache.set(key, content);
-		return content;
+		this.putCache(key, snap);
+		return snap;
+	}
+
+	async getBeforeContent(cwd: string, checkpointId: string, file: PendingReviewFile): Promise<string> {
+		return (await this.getBeforeSnapshot(cwd, checkpointId, file)).content;
 	}
 
 	getCachedBeforeContent(checkpointId: string, relativePath: string): string | undefined {
-		return this.contentCache.get(makeCacheKey(checkpointId, relativePath));
+		return this.contentCache.get(makeCacheKey(checkpointId, relativePath))?.content;
+	}
+
+	hasOverride(checkpointId: string, relativePath: string): boolean {
+		return this.overriddenKeys.has(makeCacheKey(checkpointId, relativePath));
 	}
 
 	setOverrideContent(cwd: string, checkpointId: string, file: PendingReviewFile, nextContent: string): void {
 		const key = makeCacheKey(checkpointId, file.relativePath);
-		this.contentCache.set(key, nextContent);
+		this.putCache(key, { content: nextContent, hasSnapshot: true });
+		this.overriddenKeys.add(key);
 		this.changeEmitter.fire(buildBeforeUri(cwd, checkpointId, file));
 	}
 
@@ -140,12 +172,14 @@ export class TarotCheckpointBeforeContentProvider implements vscode.TextDocument
 		for (const key of this.contentCache.keys()) {
 			if (key.startsWith(prefix)) {
 				this.contentCache.delete(key);
+				this.overriddenKeys.delete(key);
 			}
 		}
 	}
 
 	dispose(): void {
 		this.contentCache.clear();
+		this.overriddenKeys.clear();
 		this.changeEmitter.dispose();
 	}
 }
@@ -354,9 +388,12 @@ export class TarotReviewSessionService implements vscode.CodeLensProvider, vscod
 		// discarding them outright left that session's edited files unrecoverable with no
 		// warning. The active diff-tab UI still only tracks one session at a time (`this.state`
 		// below); isolating concurrent reviews per session is a larger follow-up (TD-17).
-		if (this.state && this.state.sessionId === sessionId && this.state.checkpointId !== checkpointId) {
+		if (this.state && this.state.checkpointId !== checkpointId) {
+			// Always evict the previous checkpoint's in-memory content cache (never touches on-disk backups).
 			this.beforeProvider.clearCheckpoint(this.state.checkpointId);
-			await this.closeReviewDiffTabs();
+			if (this.state.sessionId === sessionId) {
+				await this.closeReviewDiffTabs();
+			}
 		}
 		const next = createReviewSessionState(
 			cwd,
@@ -515,8 +552,17 @@ export class TarotReviewSessionService implements vscode.CodeLensProvider, vscod
 		if (!file) {
 			return;
 		}
-		const beforeText = await this.beforeProvider.getBeforeContent(this.state.cwd, this.state.checkpointId, file);
-		const workingUri = vscode.Uri.file(path.join(this.state.cwd, file.relativePath));
+		const { cwd, checkpointId } = this.state;
+		const snap = await this.beforeProvider.getBeforeSnapshot(cwd, checkpointId, file);
+		if (!snap.hasSnapshot) {
+			vscode.window.showWarningMessage(
+				vscode.l10n.t('Cannot reject hunk for {0} (no pre-turn snapshot available).', norm),
+			);
+			return;
+		}
+		const beforeText = snap.content;
+		const workingPath = path.join(cwd, file.relativePath);
+		const workingUri = vscode.Uri.file(workingPath);
 		const doc = await vscode.workspace.openTextDocument(workingUri);
 		const afterText = doc.getText();
 		const hunks = computeDiffHunks(beforeText, afterText);
@@ -526,6 +572,23 @@ export class TarotReviewSessionService implements vscode.CodeLensProvider, vscod
 		}
 
 		const nextAfter = applyRejectHunk(afterText, hunk);
+		if (file.status === 'added' && nextAfter === '') {
+			await this.closeReviewDiffTabs(norm);
+			await fs.rm(workingPath, { force: true }).catch(() => undefined);
+			this.state = removeReviewFile(this.state, norm);
+			if (!this.state) {
+				this.beforeProvider.clearCheckpoint(checkpointId);
+			}
+			await this.syncUiState();
+			await this.onFilesChanged();
+			if (this.state) {
+				await this.openActiveDiff();
+			} else {
+				vscode.window.showInformationMessage(vscode.l10n.t('Reverted {0}.', norm));
+			}
+			return;
+		}
+
 		const fullRange = new vscode.Range(
 			doc.positionAt(0),
 			doc.positionAt(afterText.length),
@@ -533,14 +596,19 @@ export class TarotReviewSessionService implements vscode.CodeLensProvider, vscod
 		const edit = new vscode.WorkspaceEdit();
 		edit.replace(workingUri, fullRange, nextAfter);
 		const applied = await vscode.workspace.applyEdit(edit);
-		if (applied) {
-			await doc.save();
+		if (!applied) {
+			vscode.window.showWarningMessage(vscode.l10n.t('Could not apply revert edit to {0}.', norm));
+			return;
 		}
+		await doc.save();
 
 		const remaining = computeDiffHunks(beforeText, nextAfter);
 		if (remaining.length === 0) {
 			await this.closeReviewDiffTabs(norm);
 			this.state = removeReviewFile(this.state, norm);
+			if (!this.state) {
+				this.beforeProvider.clearCheckpoint(checkpointId);
+			}
 			await this.syncUiState();
 			await this.onFilesChanged();
 			if (this.state) {
@@ -580,14 +648,23 @@ export class TarotReviewSessionService implements vscode.CodeLensProvider, vscod
 		}
 		const { cwd, sessionId, checkpointId } = this.state;
 		await this.closeReviewDiffTabs(rel);
-		const result = await this.checkpointService.restoreCheckpointFiles(cwd, sessionId, checkpointId, [rel]);
+		let skipped = false;
+		if (this.beforeProvider.hasOverride(checkpointId, rel)) {
+			const overridden = this.beforeProvider.getCachedBeforeContent(checkpointId, rel);
+			if (overridden !== undefined) {
+				await fs.writeFile(path.join(cwd, rel), overridden, 'utf8');
+			}
+		} else {
+			const result = await this.checkpointService.restoreCheckpointFiles(cwd, sessionId, checkpointId, [rel]);
+			skipped = result.skipped.length > 0;
+		}
 		this.state = removeReviewFile(this.state, rel);
 		if (!this.state) {
 			this.beforeProvider.clearCheckpoint(checkpointId);
 		}
 		await this.syncUiState();
 		await this.onFilesChanged();
-		if (result.skipped.length > 0) {
+		if (skipped) {
 			vscode.window.showWarningMessage(
 				vscode.l10n.t('Could not revert {0} (no pre-turn backup available).', rel),
 			);
@@ -617,19 +694,36 @@ export class TarotReviewSessionService implements vscode.CodeLensProvider, vscod
 			return;
 		}
 		const { cwd, sessionId, checkpointId, pending } = this.state;
-		const paths = pending.map(f => f.relativePath);
+		const overriddenEntries: Array<{ rel: string; content: string }> = [];
+		const restorePaths: string[] = [];
+		for (const f of pending) {
+			if (this.beforeProvider.hasOverride(checkpointId, f.relativePath)) {
+				const content = this.beforeProvider.getCachedBeforeContent(checkpointId, f.relativePath);
+				if (content !== undefined) {
+					overriddenEntries.push({ rel: f.relativePath, content });
+					continue;
+				}
+			}
+			restorePaths.push(f.relativePath);
+		}
 		this.state = undefined;
 		this.beforeProvider.clearCheckpoint(checkpointId);
 		await this.closeReviewDiffTabs();
-		const result = await this.checkpointService.restoreCheckpointFiles(cwd, sessionId, checkpointId, paths);
+		for (const item of overriddenEntries) {
+			await fs.writeFile(path.join(cwd, item.rel), item.content, 'utf8');
+		}
+		const result = restorePaths.length > 0
+			? await this.checkpointService.restoreCheckpointFiles(cwd, sessionId, checkpointId, restorePaths)
+			: { reverted: [] as string[], skipped: [] as string[] };
+		const totalReverted = overriddenEntries.length + result.reverted.length;
 		await this.syncUiState();
 		await this.onFilesChanged();
 		if (result.skipped.length > 0) {
 			vscode.window.showWarningMessage(
-				vscode.l10n.t('Reverted {0} file(s); {1} could not be reverted.', result.reverted.length, result.skipped.length),
+				vscode.l10n.t('Reverted {0} file(s); {1} could not be reverted.', totalReverted, result.skipped.length),
 			);
 		} else {
-			vscode.window.showInformationMessage(vscode.l10n.t('Rejected and reverted {0} file(s).', result.reverted.length));
+			vscode.window.showInformationMessage(vscode.l10n.t('Rejected and reverted {0} file(s).', totalReverted));
 		}
 	}
 
@@ -695,9 +789,12 @@ export class TarotReviewSessionService implements vscode.CodeLensProvider, vscod
 			if (file.status === 'deleted') {
 				continue;
 			}
-			const beforeText = await this.beforeProvider.getBeforeContent(this.state.cwd, this.state.checkpointId, file);
+			const snap = await this.beforeProvider.getBeforeSnapshot(this.state.cwd, this.state.checkpointId, file);
+			if (!snap.hasSnapshot) {
+				continue;
+			}
 			const afterText = await this.readWorkingText(this.state.cwd, file);
-			const hunks = computeDiffHunks(beforeText, afterText);
+			const hunks = computeDiffHunks(snap.content, afterText);
 			if (hunks.length === 0) {
 				continue;
 			}

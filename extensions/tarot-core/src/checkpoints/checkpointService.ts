@@ -174,23 +174,44 @@ export class TarotCheckpointService {
 			return false;
 		}
 
-		// 1. Revert any newly modified tracked files via git checkout if git is available
+		// 1. Revert any newly modified/added files since checkpoint creation (TD-32)
 		const gitPath = await resolveBinaryPath('git');
+		const isGitRepo = Boolean(gitPath && await this.isInsideGitRepo(gitPath, workspaceRoot));
 		const backedUpSet = new Set(manifest.files.map(f => f.relativePath));
 		let unrecoverable: string[] = [];
-		if (gitPath) {
-			const currentDirty = await this.collectDirtyFiles(workspaceRoot);
-			for (const rel of currentDirty) {
-				if (!backedUpSet.has(rel)) {
+		if (isGitRepo && gitPath) {
+			const currentMap = await this.collectGitStatusMap(gitPath, workspaceRoot);
+			for (const [rel, status] of currentMap) {
+				if (backedUpSet.has(rel)) {
+					continue;
+				}
+				if (status === 'added') {
+					// Untracked file created during the turn: remove it (git checkout cannot delete untracked files).
+					const targetAbs = path.join(workspaceRoot, rel);
+					if (isPathInsideRoot(targetAbs, workspaceRoot)) {
+						await fs.rm(targetAbs, { force: true }).catch(() => undefined);
+					}
+				} else {
 					await execSimple(gitPath, ['-C', workspaceRoot, 'checkout', '--', rel]).catch(() => undefined);
 				}
 			}
 		} else if (manifest.baseline) {
-			// No git: collectDirtyFiles can't see a clean file the agent edited without opening it
-			// in an editor tab. The baseline fingerprint at least tells us WHICH paths changed, but
-			// there is no backup to restore them from — report instead of silently leaving them.
+			// No git: delete files confirmed newly added after baseline, and report pre-existing
+			// files that changed without a backup instead of silently leaving them.
 			const changed = await this.diffAgainstBaseline(workspaceRoot, manifest.baseline);
-			unrecoverable = changed.filter(c => c.status !== 'added' && !backedUpSet.has(c.relativePath)).map(c => c.relativePath);
+			for (const item of changed) {
+				if (backedUpSet.has(item.relativePath)) {
+					continue;
+				}
+				if (item.status === 'added') {
+					const targetAbs = path.join(workspaceRoot, item.relativePath);
+					if (isPathInsideRoot(targetAbs, workspaceRoot)) {
+						await fs.rm(targetAbs, { force: true }).catch(() => undefined);
+					}
+				} else {
+					unrecoverable.push(item.relativePath);
+				}
+			}
 		}
 
 		// 2. Restore all snapshotted files from checkpoint backup
@@ -244,6 +265,7 @@ export class TarotCheckpointService {
 		}
 
 		const gitPath = await resolveBinaryPath('git');
+		const isGitRepo = Boolean(gitPath && await this.isInsideGitRepo(gitPath, workspaceRoot));
 		const byPath = new Map(manifest.files.map(f => [f.relativePath, f]));
 		const baselineByPath = new Map((manifest.baseline ?? []).map(f => [f.relativePath, f]));
 		const reverted: string[] = [];
@@ -264,10 +286,16 @@ export class TarotCheckpointService {
 				reverted.push(rel);
 				continue;
 			}
-			if (gitPath) {
+			if (isGitRepo && gitPath) {
 				const result = await execSimple(gitPath, ['-C', workspaceRoot, 'checkout', '--', rel]).catch(() => undefined);
 				if (result?.exitCode === 0) {
 					reverted.push(rel);
+					continue;
+				}
+				// Guard against deleting a tracked file whose `git checkout` failed transiently (e.g. index.lock / unborn HEAD).
+				const tracked = await execSimple(gitPath, ['-C', workspaceRoot, 'ls-files', '--error-unmatch', '--', rel]).catch(() => undefined);
+				if (tracked?.exitCode === 0) {
+					skipped.push(rel);
 					continue;
 				}
 			}

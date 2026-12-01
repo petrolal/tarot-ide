@@ -237,7 +237,10 @@ export class TarotPermissionsService implements vscode.Disposable {
 				return { kind: 'block', stderr: result.decision.reason ?? vscode.l10n.t('Denied by permissions policy.') };
 			}
 			if (result.decision.effect === 'ask') {
-				const allowed = await this.promptApproval(command, result.decision);
+				const segmentsToRecord = result.ok
+					? result.segments.filter(s => s.decision.effect !== 'allow').map(s => s.segment.text)
+					: [command];
+				const allowed = await this.promptApproval(command, result.decision, segmentsToRecord);
 				if (!allowed) {
 					return { kind: 'block', stderr: vscode.l10n.t('Denied by user.') };
 				}
@@ -246,7 +249,7 @@ export class TarotPermissionsService implements vscode.Disposable {
 		};
 	}
 
-	private async promptApproval(command: string, decision: PermissionDecision): Promise<boolean> {
+	private async promptApproval(command: string, decision: PermissionDecision, segmentsToRecord: readonly string[]): Promise<boolean> {
 		const allowLabel = vscode.l10n.t('Allow');
 		const alwaysAllowLabel = vscode.l10n.t('Always Allow');
 		const denyLabel = vscode.l10n.t('Deny');
@@ -256,12 +259,13 @@ export class TarotPermissionsService implements vscode.Disposable {
 			{ modal: true },
 			allowLabel, alwaysAllowLabel, denyLabel, alwaysDenyLabel,
 		);
+		const matchPatterns = segmentsToRecord.length > 0 ? [...new Set(segmentsToRecord)] : [command];
 		if (choice === alwaysAllowLabel) {
-			await this.recordDecision({ capability: 'shell', effect: 'allow', match: [command] }, true);
+			await this.recordDecision({ capability: 'shell', effect: 'allow', match: matchPatterns }, true);
 			return true;
 		}
 		if (choice === alwaysDenyLabel) {
-			await this.recordDecision({ capability: 'shell', effect: 'deny', match: [command] }, true);
+			await this.recordDecision({ capability: 'shell', effect: 'deny', match: matchPatterns }, true);
 			return false;
 		}
 		return choice === allowLabel;

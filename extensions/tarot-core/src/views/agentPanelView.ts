@@ -2458,11 +2458,13 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				}
 			}
 
-			const fileWriteReview = !wasCancelled && !hadError && checkpointId
+			// Always enforce fs_write policy whenever a checkpoint exists — even if the CLI
+			// errored or was cancelled mid-turn — so denied edits cannot survive on disk (TD-31).
+			const fileWriteReview = checkpointId
 				? await this.reviewFileWritesForTurn(cwd, session.id, checkpointId)
 				: undefined;
 			const fileWriteGate = fileWriteReview?.gate;
-			const inlineDiffs = fileWriteReview && fileWriteReview.diffEntries.length > 0 && checkpointId && this.reviewSessionService
+			const inlineDiffs = !wasCancelled && !hadError && fileWriteReview && fileWriteReview.diffEntries.length > 0 && checkpointId && this.reviewSessionService
 				? await this.reviewSessionService.buildInlineDiffCards(cwd, checkpointId, fileWriteReview.diffEntries).catch(() => undefined)
 				: undefined;
 
