@@ -8,7 +8,7 @@
 
 Tarot IDE keeps the editor you already know and rebuilds the workflow around it: you describe intent in a spec, the IDE decomposes it into tasks, and a local AI agent CLI of your choice executes them — under your review, with checkpoints you can roll back.
 
-> **Status:** active development. **Phases 1–5 are 100% complete** (Core Identity, Agentic Kiro-Parity Core, Packaging/CI, Tarot Crew) and **Phase 6 (`EVOLUTION_PLAN_V2.md`)** is in progress — all **P0 milestones** + **P1 `M6.8`–`M6.10b`, `M6.15`** (`M6.1`–`M6.15`, `M6.17`–`M6.20`, `M6.30`) are complete. See [Roadmap](#roadmap).
+> **Status:** active development. **Phases 1–5 are 100% complete** (Core Identity, Agentic Kiro-Parity Core, Packaging/CI, Tarot Crew) and **Phase 6 (`EVOLUTION_PLAN_V2.md`)** is in progress — all **P0 milestones** + **P1 `M6.8`–`M6.10b`, `M6.15`–`M6.16`** (`M6.1`–`M6.16`, `M6.17`–`M6.20`, `M6.30`) are complete. See [Roadmap](#roadmap).
 
 ---
 
@@ -166,7 +166,7 @@ Per-workspace artifacts live in `.tarot/` (specs, steering, hooks, sessions, che
 | 3 | Agentic core: Specs (EARS/PBT), Steering, Hooks v1, Capability Permissions, Workflows, Skills/Powers, Sub-agents, Focus Mode, Schedules | ✅ Done |
 | 4 | Packaging and distribution (`.deb`/`.rpm`/ZIP CI/CD, Open VSX) | ✅ Done |
 | 5 | Tarot Crew (Crewmates, Hybrid Semantic Search, Heartbeat, HMAC Webhooks, Apps SDK, SSH Remotes) | ✅ Done |
-| 6 | Agentic Evolution v2 (`M6.1–M6.34`): Inline Diff Review, `Ctrl+K`, `/commands`, `/rewind`, Resizable Focus Mode, Portable `.zip` Export, Spec Drift Check, Live Browser Preview, `@` mentions, Prompt Queue, Guided/Auto Compaction, External Rules, Parallel Worktrees, Tab FIM, Bugbot PR Review | 🚧 In progress *(all P0 + `M6.8–M6.10b, M6.15` done; next P1: `M6.16`)* |
+| 6 | Agentic Evolution v2 (`M6.1–M6.34`): Inline Diff Review, `Ctrl+K`, `/commands`, `/rewind`, Resizable Focus Mode, Portable `.zip` Export, Spec Drift Check, Live Browser Preview, Parallel Spec Task Waves, `@` mentions, Prompt Queue, Guided/Auto Compaction, External Rules, Parallel Worktrees, Tab FIM, Bugbot PR Review | 🚧 In progress *(all P0 + `M6.8–M6.10b, M6.15–M6.16` done; next P1: `M6.16b`)* |
 
 Active Phase 6 milestones are tracked in [`docs/EVOLUTION_PLAN_V2.md`](docs/EVOLUTION_PLAN_V2.md). Completed Phases 1–5 and the upstream conflict matrix live in [`docs/MIGRATION_PLAN.md`](docs/MIGRATION_PLAN.md).
 

@@ -163,7 +163,25 @@ export function registerSpecCommands(deps: SpecCommandsDeps): vscode.Disposable[
 			if (!picked) {
 				return;
 			}
-			await deps.agentPanelProvider.runAllSpecTasks(specDir, picked.includeOptional);
+			const modePick = await vscode.window.showQuickPick(
+				[
+					{
+						label: vscode.l10n.t('$(git-branch) Parallel Waves in Isolated Worktrees (up to 3/wave)'),
+						description: vscode.l10n.t('Runs independent tasks concurrently in disposable Git worktrees'),
+						concurrency: 3,
+					},
+					{
+						label: vscode.l10n.t('$(list-ordered) Sequential (1 task at a time)'),
+						description: vscode.l10n.t('Runs each task interactively in the Agent Panel'),
+						concurrency: 1,
+					},
+				],
+				{ title: vscode.l10n.t('Run all Tasks — Execution Mode (M6.16)') },
+			);
+			if (!modePick) {
+				return;
+			}
+			await deps.agentPanelProvider.runAllSpecTasks(specDir, picked.includeOptional, modePick.concurrency);
 			deps.specsProvider.refresh();
 			deps.specCodeLensProvider.refresh();
 		}),

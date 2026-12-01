@@ -6,7 +6,7 @@
 import * as assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parseTasksMarkdown } from '../specs/taskParser';
-import { runTaskWaves } from '../specs/taskRunner';
+import { formatWaveSummaryMarkdown, runTaskWaves } from '../specs/taskRunner';
 
 describe('taskRunner', () => {
 	it('runs tasks wave by wave, respecting dependency order', async () => {
@@ -62,5 +62,112 @@ describe('taskRunner', () => {
 		});
 
 		assert.deepEqual(executed, ['2']);
+	});
+
+	it('runs independent tasks within a wave concurrently and waits before starting dependent waves (M6.16)', async () => {
+		const md = [
+			'# Tasks',
+			'- [ ] 1. Build auth module',
+			'- [ ] 2. Build billing module',
+			'- [ ] 3. Build notifications module',
+			'- [ ] 4. Wire integration',
+			'  _Depends: 1, 2, 3_',
+		].join('\n');
+		const { tasks } = parseTasksMarkdown(md);
+
+		let inFlight = 0;
+		let maxInFlight = 0;
+		const waveStarts: Array<{ waveIndex: number; parallel: boolean }> = [];
+		const completedInWave1 = new Set<string>();
+
+		const summary = await runTaskWaves(
+			tasks,
+			async (task, ctx) => {
+				inFlight++;
+				maxInFlight = Math.max(maxInFlight, inFlight);
+				if (ctx.waveIndex === 2) {
+					assert.equal(completedInWave1.size, 3, 'Wave 2 must wait for all Wave 1 tasks');
+				}
+				await new Promise(resolve => setTimeout(resolve, 15));
+				inFlight--;
+				if (ctx.waveIndex === 1 && task.numberLabel) {
+					completedInWave1.add(task.numberLabel);
+				}
+				return {
+					ok: true,
+					checkpointId: `cp-${task.numberLabel}`,
+					worktreeBranch: ctx.parallel ? `tarot/wt-${task.numberLabel}` : undefined,
+				};
+			},
+			{
+				concurrency: 3,
+				onWaveStart: (waveIndex, _total, _tasks, parallel) => {
+					waveStarts.push({ waveIndex, parallel });
+				},
+			},
+		);
+
+		assert.equal(summary.waveCount, 2);
+		assert.equal(summary.parallelWavesCount, 1);
+		assert.ok(maxInFlight >= 2, `Expected concurrent execution, got maxInFlight=${maxInFlight}`);
+		assert.deepEqual(waveStarts, [
+			{ waveIndex: 1, parallel: true },
+			{ waveIndex: 2, parallel: false },
+		]);
+		assert.equal(summary.waves[0].results[0].worktreeBranch, 'tarot/wt-1');
+		assert.equal(summary.waves[0].results[0].checkpointId, 'cp-1');
+
+		const report = formatWaveSummaryMarkdown('demo-spec', summary);
+		assert.ok(report.includes('Wave 1 (Parallel Worktrees)'));
+		assert.ok(report.includes('tarot/wt-1'));
+	});
+
+	it('forces sequential execution on cyclic/unsatisfiable fallback waves even when concurrency > 1 (M6.16)', async () => {
+		const md = [
+			'# Tasks',
+			'- [ ] 1. Cycle A',
+			'  _Depends: 2_',
+			'- [ ] 2. Cycle B',
+			'  _Depends: 1_',
+		].join('\n');
+		const { tasks } = parseTasksMarkdown(md);
+
+		let inFlight = 0;
+		let maxInFlight = 0;
+		const summary = await runTaskWaves(
+			tasks,
+			async () => {
+				inFlight++;
+				maxInFlight = Math.max(maxInFlight, inFlight);
+				await new Promise(resolve => setTimeout(resolve, 10));
+				inFlight--;
+				return true;
+			},
+			{ concurrency: 3 },
+		);
+
+		assert.equal(maxInFlight, 1);
+		assert.equal(summary.parallelWavesCount, 0);
+	});
+
+	it('catches thrown errors from execute(task) and skips dependent tasks without aborting the wave', async () => {
+		const md = [
+			'# Tasks',
+			'- [ ] 1. Exploding task',
+			'- [ ] 2. Dependent task',
+			'  _Depends: 1_',
+		].join('\n');
+		const { tasks } = parseTasksMarkdown(md);
+
+		const summary = await runTaskWaves(tasks, async task => {
+			if (task.numberLabel === '1') {
+				throw new Error('boom');
+			}
+			return true;
+		}, { concurrency: 2 });
+
+		assert.equal(summary.results[0].status, 'failed');
+		assert.equal(summary.results[0].error, 'boom');
+		assert.equal(summary.results[1].status, 'skipped');
 	});
 });

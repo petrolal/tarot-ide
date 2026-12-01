@@ -257,7 +257,7 @@
 | **M6.14** | **Output Longo de Hooks Salvo em Arquivo (`> 3.000 chars`)** | Kiro (Nov/2026) | P0 | `hookEngine.ts` | ✅ Concluído |
 | **M6.14b** | **Trigger `SubagentStop` em Agent Hooks** | Kiro (Nov/2026) | P0 | `hookEngine.ts`, `subagentManager.ts` | ✅ Concluído |
 | **M6.15** | **Live Browser Preview (`localhost`) + Captura de Erros de Console no Chat** | Kiro `browser-harness` | P1 | `M6.4`, `devServerService.ts` | ✅ Concluído |
-| **M6.16** | **Spec Task Waves (Execução por Ondas de Dependência)** | Kiro Specs | P1 | `specService.ts` | 📋 Planejado |
+| **M6.16** | **Spec Task Waves (Execução por Ondas de Dependência)** | Kiro Specs | P1 | `specService.ts` | ✅ Concluído |
 | **M6.16b** | **Evidence Summary Pré-PR Consolidado** | Frontier | P1 | `M6.10b`, `M6.16`, `specService.ts`, `gitReviewService.ts` | 📋 Planejado |
 | **M6.17** | **Card Clicável de Comandos Pendentes no Chat (`▶ Run & Feed Output`)** | Cursor + Claude Code | P0 | `permissionsService.ts`, `agentPanelView.ts` | ✅ Concluído |
 | **M6.18** | **Auto-Detecção de Diagnósticos Pós-Edição (`✦ Fix N errors` na Review Bar)** | Cursor + Windsurf | P0 | `M6.1`, `reviewSessionService.ts` | ✅ Concluído |
@@ -588,12 +588,12 @@ Integrar o `devServerService.ts` com um painel Webview de Preview para apps loca
 Evoluir o executor de ondas já existente (`src/specs/taskGraph.ts` + `src/specs/taskRunner.ts`, entregue no M3.6.7) para executar **em paralelo** as tarefas independentes dentro de uma mesma onda usando worktrees isolados (`worktreeManager.ts` / `M6.21`), com agregação de checkpoints e resultados por onda.
 
 ### Arquivos-Alvo
-- `[MODIFY]` `extensions/tarot-core/src/specs/taskRunner.ts`
-- `[MODIFY]` `extensions/tarot-core/src/commands/specCommands.ts`
+- `[MODIFY]` `extensions/tarot-core/src/specs/taskGraph.ts`, `src/specs/taskRunner.ts`
+- `[MODIFY]` `extensions/tarot-core/src/commands/specCommands.ts`, `src/views/agentPanelView.ts`
 - `[MODIFY]` `extensions/tarot-core/src/test/taskRunner.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] `Run All Tasks` oferece execução concorrente das tarefas independentes dentro da mesma onda em worktrees isolados (reaproveitando `computeTaskWaves` de `taskGraph.ts`).
+- [x] `Run All Tasks` oferece execução concorrente das tarefas independentes dentro da mesma onda em worktrees isolados (reaproveitando `computeTaskWaves` de `taskGraph.ts`).
 - [ ] Falha em uma tarefa de uma onda interrompe apenas as tarefas dependentes dela, preservando resultados e diffs das tarefas independentes concluídas.
 
 ---

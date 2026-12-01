@@ -8,6 +8,8 @@ import { SpecTask } from './taskParser';
 export interface TaskWave {
 	readonly index: number;
 	readonly tasks: readonly SpecTask[];
+	/** `true` when this fallback wave contains tasks with cyclic or unsatisfiable dependencies. */
+	readonly unsatisfiable?: boolean;
 }
 
 export interface TaskGraphOptions {
@@ -37,8 +39,8 @@ export function computeTaskWaves(tasks: readonly SpecTask[], options?: TaskGraph
 		const wave = remaining.filter(t => t.dependsOn.every(dep => satisfied.has(dep)));
 		if (wave.length === 0) {
 			// Unsatisfiable dependency (typo or cycle): surface the rest as a final wave
-			// instead of looping forever, so the caller can still report/execute something.
-			waves.push({ index: waves.length + 1, tasks: remaining });
+			// marked `unsatisfiable` so parallel runners force sequential execution.
+			waves.push({ index: waves.length + 1, tasks: remaining, unsatisfiable: true });
 			break;
 		}
 		waves.push({ index: waves.length + 1, tasks: wave });

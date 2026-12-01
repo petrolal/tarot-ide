@@ -284,8 +284,8 @@ extensions/tarot-core/
     │   ├── specService.ts              # Feature/Design-First/Bugfix/Quick Spec (EARS), Analyze Requirements, Sync Files e PBT parser & stepper logic
     │   ├── markdownReview.ts           # Formatação em lote de comentários inline em Specs Markdown
     │   ├── taskParser.ts               # Parser de checklists `- [ ]`/`- [x]` + opcionais `*`, `_Requirements:_`, `_Depends:_`, `**Property N**`/`**Validates:**`
-    │   ├── taskGraph.ts                # Grafo de dependências puro: agrupa tasks pendentes em ondas (Kahn)
-    │   ├── taskRunner.ts               # Orquestra "Run all Tasks" onda a onda, pulando dependentes de tarefas que falharam
+    │   ├── taskGraph.ts                # Grafo de dependências puro: agrupa tasks pendentes em ondas (Kahn) e marca ondas cíclicas (`unsatisfiable`)
+    │   ├── taskRunner.ts               # M3.6.7 + M6.16 — Orquestra "Run all Tasks" onda a onda (paralelo em worktrees isolados ou sequencial), pulando dependentes de tarefas que falharam e gerando `formatWaveSummaryMarkdown`
     │   ├── taskCodeLensProvider.ts     # CodeLens ▶ Run Task / ▶ Run Task with... / ✓ Task completed / ↺ View changes / ▶ Run all Tasks / ↻ Sync Files
     │   ├── taskDecorations.ts          # Barra vertical verde na margem esquerda de blocos de tarefas concluídas (`- [x]`) em `.tarot/specs/*/tasks.md`
     │   ├── specSync.ts                 # Merge puro do Sync Files preservando tarefas concluídas via numberLabel + titleSimilarity
@@ -302,7 +302,7 @@ extensions/tarot-core/
     │   ├── workflowViewHelpers.ts      # Helpers puros de classificação/busca de runs e flattening da árvore de steps (testados via `node --test`)
     │   └── workflowEngine.ts           # Execução com checkpoint por fronteira, pause cooperativa, retomada pós-reinício e `updateWorkflow`
     ├── test/
-    │   └── *.test.ts                   # 84 suítes / 281 testes unitários puros via `node --test` (sem importar `vscode`)
+    │   └── *.test.ts                   # 84 suítes / 284 testes unitários puros via `node --test` (sem importar `vscode`)
     ├── git/
     │   ├── gitReviewService.ts         # Review Queue (git status/diff --numstat, HEAD diff, revert) + AI Commit Message (✦)
     │   └── worktreeManager.ts          # Worktrees Git isolados com rollback automático se falhar escrita do manifesto, aplicado em Run Task / Run all Tasks e sessões em Focus Mode
@@ -368,7 +368,7 @@ pnpm run typecheck-client
 
 ### 7.2 Bateria de Testes Automatizados & Invariantes
 ```bash
-# 1. Suíte unitária pura do tarot-core (84 suítes / 281 testes, ~5s, sem importar vscode)
+# 1. Suíte unitária pura do tarot-core (84 suítes / 284 testes, ~5s, sem importar vscode)
 node --test "extensions/tarot-core/out/test/**/*.test.js"
 
 # 2. Rodar um arquivo de teste específico

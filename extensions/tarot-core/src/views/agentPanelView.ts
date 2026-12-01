@@ -71,7 +71,7 @@ import { SpecCreationKind, SpecPhase, TarotSpecService } from '../specs/specServ
 import { mergeTasksMarkdown } from '../specs/specSync';
 import { computeTaskCheckpointKey, recordTaskCheckpoint } from '../specs/specTaskCheckpoints';
 import { markTaskCompletedInFile, SpecTask } from '../specs/taskParser';
-import { runTaskWaves } from '../specs/taskRunner';
+import { formatWaveSummaryMarkdown, runTaskWaves, TaskExecutionOutcome } from '../specs/taskRunner';
 import { TarotSteeringService } from '../steering/steeringService';
 import { ManualSteeringCommand, resolveDynamicCatalogs } from './dynamicCatalogResolver';
 import { buildAgentPanelHtml } from './panelHtml';
@@ -981,12 +981,12 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	}
 
 	/**
-	 * Runs **Run all Tasks**: groups incomplete, mandatory (unless `includeOptional`) tasks into
-	 * dependency-ordered waves (`taskGraph`/`taskRunner`) and executes them one by one — true
-	 * parallel execution needs multiple concurrent agent sessions, reused from `worktreeManager`
-	 * once M3.8c/M3.9a land multi-session support.
+	 * Runs **Run all Tasks** (`M6.16`): groups incomplete, mandatory (unless `includeOptional`)
+	 * tasks into dependency-ordered waves (`taskGraph`/`taskRunner`) and executes independent
+	 * tasks within each wave either concurrently in isolated Git worktrees (`concurrency > 1`)
+	 * or sequentially in the interactive Agent Panel (`concurrency === 1`).
 	 */
-	async runAllSpecTasks(specDir: string, includeOptional: boolean): Promise<void> {
+	async runAllSpecTasks(specDir: string, includeOptional: boolean, concurrency = 1): Promise<void> {
 		const spec = await this.specService.loadSpecContext(specDir);
 		const pending = spec.taskSummary.tasks.filter(t => !t.completed && (includeOptional || !t.optional));
 		if (pending.length === 0) {
@@ -994,28 +994,167 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			return;
 		}
 
+		const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd();
+		let effectiveConcurrency = Math.max(1, concurrency);
+		if (effectiveConcurrency > 1 && !(await this.canUseIsolatedWorktree(cwd))) {
+			vscode.window.showInformationMessage(
+				vscode.l10n.t('Parallel worktree waves require a clean Git repository; falling back to sequential execution.'),
+			);
+			effectiveConcurrency = 1;
+		}
+
+		// Serialize tasks.md checkbox updates across parallel workers in the same wave.
+		let tasksFileMutex = Promise.resolve();
+		const runSerializedTaskWrite = async <T>(fn: () => Promise<T>): Promise<T> => {
+			let release!: () => void;
+			const prev = tasksFileMutex;
+			tasksFileMutex = new Promise<void>(resolve => { release = resolve; });
+			await prev;
+			try {
+				return await fn();
+			} finally {
+				release();
+			}
+		};
+
 		await vscode.window.withProgress(
 			{ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Tarot — Run all Tasks ({0})', spec.slug), cancellable: true },
 			async (progress, token) => {
-				let runIndex = 0;
+				let completedCount = 0;
 				const summary = await runTaskWaves(
 					pending,
-					async task => {
-						runIndex++;
+					async (task, ctx): Promise<boolean | TaskExecutionOutcome> => {
 						if (token.isCancellationRequested) {
-							return false;
+							return { ok: false, error: 'Cancelled' };
 						}
-						progress.report({ message: vscode.l10n.t('Task #{0}: {1} ({2}/{3})', task.index, task.title, runIndex, pending.length) });
-						return this.runSpecTaskInternal(specDir, task);
+						if (!ctx.parallel) {
+							progress.report({ message: vscode.l10n.t('Wave {0}/{1} · Task #{2}: {3}', ctx.waveIndex, ctx.totalWaves, task.index, task.title) });
+							const ok = await this.runSpecTaskInternal(specDir, task);
+							completedCount++;
+							return { ok };
+						}
+						progress.report({ message: vscode.l10n.t('Wave {0}/{1} (parallel) · Running #{2} ({3}/{4})', ctx.waveIndex, ctx.totalWaves, task.index, completedCount, pending.length) });
+						const outcome = await this.runParallelSpecTaskInWorktree(specDir, cwd, task, token, runSerializedTaskWrite);
+						completedCount++;
+						return outcome;
 					},
-					{ includeOptional },
+					{
+						includeOptional,
+						concurrency: effectiveConcurrency,
+						onWaveStart: (waveIdx, totalWaves, waveTasks, parallel) => {
+							this.outputChannel.appendLine(
+								`[SpecWaves] Starting Wave ${waveIdx}/${totalWaves} (${parallel ? 'parallel worktrees' : 'sequential'}): ${waveTasks.map(t => `#${t.numberLabel || t.index}`).join(', ')}`,
+							);
+						},
+					},
 				);
+
+				await this.refreshChangedFiles();
+				this.postState();
+
 				const failed = summary.results.filter(r => r.status !== 'succeeded').length;
+				if (summary.parallelWavesCount > 0) {
+					const reportMd = formatWaveSummaryMarkdown(spec.slug, summary);
+					const doc = await vscode.workspace.openTextDocument({ language: 'markdown', content: reportMd });
+					await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: true });
+				}
 				if (failed > 0) {
 					vscode.window.showWarningMessage(vscode.l10n.t('Run all Tasks finished with {0} task(s) failed or skipped (dependency not satisfied).', failed));
+				} else {
+					vscode.window.showInformationMessage(vscode.l10n.t('Run all Tasks completed ({0} task(s) across {1} wave(s)).', summary.results.length, summary.waveCount));
 				}
 			},
 		);
+	}
+
+	/**
+	 * Executes a single Spec task concurrently inside an isolated disposable Git worktree
+	 * without colliding with other parallel tasks in the same wave (`M6.16`).
+	 */
+	private async runParallelSpecTaskInWorktree(
+		specDir: string,
+		cwd: string,
+		task: SpecTask,
+		token: vscode.CancellationToken,
+		runSerializedTaskWrite: <T>(fn: () => Promise<T>) => Promise<T>,
+	): Promise<TaskExecutionOutcome> {
+		const spec = await this.specService.loadSpecContext(specDir);
+		const taskKey = computeTaskCheckpointKey(task);
+		const workspaceHooks = vscode.workspace.isTrusted ? await this.hookEngine.discover(cwd, true) : [];
+
+		if (workspaceHooks.length > 0) {
+			const pre = await runHooksForTrigger(workspaceHooks, 'PreTaskExecution', { cwd, tool_name: taskKey }, { matchInput: taskKey, runCommand: this.runGatedHookCommand });
+			this.logHookWarnings(pre.warnings);
+			if (pre.blocked) {
+				return { ok: false, error: pre.blockReason ?? 'Blocked by PreTaskExecution hook' };
+			}
+		}
+
+		const activeAgentId = this.runtimeManager.getActiveAgentId();
+		const adapter = this.runtimeManager.getAdapter(activeAgentId);
+		if (!adapter) {
+			return { ok: false, error: 'No active agent adapter available' };
+		}
+
+		const worktree = await this.worktreeManager.createWorktree(cwd, taskKey);
+		if (!worktree) {
+			return { ok: false, error: 'Failed to create isolated Git worktree' };
+		}
+
+		const session = this.sessionStore.createSession(adapter.id, 'spec', this.autonomy, { background: true });
+		session.title = `Wave Task #${task.numberLabel || task.index}: ${spec.slug}`;
+		const prompt = this.specService.buildTaskExecutionPrompt(spec, task);
+		const checkpointId = await this.checkpointService.createCheckpoint(worktree.path, session.id);
+		if (checkpointId) {
+			await recordTaskCheckpoint(specDir, taskKey, { sessionId: session.id, checkpointId, createdAt: new Date().toISOString() });
+		}
+
+		let hadError = false;
+		let errorMsg: string | undefined;
+		try {
+			await adapter.run(
+				{
+					prompt,
+					mode: 'spec',
+					autonomy: this.autonomy,
+					model: this.selectedModel,
+					effort: this.selectedEffort,
+					cwd: worktree.path,
+					timeoutMs: getTarotConfig().timeoutMs,
+				},
+				event => {
+					if (event.type === 'error' && event.content) {
+						hadError = true;
+						errorMsg = event.content;
+					}
+				},
+				token,
+			);
+
+			if (hadError || token.isCancellationRequested) {
+				return { ok: false, checkpointId, worktreeBranch: worktree.branch, error: errorMsg ?? 'Cancelled' };
+			}
+
+			const applied = await runSerializedTaskWrite(async () => {
+				const okApply = await this.worktreeManager.applyWorktree(cwd, worktree, async relativePath => {
+					const decision = await this.permissionsService.evaluate('fs_write', relativePath);
+					return decision.effect !== 'deny';
+				});
+				if (okApply) {
+					await markTaskCompletedInFile(path.join(specDir, 'tasks.md'), task.lineIndex);
+				}
+				return okApply;
+			});
+
+			if (applied && workspaceHooks.length > 0) {
+				void runHooksForTrigger(workspaceHooks, 'PostTaskExecution', { cwd, tool_name: taskKey }, { matchInput: taskKey, runCommand: this.runGatedHookCommand });
+			}
+			return { ok: applied, checkpointId, worktreeBranch: worktree.branch, error: applied ? undefined : 'Failed to apply worktree changes' };
+		} catch (err) {
+			return { ok: false, checkpointId, worktreeBranch: worktree.branch, error: err instanceof Error ? err.message : String(err) };
+		} finally {
+			await this.worktreeManager.discardWorktree(cwd, worktree).catch(() => undefined);
+		}
 	}
 
 	async runSyncFiles(specDir: string): Promise<void> {
