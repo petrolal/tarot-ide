@@ -52,6 +52,15 @@ import {
 } from './editors/terminalQuickFixProvider';
 import { TAROT_GIT_HEAD_SCHEME, TarotGitHeadContentProvider, TarotGitReviewService } from './git/gitReviewService';
 import { TarotWorktreeManager } from './git/worktreeManager';
+import {
+	buildExternalTriggerPrompt,
+	createEmptyExternalTriggerCheckpoint,
+	ExternalTriggerMatch,
+	extractMentionedComments,
+	formatPendingPublishPreview,
+	parseGithubComments,
+	recordProcessedComments,
+} from './integrations/externalTriggerListener';
 import { KeyedHookQueue, runHooksForTrigger, TarotHookEngine } from './hooks/hookEngine';
 import { TarotMcpConfigService } from './mcp/mcpConfigService';
 import { TarotPermissionsService } from './permissions/permissionsService';
@@ -448,6 +457,157 @@ export function activate(context: vscode.ExtensionContext): void {
 			}
 		}
 	});
+
+	// M6.25 — Background Agents via External Trigger (@tarot mentions). In-memory for this IDE
+	// session only (no persisted checkpoint across restarts) and manual-check-only by design: no
+	// periodic timer is started here, even when the capability below is allowed — see
+	// EVOLUTION_PLAN_V2.md for why automatic background polling is intentionally out of scope.
+	let externalTriggerCheckpoint = createEmptyExternalTriggerCheckpoint(new Date().toISOString());
+	interface PendingExternalPublish {
+		readonly match: ExternalTriggerMatch;
+		readonly worktreeBranch: string;
+		readonly sessionId: string;
+		readonly responseText: string;
+	}
+	const pendingExternalPublishes: PendingExternalPublish[] = [];
+
+	async function reviewPendingExternalPublishes(): Promise<void> {
+		if (pendingExternalPublishes.length === 0) {
+			vscode.window.showInformationMessage(vscode.l10n.t('No pending external-trigger responses to review.'));
+			return;
+		}
+		const picked = await vscode.window.showQuickPick(
+			pendingExternalPublishes.map((p, idx) => ({
+				label: vscode.l10n.t('#{0} by @{1}', p.match.issueOrPrNumber, p.match.author),
+				description: p.worktreeBranch,
+				idx,
+			})),
+			{ title: vscode.l10n.t('Tarot — Pending External-Trigger Responses') },
+		);
+		if (!picked) {
+			return;
+		}
+		const pending = pendingExternalPublishes[picked.idx];
+		const doc = await vscode.workspace.openTextDocument({
+			language: 'markdown',
+			content: formatPendingPublishPreview(pending.match, pending.responseText, pending.worktreeBranch),
+		});
+		await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: true });
+
+		// Re-checked here (not just in checkExternalTriggersNow): trust could have been revoked
+		// between preparing this response and reviewing it.
+		if (!vscode.workspace.isTrusted) {
+			vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before publishing to GitHub.'));
+			return;
+		}
+
+		const publishLabel = vscode.l10n.t('Post Reply to GitHub');
+		const confirm = await vscode.window.showWarningMessage(
+			vscode.l10n.t('Post this response as a comment on issue/PR #{0}? This publishes to a remote GitHub repository.', pending.match.issueOrPrNumber),
+			{ modal: true },
+			publishLabel,
+		);
+		if (confirm !== publishLabel) {
+			return;
+		}
+		const root = await ensureWorkspaceFolder();
+		const ghBin = root ? await resolveBinaryPath('gh') : undefined;
+		if (!root || !ghBin) {
+			return;
+		}
+		const commentRes = await execSimple(
+			ghBin,
+			['-C', root, 'issue', 'comment', String(pending.match.issueOrPrNumber), '--body', pending.responseText || vscode.l10n.t('(no response generated)')],
+			20_000,
+		);
+		if (commentRes.exitCode !== 0) {
+			vscode.window.showErrorMessage(vscode.l10n.t('Failed to post comment: {0}', commentRes.stderr.trim()));
+			return;
+		}
+		const stillPendingIdx = pendingExternalPublishes.indexOf(pending);
+		if (stillPendingIdx !== -1) {
+			pendingExternalPublishes.splice(stillPendingIdx, 1);
+		}
+		vscode.window.showInformationMessage(vscode.l10n.t('Posted the reply to issue/PR #{0}.', pending.match.issueOrPrNumber));
+	}
+
+	async function checkExternalTriggersNow(): Promise<void> {
+		if (!vscode.workspace.isTrusted) {
+			vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before checking external triggers.'));
+			return;
+		}
+		const decision = await permissionsService.evaluate('external_trigger', 'github-mention', { headless: true });
+		if (decision.effect !== 'allow') {
+			vscode.window.showWarningMessage(
+				vscode.l10n.t('External triggers (@tarot mentions) are disabled by default. Add an explicit "external_trigger": "allow" rule to permissions.yaml to enable them.'),
+			);
+			return;
+		}
+		const root = await ensureWorkspaceFolder();
+		if (!root) {
+			return;
+		}
+		const ghBin = await resolveBinaryPath('gh');
+		if (!ghBin) {
+			vscode.window.showWarningMessage(vscode.l10n.t('The gh CLI is required for external triggers.'));
+			return;
+		}
+
+		const res = await execSimple(ghBin, ['-C', root, 'api', 'repos/{owner}/{repo}/issues/comments?sort=created&direction=desc&per_page=50'], 20_000);
+		if (res.exitCode !== 0) {
+			outputChannel!.appendLine(`[ExternalTrigger] gh api failed: ${res.stderr.trim()}`);
+			vscode.window.showErrorMessage(vscode.l10n.t('Could not fetch GitHub comments (is this a GitHub repository and is gh authenticated?).'));
+			return;
+		}
+		let rawComments: unknown;
+		try {
+			rawComments = JSON.parse(res.stdout);
+		} catch {
+			return;
+		}
+
+		const matches = extractMentionedComments(parseGithubComments(rawComments), {
+			alreadyProcessedIds: new Set(externalTriggerCheckpoint.processedCommentIds),
+		}).slice(0, 3); // cap how many are acted on per check — keeps surprise bounded
+
+		externalTriggerCheckpoint = recordProcessedComments(externalTriggerCheckpoint, matches.map(m => m.id), new Date().toISOString());
+
+		if (matches.length === 0) {
+			vscode.window.showInformationMessage(vscode.l10n.t('No new @tarot mentions found.'));
+			return;
+		}
+
+		await vscode.window.withProgress(
+			{ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Tarot — running {0} external-trigger session(s)...', matches.length) },
+			async () => {
+				for (const match of matches) {
+					const worktree = await worktreeManager.createWorktree(root, `extrig-${match.id}`);
+					if (!worktree) {
+						outputChannel!.appendLine(`[ExternalTrigger] Failed to create an isolated worktree for comment ${match.id}; skipping.`);
+						continue;
+					}
+					const prompt = buildExternalTriggerPrompt(match);
+					const title = vscode.l10n.t('External: #{0} by @{1}', match.issueOrPrNumber, match.author);
+					const result = await agentPanelProvider.runExternalTriggerSession(prompt, worktree.path, title);
+					pendingExternalPublishes.push({
+						match,
+						worktreeBranch: worktree.branch,
+						sessionId: result.sessionId,
+						responseText: result.responseText,
+					});
+				}
+			},
+		);
+
+		const reviewLabel = vscode.l10n.t('Review & Publish');
+		const choice = await vscode.window.showInformationMessage(
+			vscode.l10n.t('Prepared {0} response(s) to @tarot mention(s). Nothing was published yet.', matches.length),
+			reviewLabel,
+		);
+		if (choice === reviewLabel) {
+			await reviewPendingExternalPublishes();
+		}
+	}
 
 	context.subscriptions.push(
 		focusModeStatusBar,
@@ -995,6 +1155,14 @@ export function activate(context: vscode.ExtensionContext): void {
 				}
 			}
 			vscode.window.showInformationMessage(vscode.l10n.t('Pushed successfully.'));
+		}),
+
+		vscode.commands.registerCommand('tarot.integrations.checkExternalTriggers', async () => {
+			await checkExternalTriggersNow();
+		}),
+
+		vscode.commands.registerCommand('tarot.integrations.reviewExternalTriggers', async () => {
+			await reviewPendingExternalPublishes();
 		}),
 
 		...workflowCommands.disposables,

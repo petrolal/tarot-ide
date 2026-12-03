@@ -1254,6 +1254,18 @@
         "icon": "$(cloud-upload)"
       },
       {
+        "command": "tarot.integrations.checkExternalTriggers",
+        "title": "%command.integrations.checkExternalTriggers.title%",
+        "category": "Tarot IDE",
+        "icon": "$(mention)"
+      },
+      {
+        "command": "tarot.integrations.reviewExternalTriggers",
+        "title": "%command.integrations.reviewExternalTriggers.title%",
+        "category": "Tarot IDE",
+        "icon": "$(checklist)"
+      },
+      {
         "command": "tarot.workflows.run",
         "title": "%command.workflows.run.title%",
         "category": "Tarot IDE",

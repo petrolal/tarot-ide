@@ -15,11 +15,12 @@ export type Capability =
 	| 'power'
 	| 'context'
 	| 'diagnostics'
-	| 'sandbox_network';
+	| 'sandbox_network'
+	| 'external_trigger';
 
 export const CAPABILITIES: readonly Capability[] = [
 	'fs_read', 'fs_write', 'shell', 'web_fetch', 'web_search', 'mcp',
-	'subagent', 'skill', 'power', 'context', 'diagnostics', 'sandbox_network',
+	'subagent', 'skill', 'power', 'context', 'diagnostics', 'sandbox_network', 'external_trigger',
 ];
 
 export type MetaCapability = 'all' | 'builtin' | 'filesystem';
@@ -137,7 +138,7 @@ export function parsePermissionsDocument(raw: unknown, sourceFile: string): Pars
 }
 
 const META_EXPANSIONS: Readonly<Record<MetaCapability, readonly Capability[]>> = {
-	all: CAPABILITIES.filter(c => c !== 'sandbox_network'),
+	all: CAPABILITIES.filter(c => c !== 'sandbox_network' && c !== 'external_trigger'),
 	builtin: ['fs_read', 'fs_write', 'shell', 'context', 'diagnostics'],
 	filesystem: ['fs_read', 'fs_write'],
 };

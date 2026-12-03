@@ -10,6 +10,8 @@ import { expandCapability, parsePermissionsDocument, ruleAppliesTo } from '../pe
 describe('permissionTypes', () => {
 	it('expands meta-capabilities', () => {
 		assert.ok(!expandCapability('all').includes('sandbox_network'));
+		// M6.25 — `external_trigger` must never be bundled into a blanket "all" grant either.
+		assert.ok(!expandCapability('all').includes('external_trigger'));
 		assert.ok(expandCapability('all').includes('fs_write'));
 		assert.deepEqual(expandCapability('filesystem'), ['fs_read', 'fs_write']);
 		assert.deepEqual(expandCapability('shell'), ['shell']);

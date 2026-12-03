@@ -208,6 +208,13 @@ function defaultDecision(capability: Capability, value: string | undefined, opti
 	if (capability === 'shell' && value !== undefined && isReadOnlyGitCommand(value)) {
 		return { effect: 'allow', defaulted: true, reason: 'Default: read-only git commands are allowed.' };
 	}
+	// `external_trigger` (M6.25) is always deny-by-default, never `ask` — a headless poller
+	// reacting to a GitHub mention has no user present to answer an `ask` prompt, so an `ask`
+	// default there would behave exactly like silent `allow`. Only an explicit `allow` rule
+	// (never via the `all` meta-capability — see permissionTypes.ts) turns it on.
+	if (capability === 'external_trigger') {
+		return { effect: 'deny', defaulted: true, reason: 'Default: external triggers are denied until explicitly allowed.' };
+	}
 	const effect: Effect = options?.headless ? 'deny' : 'ask';
 	return { effect, defaulted: true, reason: options?.headless ? 'Default: headless triggers deny what they cannot ask about.' : 'Default: ask when no rule matches.' };
 }

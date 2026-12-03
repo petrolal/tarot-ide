@@ -155,4 +155,25 @@ describe('agents.sessionConcurrency (M3.9c)', () => {
 		assert.equal(unrelatedWorktree.allowed, true);
 		assert.equal(unrelatedWorktree.sharedWorkspaceWarning, undefined);
 	});
+
+	it('always rejects an external-trigger session (M6.25) that is not isolated in its own worktree, even with nothing else running', () => {
+		const rejected = checkSessionConcurrency([], {
+			sessionId: 's1',
+			mode: 'vibe',
+			cwd: '/repo',
+			isWorktree: false,
+			isExternalTrigger: true,
+		});
+		assert.equal(rejected.allowed, false);
+		assert.match(rejected.blockReason ?? '', /isolated Git worktree/i);
+
+		const allowed = checkSessionConcurrency([], {
+			sessionId: 's2',
+			mode: 'vibe',
+			cwd: '/repo/.tarot/worktrees/wt-ext',
+			isWorktree: true,
+			isExternalTrigger: true,
+		});
+		assert.equal(allowed.allowed, true);
+	});
 });

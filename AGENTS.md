@@ -50,7 +50,7 @@ O **Tarot IDE** é um fork do `microsoft/vscode` (Code - OSS `1.148.0`, branch d
 | `docs/MIGRATION_PLAN.md` | Registro concluído das Fases 1–5 (`M3.1–M3.10`, Fase 4 `.deb`/CI e Fase 5 Tarot Crew) e **matriz de conflitos de sincronização com o upstream**. |
 | `docs/KIRO_ARCHITECTURE_REFERENCE.md` | Ao tocar Specs, Steering, Hooks, Permissões, Workflows, Sessions ou UX do painel: referência validada da doc oficial do Kiro (Seção 4) e tabela Kiro × Tarot. |
 
-**Status do plano**: **Fases 1–5 100% concluídas** (`MIGRATION_PLAN.md`) · **Fase 6 ativa (`docs/EVOLUTION_PLAN_V2.md`)** — todos os marcos **P0 concluídos** + **`M6.8`–`M6.10b`, `M6.15`–`M6.16`, `M6.16b`, `M6.21`–`M6.24` (P1)** (`M6.1`–`M6.24`, `M6.30` ✅) · próximo P1: **`M6.25` (Background Agents via Gatilho Externo — `@tarot` em GitHub/Slack/Linear)**.
+**Status do plano**: **Fases 1–5 100% concluídas** (`MIGRATION_PLAN.md`) · **Fase 6 ativa (`docs/EVOLUTION_PLAN_V2.md`)** — todos os marcos **P0 concluídos** + **`M6.8`–`M6.10b`, `M6.15`–`M6.16`, `M6.16b`, `M6.21`–`M6.25` (P1)** (`M6.1`–`M6.25`, `M6.30` ✅) · próximo P1: **`M6.26` (Automations por Evento de Git/PR — `on: push, pull_request`)**.
 Se este status divergir do `docs/EVOLUTION_PLAN_V2.md`, **o `EVOLUTION_PLAN_V2.md` vence**; atualize este arquivo.
 
 ## 4. Mapa Rápido do Repositório

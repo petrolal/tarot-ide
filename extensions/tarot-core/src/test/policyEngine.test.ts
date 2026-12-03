@@ -27,6 +27,21 @@ describe('policyEngine.evaluateCapability', () => {
 		assert.equal(decision.effect, 'deny');
 	});
 
+	it('always denies external_trigger (M6.25) by default, in both headless and interactive contexts — never "ask"', () => {
+		assert.equal(evaluateCapability([], 'external_trigger', 'github-mention').effect, 'deny');
+		assert.equal(evaluateCapability([], 'external_trigger', 'github-mention', { headless: true }).effect, 'deny');
+	});
+
+	it('still allows external_trigger (M6.25) when an explicit rule grants it', () => {
+		const scopes = [scope('user', [{ capability: 'external_trigger', effect: 'allow' as const }])];
+		assert.equal(evaluateCapability(scopes, 'external_trigger', 'github-mention').effect, 'allow');
+	});
+
+	it('an unscoped "all" allow rule never grants external_trigger (M6.25) — opt-in must be explicit', () => {
+		const scopes = [scope('user', [{ capability: 'all' as const, effect: 'allow' as const }])];
+		assert.equal(evaluateCapability(scopes, 'external_trigger', 'github-mention').effect, 'deny');
+	});
+
 	it('defaults read-only git shell commands to allow', () => {
 		assert.equal(evaluateCapability([], 'shell', 'git status').effect, 'allow');
 		assert.equal(evaluateCapability([], 'shell', 'git push origin main').effect, 'ask');

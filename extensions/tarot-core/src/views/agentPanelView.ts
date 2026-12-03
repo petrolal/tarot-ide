@@ -1083,6 +1083,26 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		this.postState();
 	}
 
+	/**
+	 * Background Agent via External Trigger (`M6.25`): opens a **new**, visible session scoped
+	 * to an already-created isolated worktree (never the real workspace directory — the caller in
+	 * `extension.ts` is responsible for creating that worktree and never calls this without one)
+	 * and runs concurrently (`M6.21`) alongside whatever else is active. Returns the last
+	 * assistant message's text so the caller can build a reviewable publish preview — this method
+	 * never posts, pushes, or publishes anything itself.
+	 */
+	async runExternalTriggerSession(prompt: string, execCwd: string, displayTitle: string): Promise<{ sessionId: string; succeeded: boolean; responseText: string }> {
+		const activeAgent = this.runtimeManager.getActiveAgentId();
+		const bgSession = this.sessionStore.createSession(activeAgent, 'vibe', this.autonomy);
+		bgSession.title = displayTitle;
+		this.mode = 'vibe';
+		this.postState();
+
+		const succeeded = await this.runPrompt(prompt, { execCwd, displayPrompt: displayTitle });
+		const lastAssistant = [...bgSession.messages].reverse().find(m => m.role === 'assistant');
+		return { sessionId: bgSession.id, succeeded, responseText: lastAssistant?.content ?? '' };
+	}
+
 	async refreshChangedFiles(): Promise<void> {
 		const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 		if (!cwd) {

@@ -87,6 +87,8 @@
 	"command.git.prePrReview.title": "Pre-PR Review (BYOA Cross-Agent)",
 	"command.review.generatePrReport.title": "PR Review Agent: Generate Report",
 	"command.review.pushAutofixAndUpdatePr.title": "PR Review Agent: Push Autofix & Update PR",
+	"command.integrations.checkExternalTriggers.title": "Background Agents: Check for @tarot Mentions Now",
+	"command.integrations.reviewExternalTriggers.title": "Background Agents: Review Pending External-Trigger Responses",
 	"command.workflows.run.title": "Run Workflow Recipe",
 	"command.workflows.validate.title": "Validate Active Workflow Recipe",
 	"command.workflows.searchRuns.title": "Search Workflow Runs",

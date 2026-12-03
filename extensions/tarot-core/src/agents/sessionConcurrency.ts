@@ -29,6 +29,8 @@ export interface ActiveSessionRunDescriptor {
 	readonly profileId?: string;
 	readonly cwd: string;
 	readonly isWorktree: boolean;
+	/** `M6.25` — originated from an external GitHub mention, not a local user action. */
+	readonly isExternalTrigger?: boolean;
 }
 
 export interface ConcurrencyCheckResult {
@@ -112,6 +114,17 @@ export function checkSessionConcurrency(
 	activeRuns: readonly ActiveSessionRunDescriptor[],
 	candidate: ActiveSessionRunDescriptor,
 ): ConcurrencyCheckResult {
+	// `M6.25` — a session triggered by an external GitHub mention must never run directly against
+	// the main workspace directory, with or without other sessions active: it is always isolated
+	// to its own disposable worktree, so an untrusted external request can never touch the real
+	// working tree even if the agent misbehaves.
+	if (candidate.isExternalTrigger && !candidate.isWorktree) {
+		return {
+			allowed: false,
+			blockReason: 'External-triggered sessions must run in an isolated Git worktree.',
+		};
+	}
+
 	const others = activeRuns.filter(r => r.sessionId !== candidate.sessionId);
 	if (others.length === 0) {
 		return { allowed: true };
