@@ -1173,6 +1173,12 @@
         }
       },
       {
+        "command": "tarot.hooks.runGitEvent",
+        "title": "%command.hooks.runGitEvent.title%",
+        "category": "Tarot IDE",
+        "icon": "$(git-commit)"
+      },
+      {
         "command": "tarot.skills.import",
         "title": "%command.skills.import.title%",
         "category": "Tarot IDE",

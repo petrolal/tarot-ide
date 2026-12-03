@@ -61,7 +61,16 @@ import {
 	parseGithubComments,
 	recordProcessedComments,
 } from './integrations/externalTriggerListener';
-import { KeyedHookQueue, runHooksForTrigger, TarotHookEngine } from './hooks/hookEngine';
+import {
+	detectGitPushTransition,
+	expandGitHookPrompt,
+	GitEventSnapshot,
+	KeyedHookQueue,
+	runGitEventHooks,
+	runHooksForTrigger,
+	TarotHookEngine,
+} from './hooks/hookEngine';
+import { GitHookTrigger, HookTrigger, isGitHookTrigger, normalizeTrigger } from './hooks/hookTypes';
 import { TarotMcpConfigService } from './mcp/mcpConfigService';
 import { TarotPermissionsService } from './permissions/permissionsService';
 import { TarotTrustService } from './permissions/trustService';
@@ -1105,10 +1114,22 @@ export function activate(context: vscode.ExtensionContext): void {
 		}),
 
 		vscode.commands.registerCommand('tarot.git.prePrReview', async () => {
+			if (vscode.workspace.isTrusted) {
+				const allowed = await runGitEventAutomation('on:pull_request', { headless: true });
+				if (!allowed) {
+					return;
+				}
+			}
 			await agentPanelProvider.runPrePrReview();
 		}),
 
 		vscode.commands.registerCommand('tarot.review.generatePrReport', async () => {
+			if (vscode.workspace.isTrusted) {
+				const allowed = await runGitEventAutomation('on:pull_request', { headless: true });
+				if (!allowed) {
+					return;
+				}
+			}
 			await agentPanelProvider.runPrReview();
 		}),
 
@@ -1153,6 +1174,20 @@ export function activate(context: vscode.ExtensionContext): void {
 				if (ghBin) {
 					await execSimple(ghBin, ['-C', root, 'pr', 'comment', prInput.trim(), '--body', vscode.l10n.t('Pushed an autofix for a Tarot PR Review Agent finding.')], 20_000);
 				}
+			}
+			// M6.26: fire `on:push` (and `on:pull_request` when tied to a PR) hooks in trusted Git repos.
+			const postPushSnap = await gitReviewService.getGitEventSnapshot(root);
+			if (postPushSnap?.headSha) {
+				lastObservedPushSha = postPushSnap.headSha;
+				lastGitSnapshot = postPushSnap;
+			}
+			await runGitEventAutomation('on:push', { headless: true });
+			if (prInput.trim()) {
+				const prNum = Number.parseInt(prInput.trim(), 10);
+				await runGitEventAutomation('on:pull_request', {
+					headless: true,
+					prNumber: Number.isFinite(prNum) ? prNum : undefined,
+				});
 			}
 			vscode.window.showInformationMessage(vscode.l10n.t('Pushed successfully.'));
 		}),
@@ -1562,7 +1597,7 @@ export function activate(context: vscode.ExtensionContext): void {
 			}
 		}),
 
-		vscode.commands.registerCommand('tarot.hooks.runManual', async (item?: { hook?: { action: { type: 'command' | 'agent'; command?: string; prompt?: string }; name: string; timeout: number } }) => {
+		vscode.commands.registerCommand('tarot.hooks.runManual', async (item?: { hook?: { action: { type: 'command' | 'agent'; command?: string; prompt?: string }; name: string; timeout: number; trigger?: HookTrigger } }) => {
 			const hook = item?.hook;
 			if (!hook) {
 				return;
@@ -1575,12 +1610,35 @@ export function activate(context: vscode.ExtensionContext): void {
 			if (!root) {
 				return;
 			}
+			let gitSnapshot: GitEventSnapshot | undefined;
+			if (hook.trigger && isGitHookTrigger(hook.trigger)) {
+				gitSnapshot = await gitReviewService.getGitEventSnapshot(root);
+				if (!gitSnapshot) {
+					vscode.window.showWarningMessage(vscode.l10n.t('Hook "{0}" ({1}) can only run inside a Git repository.', hook.name, hook.trigger));
+					return;
+				}
+			}
 			if (hook.action.type === 'agent' && hook.action.prompt) {
-				await agentPanelProvider.runBatchPrompt(hook.action.prompt, vscode.l10n.t('🪝 Hook: {0}', hook.name));
+				const promptText = hook.trigger && isGitHookTrigger(hook.trigger) && gitSnapshot
+					? expandGitHookPrompt(hook.action.prompt, hook.trigger, gitSnapshot)
+					: hook.action.prompt;
+				await agentPanelProvider.runBatchPrompt(promptText, vscode.l10n.t('🪝 Hook: {0}', hook.name));
 				return;
 			}
 			if (hook.action.type === 'command' && hook.action.command) {
-				const outcome = await permissionsService.createGatedRunCommand(outputChannel!)(hook.action.command, { cwd: root, hook_event_name: 'Manual' }, hook.timeout);
+				const runCtx = hook.trigger && isGitHookTrigger(hook.trigger) && gitSnapshot
+					? {
+						cwd: root,
+						hook_event_name: hook.trigger,
+						git_branch: gitSnapshot.branch,
+						git_remote: gitSnapshot.upstream,
+						git_head_sha: gitSnapshot.headSha,
+						git_changed_files: hook.trigger === 'on:pre-commit' && gitSnapshot.stagedFiles.length > 0
+							? gitSnapshot.stagedFiles
+							: gitSnapshot.changedFiles,
+					}
+					: { cwd: root, hook_event_name: 'Manual' };
+				const outcome = await permissionsService.createGatedRunCommand(outputChannel!)(hook.action.command, runCtx, hook.timeout);
 				if (outcome.kind === 'ok') {
 					outputChannel!.appendLine(`[Hooks] "${hook.name}" (manual): ${outcome.stdout || '(no output)'}`);
 					vscode.window.showInformationMessage(vscode.l10n.t('Hook "{0}" ran successfully.', hook.name));
@@ -1589,6 +1647,30 @@ export function activate(context: vscode.ExtensionContext): void {
 					vscode.window.showWarningMessage(vscode.l10n.t('Hook "{0}" failed: {1}', hook.name, message || vscode.l10n.t('unknown error')));
 				}
 			}
+		}),
+
+		vscode.commands.registerCommand('tarot.hooks.runGitEvent', async (triggerArg?: string) => {
+			if (!vscode.workspace.isTrusted) {
+				vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before running Git/PR hooks.'));
+				return;
+			}
+			const normalizedArg = typeof triggerArg === 'string' ? normalizeTrigger(triggerArg) : undefined;
+			let selectedTrigger: GitHookTrigger | undefined = normalizedArg && isGitHookTrigger(normalizedArg) ? normalizedArg : undefined;
+			if (!selectedTrigger) {
+				const picked = await vscode.window.showQuickPick(
+					[
+						{ label: 'on:pre-commit', description: vscode.l10n.t('Run hooks targeting staged changes before committing'), trigger: 'on:pre-commit' as GitHookTrigger },
+						{ label: 'on:push', description: vscode.l10n.t('Run hooks for branch push events'), trigger: 'on:push' as GitHookTrigger },
+						{ label: 'on:pull_request', description: vscode.l10n.t('Run hooks for Pull Request review / submission events'), trigger: 'on:pull_request' as GitHookTrigger },
+					],
+					{ title: vscode.l10n.t('Run Git / PR Automation Hooks') },
+				);
+				if (!picked) {
+					return;
+				}
+				selectedTrigger = picked.trigger;
+			}
+			await runGitEventAutomation(selectedTrigger, { headless: false, notifyIfNone: true });
 		}),
 
 		vscode.commands.registerCommand('tarot.permissions.openUserPermissions', async () => {
@@ -1773,8 +1855,95 @@ export function activate(context: vscode.ExtensionContext): void {
 		}
 	};
 
+	// Git / PR Event Automation Hooks (M6.26: `on:pre-commit`, `on:push`, `on:pull_request`) —
+	// strictly gated on `vscode.workspace.isTrusted` and a verified Git repository.
+	let lastGitSnapshot: GitEventSnapshot | undefined;
+	let lastObservedPushSha: string | undefined;
+
+	const runGitEventAutomation = async (
+		trigger: GitHookTrigger,
+		opts?: { readonly headless?: boolean; readonly prNumber?: number; readonly prBaseBranch?: string; readonly notifyIfNone?: boolean },
+	): Promise<boolean> => {
+		const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+		if (!root || !vscode.workspace.isTrusted) {
+			return true;
+		}
+		const snapshot = await gitReviewService.getGitEventSnapshot(root, {
+			prNumber: opts?.prNumber,
+			prBaseBranch: opts?.prBaseBranch,
+		});
+		if (!snapshot) {
+			if (opts?.notifyIfNone) {
+				vscode.window.showWarningMessage(vscode.l10n.t('Open a Git repository to run {0} hooks.', trigger));
+			}
+			return true;
+		}
+		const hooks = await hookEngine.discover(root, vscode.workspace.isTrusted);
+		const summary = await runGitEventHooks(hooks, trigger, root, snapshot, {
+			trusted: vscode.workspace.isTrusted,
+			isGitRepo: true,
+			runCommand: permissionsService.createGatedRunCommand(outputChannel!, { headless: opts?.headless === true }),
+		});
+		for (const w of summary.warnings) {
+			outputChannel!.appendLine(`[Hooks] "${w.hook.name}" (${trigger}): ${w.message}`);
+		}
+		for (const ctx of summary.contextAppend) {
+			outputChannel!.appendLine(`[Hooks] (${trigger}) ${ctx}`);
+		}
+		if (summary.blocked) {
+			const reason = summary.blockReason ?? vscode.l10n.t('Blocked by {0} hook.', trigger);
+			outputChannel!.appendLine(`[Hooks] ${trigger} blocked by "${summary.blockedBy?.name ?? 'hook'}": ${reason}`);
+			vscode.window.showWarningMessage(vscode.l10n.t('Git hook "{0}" ({1}) blocked the action: {2}', summary.blockedBy?.name ?? trigger, trigger, reason));
+			return false;
+		}
+		for (const action of summary.agentActions) {
+			await agentPanelProvider.runBatchPrompt(action.prompt, vscode.l10n.t('🪝 Hook ({0}): {1}', trigger, action.hook.name));
+		}
+		if (opts?.notifyIfNone) {
+			const ranCount = summary.contextAppend.length + summary.agentActions.length + summary.warnings.length;
+			if (ranCount === 0) {
+				vscode.window.showInformationMessage(vscode.l10n.t('No enabled hooks matched "{0}" on branch "{1}".', trigger, snapshot.branch || 'HEAD'));
+			} else if (summary.agentActions.length === 0) {
+				vscode.window.showInformationMessage(vscode.l10n.t('Git/PR hooks for "{0}" finished ({1} ran).', trigger, ranCount));
+			}
+		}
+		return true;
+	};
+
+	const seedGitSnapshotIfTrusted = async (): Promise<void> => {
+		const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+		if (!root || !vscode.workspace.isTrusted) {
+			return;
+		}
+		lastGitSnapshot = await gitReviewService.getGitEventSnapshot(root);
+	};
+
+	const handleRemoteRefChange = async (): Promise<void> => {
+		const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+		if (!root || !vscode.workspace.isTrusted) {
+			return;
+		}
+		const next = await gitReviewService.getGitEventSnapshot(root);
+		if (!next) {
+			return;
+		}
+		const pushed = detectGitPushTransition(lastGitSnapshot, next);
+		lastGitSnapshot = next;
+		if (pushed && next.headSha && next.headSha !== lastObservedPushSha) {
+			lastObservedPushSha = next.headSha;
+			await runGitEventAutomation('on:push', { headless: true });
+		}
+	};
+
+	void seedGitSnapshotIfTrusted();
+	const gitRemoteRefWatcher = vscode.workspace.createFileSystemWatcher('**/.git/refs/remotes/**');
+
 	context.subscriptions.push(
 		{ dispose: () => fileHookQueue.dispose() },
+		gitRemoteRefWatcher,
+		gitRemoteRefWatcher.onDidCreate(() => fileHookQueue.enqueue('GitPush:remotes', handleRemoteRefChange)),
+		gitRemoteRefWatcher.onDidChange(() => fileHookQueue.enqueue('GitPush:remotes', handleRemoteRefChange)),
+		vscode.workspace.onDidGrantWorkspaceTrust(() => { void seedGitSnapshotIfTrusted(); }),
 		vscode.workspace.onDidSaveTextDocument(doc => {
 			fileHookQueue.enqueue(`PostFileSave:${doc.uri.fsPath}`, () => runFileTriggerHooks('PostFileSave', doc.uri));
 		}),

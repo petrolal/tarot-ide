@@ -268,7 +268,7 @@
 | **M6.23** | **Telemetria Local de Sessão (Tokens, Custo por Turno e Timeline de Ferramentas)** | Claude Code + Cursor | P1 | `sessionStore.ts`, `compactionService.ts`, `panel.js` | ✅ Concluído |
 | **M6.24** | **Bugbot-Style PR Review Agent (Autofix via Background Agent)** | Cursor | P1 | `M6.1`, `gitReviewService.ts`, `M6.16b` | ✅ Concluído |
 | **M6.25** | **Background Agents via Gatilho Externo (`@tarot` em GitHub/Slack/Linear)** | Cursor | P1 | `M6.21`, `permissionsService.ts` | ✅ Concluído |
-| **M6.26** | **Automations por Evento de Git/PR (`on: push, pull_request`)** | Cursor | P1 | `M6.5`, `hookEngine.ts` | 📋 Planejado |
+| **M6.26** | **Automations por Evento de Git/PR (`on: push, pull_request`)** | Cursor | P1 | `M6.5`, `hookEngine.ts` | ✅ Concluído |
 | **M6.27** | **MCP Marketplace Interno de Workspace/Time** | Cursor | P2 | `mcpConfigService.ts` | 📋 Planejado |
 | **M6.28** | **Sign-In OAuth Diferido para MCP (Non-Blocking Auth)** | Kiro | P2 | `mcpConfigService.ts` | 📋 Planejado |
 | **M6.29** | **Memória Persistente por Sub-Agente (Formato Steering)** | Kiro | P1 | `subagentManager.ts`, `steeringService.ts` | 📋 Planejado |
@@ -798,7 +798,11 @@ Estender o motor de Hooks (`M6.5`) para suportar gatilhos declarativos em evento
 - `[MODIFY]` `extensions/tarot-core/src/test/hookEngine.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] Novos triggers `on: push` / `on: pull_request` / `on: pre-commit` suportados no schema `v1` e no editor visual de Hooks, disparando apenas em repositórios Git confiáveis (`vscode.workspace.isTrusted`).
+- [x] Novos triggers `on: push` / `on: pull_request` / `on: pre-commit` suportados no schema `v1` e no editor visual de Hooks, disparando apenas em repositórios Git confiáveis (`vscode.workspace.isTrusted`).
+  - `hooks/hookTypes.ts`: novos triggers canônicos `on:pre-commit`, `on:push`, `on:pull_request` (`GitHookTrigger`, `GIT_HOOK_TRIGGERS`, `isGitHookTrigger`) com normalização de aliases espaçados/bare (`on: push`, `push`, `GitPush`, `on: pull_request`, `pull_request`, `GitPullRequest`, `on: pre-commit`, `pre-commit`, `GitPreCommit`).
+  - `hooks/hookRunner.ts` & `hooks/hookEngine.ts`: `HookRunContext` inclui metadados Git/PR (`git_branch`, `git_remote`, `git_head_sha`, `git_changed_files`, `pr_number`, `pr_base_branch`) enviados via STDIN; `selectHooksForGitEvent` casa `matcher` contra branch, upstream ou arquivos alterados/staged; `expandGitHookPrompt` expande `{{branch}}`/`{{remote}}`/`{{sha}}`/`{{files}}`/`{{event}}`/`{{pr}}` com replacer funcional seguro; `detectGitPushTransition` detecta avanço do ref remoto até `HEAD`; `runGitEventHooks` impõe `trusted === true && isGitRepo === true` em profundidade.
+  - `git/gitReviewService.ts`, `views/visualConfigEditors.ts`, `commands/nlConfigGenerator.ts`, `extension.ts`, `package.json`: `isGitRepository`/`getGitEventSnapshot`, dropdown + placeholder dinâmico no editor visual de Hooks, suporte em linguagem natural (`M6.5`), comando `tarot.hooks.runGitEvent`, disparo automático de `on:push` (watcher debounced em `.git/refs/remotes/**` + pós-`pushAutofixAndUpdatePr`) e `on:pull_request` (`prePrReview`/`generatePrReport`/`pushAutofixAndUpdatePr`), sempre bloqueando em workspaces não confiáveis ou fora de repositórios Git.
+  - Coberto por `hookTypes.test.ts` e `hookEngine.test.ts` (339/339 testes verdes).
 
 ---
 

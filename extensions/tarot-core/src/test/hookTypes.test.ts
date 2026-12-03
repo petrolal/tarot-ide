@@ -5,13 +5,29 @@
 
 import * as assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { normalizeTrigger, parseHookFile } from '../hooks/hookTypes';
+import { isGitHookTrigger, normalizeTrigger, parseHookFile } from '../hooks/hookTypes';
 
 describe('hookTypes', () => {
-	it('normalizes known triggers and their aliases', () => {
+	it('normalizes known triggers and their aliases (including M6.26 Git/PR triggers)', () => {
 		assert.equal(normalizeTrigger('PostFileSave'), 'PostFileSave');
 		assert.equal(normalizeTrigger('UserPromptSubmit'), 'PromptSubmit');
 		assert.equal(normalizeTrigger('AgentStop'), 'Stop');
+		assert.equal(normalizeTrigger('on:push'), 'on:push');
+		assert.equal(normalizeTrigger('on: push'), 'on:push');
+		assert.equal(normalizeTrigger('push'), 'on:push');
+		assert.equal(normalizeTrigger('GitPush'), 'on:push');
+		assert.equal(normalizeTrigger('on:pull_request'), 'on:pull_request');
+		assert.equal(normalizeTrigger('on: pull_request'), 'on:pull_request');
+		assert.equal(normalizeTrigger('pull_request'), 'on:pull_request');
+		assert.equal(normalizeTrigger('GitPullRequest'), 'on:pull_request');
+		assert.equal(normalizeTrigger('on:pre-commit'), 'on:pre-commit');
+		assert.equal(normalizeTrigger('on: pre-commit'), 'on:pre-commit');
+		assert.equal(normalizeTrigger('pre-commit'), 'on:pre-commit');
+		assert.equal(normalizeTrigger('GitPreCommit'), 'on:pre-commit');
+		assert.equal(isGitHookTrigger('on:push'), true);
+		assert.equal(isGitHookTrigger('on:pull_request'), true);
+		assert.equal(isGitHookTrigger('on:pre-commit'), true);
+		assert.equal(isGitHookTrigger('PostFileSave'), false);
 		assert.equal(normalizeTrigger('NotARealTrigger'), undefined);
 	});
 

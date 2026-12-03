@@ -8,7 +8,94 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { sanitizeSlug } from '../common/ids';
 import { HookRunContext, runHookCommand } from './hookRunner';
-import { HookDefinition, HookTrigger, parseHookFile } from './hookTypes';
+import { GitHookTrigger, HookDefinition, HookTrigger, parseHookFile } from './hookTypes';
+
+/**
+ * Snapshot of a Git repository's state used by Git/PR automation hooks (`M6.26`).
+ * Pure data structure — constructed by `TarotGitReviewService` and tested directly in unit tests.
+ */
+export interface GitEventSnapshot {
+	readonly branch: string;
+	readonly headSha: string;
+	readonly upstream?: string;
+	readonly upstreamSha?: string;
+	readonly changedFiles: readonly string[];
+	readonly stagedFiles: readonly string[];
+	readonly prNumber?: number;
+	readonly prBaseBranch?: string;
+}
+
+/**
+ * Detects whether the remote tracking ref (`upstreamSha`) just advanced to match local `HEAD`,
+ * indicating that a `git push` completed between `prev` and `next` (M6.26). Pure — unit-testable.
+ */
+export function detectGitPushTransition(prev: GitEventSnapshot | undefined, next: GitEventSnapshot): boolean {
+	if (!prev || !next.headSha || !next.upstreamSha) {
+		return false;
+	}
+	if (next.upstreamSha !== next.headSha) {
+		return false;
+	}
+	return prev.upstreamSha !== next.upstreamSha;
+}
+
+/**
+ * Selects enabled Git/PR hooks for `trigger`, matching an optional `matcher` regex against the
+ * current branch, upstream ref, or any relevant changed/staged file path (M6.26). Pure.
+ */
+export function selectHooksForGitEvent(
+	hooks: readonly HookDefinition[],
+	trigger: GitHookTrigger,
+	snapshot: GitEventSnapshot,
+): HookDefinition[] {
+	const files = trigger === 'on:pre-commit' && snapshot.stagedFiles.length > 0
+		? snapshot.stagedFiles
+		: snapshot.changedFiles;
+	const candidates = [
+		snapshot.branch,
+		...(snapshot.upstream ? [snapshot.upstream] : []),
+		...files,
+	].filter(Boolean);
+
+	return hooks.filter(hook => {
+		if (!hook.enabled || hook.trigger !== trigger) {
+			return false;
+		}
+		if (!hook.matcher) {
+			return true;
+		}
+		try {
+			const re = new RegExp(hook.matcher, 'i');
+			return candidates.some(c => re.test(c));
+		} catch {
+			return false;
+		}
+	});
+}
+
+/**
+ * Expands Git/PR template variables (`{{branch}}`, `{{remote}}`, `{{sha}}`, `{{files}}`,
+ * `{{event}}`, `{{pr}}`) inside an `agent` hook prompt using functional replacers so `$`
+ * sequences in branch names or file paths are never interpreted as regex replacement patterns.
+ */
+export function expandGitHookPrompt(
+	prompt: string,
+	trigger: GitHookTrigger,
+	snapshot: GitEventSnapshot,
+): string {
+	const files = trigger === 'on:pre-commit' && snapshot.stagedFiles.length > 0
+		? snapshot.stagedFiles
+		: snapshot.changedFiles;
+	const vars: Record<string, string> = {
+		branch: snapshot.branch,
+		remote: snapshot.upstream ?? '',
+		sha: snapshot.headSha,
+		files: files.join(', '),
+		event: trigger,
+		pr: snapshot.prNumber !== undefined ? String(snapshot.prNumber) : '',
+	};
+	return prompt.replace(/\{\{(branch|remote|sha|files|event|pr)\}\}/g, (_match, key: string) => vars[key] ?? '');
+}
 
 /** Maximum hook stdout length kept inline in context before offloading full output to `.tarot/hooks/output/` (M6.14). */
 export const MAX_INLINE_HOOK_OUTPUT_CHARS = 3000;
@@ -194,6 +281,85 @@ export async function runHooksForTrigger(
 		if (outcome.kind === 'ok' && outcome.stdout) {
 			const formatted = await persistLongHookOutputIfNeeded(context.cwd, hook.name, outcome.stdout, {
 				maxInlineChars: options?.maxInlineOutputChars,
+			});
+			contextAppend.push(`[Hook: ${hook.name}]\n${formatted.text}`);
+		} else if (outcome.kind === 'warn') {
+			warnings.push({ hook, message: outcome.stderr || `Hook "${hook.name}" exited with code ${outcome.exitCode}.` });
+		} else if (outcome.kind === 'timeout') {
+			warnings.push({ hook, message: `Hook "${hook.name}" timed out after ${hook.timeout}s.` });
+		}
+	}
+
+	return { blocked: false, contextAppend, agentActions, warnings };
+}
+
+/**
+ * Executes Git/PR automation hooks (`on:pre-commit`, `on:push`, `on:pull_request`) in a serial
+ * queue (M6.26). Enforces BOTH `trusted === true` and `isGitRepo === true` as defense in depth
+ * (AGENTS.md §2d, TD-16) — never fires in untrusted workspaces or non-Git directories.
+ */
+export async function runGitEventHooks(
+	hooks: readonly HookDefinition[],
+	trigger: GitHookTrigger,
+	cwd: string,
+	snapshot: GitEventSnapshot,
+	options: {
+		readonly trusted: boolean;
+		readonly isGitRepo: boolean;
+		readonly runCommand?: typeof runHookCommand;
+		readonly maxInlineOutputChars?: number;
+	},
+): Promise<HookRunSummary> {
+	if (!options.trusted || !options.isGitRepo) {
+		return EMPTY_SUMMARY;
+	}
+	const selected = selectHooksForGitEvent(hooks, trigger, snapshot);
+	if (selected.length === 0) {
+		return EMPTY_SUMMARY;
+	}
+
+	const runCommand = options.runCommand ?? runHookCommand;
+	const relevantFiles = trigger === 'on:pre-commit' && snapshot.stagedFiles.length > 0
+		? snapshot.stagedFiles
+		: snapshot.changedFiles;
+	const runContext: HookRunContext = {
+		hook_event_name: trigger,
+		cwd,
+		git_branch: snapshot.branch,
+		git_remote: snapshot.upstream,
+		git_head_sha: snapshot.headSha,
+		git_changed_files: relevantFiles,
+		pr_number: snapshot.prNumber,
+		pr_base_branch: snapshot.prBaseBranch,
+	};
+
+	const contextAppend: string[] = [];
+	const agentActions: HookAgentAction[] = [];
+	const warnings: HookRunWarning[] = [];
+
+	for (const hook of selected) {
+		if (hook.action.type === 'agent') {
+			const prompt = hook.action.prompt ?? '';
+			agentActions.push({ hook, prompt: expandGitHookPrompt(prompt, trigger, snapshot) });
+			continue;
+		}
+		if (!hook.action.command) {
+			continue;
+		}
+		const outcome = await runCommand(hook.action.command, runContext, hook.timeout);
+		if (outcome.kind === 'block') {
+			return {
+				blocked: true,
+				blockedBy: hook,
+				blockReason: outcome.stderr || `Hook "${hook.name}" denied this action (exit 2).`,
+				contextAppend,
+				agentActions,
+				warnings,
+			};
+		}
+		if (outcome.kind === 'ok' && outcome.stdout) {
+			const formatted = await persistLongHookOutputIfNeeded(cwd, hook.name, outcome.stdout, {
+				maxInlineChars: options.maxInlineOutputChars,
 			});
 			contextAppend.push(`[Hook: ${hook.name}]\n${formatted.text}`);
 		} else if (outcome.kind === 'warn') {

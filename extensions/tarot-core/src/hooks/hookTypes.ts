@@ -6,8 +6,25 @@
 import { migrateLegacyHookFile } from './hookMigration';
 
 /**
+ * Git / PR event triggers added in M6.26 (`on:pre-commit`, `on:push`, `on:pull_request`).
+ * Spaced spellings like `"on: push"` and bare aliases (`"push"`, `"GitPush"`, etc.) normalize
+ * to these canonical values via {@link normalizeTrigger}.
+ */
+export type GitHookTrigger =
+	| 'on:pre-commit'
+	| 'on:push'
+	| 'on:pull_request';
+
+export const GIT_HOOK_TRIGGERS: readonly GitHookTrigger[] = [
+	'on:pre-commit',
+	'on:push',
+	'on:pull_request',
+];
+
+/**
  * Canonical trigger names of the `v1` Agent Hooks schema. `PromptSubmit`/`Stop` are the
- * canonical spellings; `UserPromptSubmit`/`AgentStop` are accepted aliases (see {@link TRIGGER_ALIASES}).
+ * canonical spellings; `UserPromptSubmit`/`AgentStop` and spaced `on: <git-event>` forms
+ * are accepted aliases (see {@link TRIGGER_ALIASES}).
  */
 export type HookTrigger =
 	| 'PromptSubmit'
@@ -24,21 +41,49 @@ export type HookTrigger =
 	| 'PostFileSave'
 	| 'PostFileDelete'
 	| 'PreTaskExecution'
-	| 'PostTaskExecution';
+	| 'PostTaskExecution'
+	| GitHookTrigger;
+
+export function isGitHookTrigger(trigger: HookTrigger): trigger is GitHookTrigger {
+	return trigger === 'on:pre-commit' || trigger === 'on:push' || trigger === 'on:pull_request';
+}
 
 const KNOWN_TRIGGERS = new Set<string>([
 	'PromptSubmit', 'Stop', 'SubagentStop', 'SessionStart', 'SessionEnd', 'PreCompaction', 'PostCompaction',
 	'PreToolUse', 'PostToolUse', 'PermissionRequest', 'PostFileCreate', 'PostFileSave',
 	'PostFileDelete', 'PreTaskExecution', 'PostTaskExecution',
+	...GIT_HOOK_TRIGGERS,
 ]);
 
 const TRIGGER_ALIASES: Record<string, HookTrigger> = {
 	UserPromptSubmit: 'PromptSubmit',
 	AgentStop: 'Stop',
+	// Git / PR automation triggers (M6.26)
+	'on:pre-commit': 'on:pre-commit',
+	'pre-commit': 'on:pre-commit',
+	pre_commit: 'on:pre-commit',
+	'git:pre-commit': 'on:pre-commit',
+	GitPreCommit: 'on:pre-commit',
+	PreCommit: 'on:pre-commit',
+	'on:push': 'on:push',
+	push: 'on:push',
+	'git:push': 'on:push',
+	GitPush: 'on:push',
+	PrePush: 'on:push',
+	PostPush: 'on:push',
+	'on:pull_request': 'on:pull_request',
+	pull_request: 'on:pull_request',
+	'pull-request': 'on:pull_request',
+	pr: 'on:pull_request',
+	'git:pull_request': 'on:pull_request',
+	GitPullRequest: 'on:pull_request',
+	PullRequest: 'on:pull_request',
 };
 
 export function normalizeTrigger(raw: string): HookTrigger | undefined {
-	const aliased = TRIGGER_ALIASES[raw] ?? raw;
+	const trimmed = raw.trim();
+	const compact = trimmed.replace(/^on:\s+/i, 'on:');
+	const aliased = TRIGGER_ALIASES[compact] ?? TRIGGER_ALIASES[compact.toLowerCase()] ?? compact;
 	return KNOWN_TRIGGERS.has(aliased) ? (aliased as HookTrigger) : undefined;
 }
 

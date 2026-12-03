@@ -9,6 +9,7 @@ import * as vscode from 'vscode';
 import { execSimple, resolveBinaryPath } from '../agents/processRunner';
 import { AgentRuntimeManager } from '../agents/runtimeManager';
 import { getTarotConfig } from '../config/tarotConfig';
+import { GitEventSnapshot } from '../hooks/hookEngine';
 import { computeDiffHunks } from '../review/diffHunkEngine';
 import { ReviewFileHunkContext } from '../review/prReviewAgent';
 
@@ -38,6 +39,56 @@ export class TarotGitHeadContentProvider implements vscode.TextDocumentContentPr
 }
 
 export class TarotGitReviewService {
+	/** Returns `true` when `cwd` is inside a valid Git working tree (safe `spawn` with `shell: false`). */
+	async isGitRepository(cwd: string): Promise<boolean> {
+		const gitBin = await resolveBinaryPath('git');
+		if (!gitBin) {
+			return false;
+		}
+		const res = await execSimple(gitBin, ['-C', cwd, 'rev-parse', '--is-inside-work-tree'], 4000).catch(() => undefined);
+		return res?.exitCode === 0 && res.stdout.trim() === 'true';
+	}
+
+	/**
+	 * Collects current Git branch, HEAD SHA, upstream ref/SHA, staged files, and changed files
+	 * for M6.26 Git/PR automation hooks. Returns `undefined` outside a Git repository.
+	 */
+	async getGitEventSnapshot(cwd: string, extras?: { readonly prNumber?: number; readonly prBaseBranch?: string }): Promise<GitEventSnapshot | undefined> {
+		const gitBin = await resolveBinaryPath('git');
+		if (!gitBin) {
+			return undefined;
+		}
+		const insideRes = await execSimple(gitBin, ['-C', cwd, 'rev-parse', '--is-inside-work-tree'], 4000).catch(() => undefined);
+		if (insideRes?.exitCode !== 0 || insideRes.stdout.trim() !== 'true') {
+			return undefined;
+		}
+
+		const [branchRes, headRes, upstreamRes, upstreamShaRes, stagedRes, changed] = await Promise.all([
+			execSimple(gitBin, ['-C', cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], 4000).catch(() => undefined),
+			execSimple(gitBin, ['-C', cwd, 'rev-parse', 'HEAD'], 4000).catch(() => undefined),
+			execSimple(gitBin, ['-C', cwd, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], 4000).catch(() => undefined),
+			execSimple(gitBin, ['-C', cwd, 'rev-parse', '@{u}'], 4000).catch(() => undefined),
+			execSimple(gitBin, ['-C', cwd, 'diff', '--cached', '--name-only'], 6000).catch(() => undefined),
+			this.getChangedFiles(cwd).catch(() => []),
+		]);
+
+		const stagedFiles = stagedRes?.exitCode === 0
+			? stagedRes.stdout.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
+			: [];
+		const changedFiles = Array.from(new Set([...stagedFiles, ...changed.map(f => f.relativePath)]));
+
+		return {
+			branch: branchRes?.exitCode === 0 ? branchRes.stdout.trim() : '',
+			headSha: headRes?.exitCode === 0 ? headRes.stdout.trim() : '',
+			upstream: upstreamRes?.exitCode === 0 && upstreamRes.stdout.trim() ? upstreamRes.stdout.trim() : undefined,
+			upstreamSha: upstreamShaRes?.exitCode === 0 && upstreamShaRes.stdout.trim() ? upstreamShaRes.stdout.trim() : undefined,
+			changedFiles,
+			stagedFiles,
+			prNumber: extras?.prNumber,
+			prBaseBranch: extras?.prBaseBranch,
+		};
+	}
+
 	async getChangedFiles(cwd: string): Promise<ChangedFileInfo[]> {
 		const gitBin = await resolveBinaryPath('git');
 		if (!gitBin) {

@@ -8,8 +8,20 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, it } from 'node:test';
-import { KeyedHookQueue, MAX_INLINE_HOOK_OUTPUT_CHARS, persistLongHookOutputIfNeeded, runHooksForTrigger, selectHooksForTrigger, TarotHookEngine } from '../hooks/hookEngine';
-import { HookCommandOutcome } from '../hooks/hookRunner';
+import {
+	detectGitPushTransition,
+	expandGitHookPrompt,
+	GitEventSnapshot,
+	KeyedHookQueue,
+	MAX_INLINE_HOOK_OUTPUT_CHARS,
+	persistLongHookOutputIfNeeded,
+	runGitEventHooks,
+	runHooksForTrigger,
+	selectHooksForGitEvent,
+	selectHooksForTrigger,
+	TarotHookEngine,
+} from '../hooks/hookEngine';
+import { HookCommandOutcome, HookRunContext } from '../hooks/hookRunner';
 import { HookDefinition, parseHookFile } from '../hooks/hookTypes';
 
 function makeHook(overrides: Partial<HookDefinition>): HookDefinition {
@@ -279,5 +291,104 @@ describe('hookEngine M6.14 (long output offload) & M6.14b (SubagentStop)', () =>
 		);
 		assert.equal(matching.contextAppend.length, 1);
 		assert.match(matching.contextAppend[0], /validated-by-hook/);
+	});
+});
+
+describe('hookEngine M6.26 (Git/PR event automations: on:pre-commit, on:push, on:pull_request)', () => {
+	const baseSnapshot: GitEventSnapshot = {
+		branch: 'release/v2',
+		headSha: 'abc1234',
+		upstream: 'origin/release/v2',
+		upstreamSha: 'abc1234',
+		changedFiles: ['src/app.ts', 'README.md'],
+		stagedFiles: ['src/staged.ts'],
+		prNumber: 42,
+		prBaseBranch: 'tarot-main',
+	};
+
+	it('parses spaced and canonical Git/PR triggers and matches against branch, upstream, or changed/staged files', () => {
+		const raw = {
+			version: 'v1',
+			hooks: [
+				{ name: 'release-push', trigger: 'on: push', matcher: '^release/', action: { type: 'command', command: 'echo release' } },
+				{ name: 'main-only-push', trigger: 'on:push', matcher: '^main$', action: { type: 'command', command: 'echo main' } },
+				{ name: 'staged-ts-precommit', trigger: 'on: pre-commit', matcher: 'staged\\.ts$', action: { type: 'command', command: 'pnpm test' } },
+				{ name: 'pr-review', trigger: 'on: pull_request', action: { type: 'agent', prompt: 'Revise PR #{{pr}} na branch {{branch}} ({{sha}}): {{files}}' } },
+			],
+		};
+		const parsed = parseHookFile(raw, '/ws/.tarot/hooks/git.json', 'workspace');
+		assert.equal(parsed.errors.length, 0);
+		assert.equal(parsed.hooks.length, 4);
+		assert.deepEqual(parsed.hooks.map(h => h.trigger), ['on:push', 'on:push', 'on:pre-commit', 'on:pull_request']);
+
+		assert.deepEqual(selectHooksForGitEvent(parsed.hooks, 'on:push', baseSnapshot).map(h => h.name), ['release-push']);
+		assert.deepEqual(selectHooksForGitEvent(parsed.hooks, 'on:pre-commit', baseSnapshot).map(h => h.name), ['staged-ts-precommit']);
+		assert.deepEqual(selectHooksForGitEvent(parsed.hooks, 'on:pull_request', baseSnapshot).map(h => h.name), ['pr-review']);
+	});
+
+	it('never executes Git/PR hooks in untrusted workspaces or non-Git directories', async () => {
+		const hooks = [makeHook({ name: 'push-gate', trigger: 'on:push' })];
+		let calls = 0;
+		const spy = async (): Promise<HookCommandOutcome> => { calls++; return { kind: 'ok', stdout: 'ran' }; };
+
+		const untrusted = await runGitEventHooks(hooks, 'on:push', '/ws', baseSnapshot, { trusted: false, isGitRepo: true, runCommand: spy });
+		assert.equal(untrusted.blocked, false);
+		assert.equal(untrusted.contextAppend.length, 0);
+		assert.equal(calls, 0);
+
+		const nonGit = await runGitEventHooks(hooks, 'on:push', '/ws', baseSnapshot, { trusted: true, isGitRepo: false, runCommand: spy });
+		assert.equal(nonGit.blocked, false);
+		assert.equal(nonGit.contextAppend.length, 0);
+		assert.equal(calls, 0);
+	});
+
+	it('passes Git/PR metadata on HookRunContext, blocks on exit 2, and expands agent prompt templates safely', async () => {
+		const hooks = [
+			makeHook({ name: 'pr-cmd', trigger: 'on:pull_request', action: { type: 'command', command: 'pnpm test' } }),
+			makeHook({ name: 'pr-agent', trigger: 'on:pull_request', action: { type: 'agent', prompt: 'PR #{{pr}} em {{branch}} ({{sha}}) arquivos={{files}}' } }),
+		];
+		const seenContexts: HookRunContext[] = [];
+		const okSummary = await runGitEventHooks(hooks, 'on:pull_request', '/ws', baseSnapshot, {
+			trusted: true,
+			isGitRepo: true,
+			runCommand: async (_cmd, ctx) => {
+				seenContexts.push(ctx);
+				return { kind: 'ok', stdout: 'tests green' };
+			},
+		});
+		assert.equal(okSummary.blocked, false);
+		assert.equal(seenContexts.length, 1);
+		assert.equal(seenContexts[0].hook_event_name, 'on:pull_request');
+		assert.equal(seenContexts[0].git_branch, 'release/v2');
+		assert.equal(seenContexts[0].git_head_sha, 'abc1234');
+		assert.equal(seenContexts[0].pr_number, 42);
+		assert.deepEqual(seenContexts[0].git_changed_files, ['src/app.ts', 'README.md']);
+		assert.equal(okSummary.agentActions.length, 1);
+		assert.equal(okSummary.agentActions[0].prompt, 'PR #42 em release/v2 (abc1234) arquivos=src/app.ts, README.md');
+
+		// Special `$` characters in branch/file names are preserved literally (no regex replacement corruption).
+		const dollarPrompt = expandGitHookPrompt('Branch {{branch}}', 'on:push', { ...baseSnapshot, branch: 'feat/$&_test' });
+		assert.equal(dollarPrompt, 'Branch feat/$&_test');
+
+		// Exit 2 blocks and prevents later hooks from running.
+		const blocked = await runGitEventHooks(hooks, 'on:pull_request', '/ws', baseSnapshot, {
+			trusted: true,
+			isGitRepo: true,
+			runCommand: async () => ({ kind: 'block', stderr: 'lint failed' }),
+		});
+		assert.equal(blocked.blocked, true);
+		assert.equal(blocked.blockedBy?.name, 'pr-cmd');
+		assert.equal(blocked.agentActions.length, 0);
+	});
+
+	it('detects a Git push transition only when upstreamSha advances to match headSha', () => {
+		const beforePush: GitEventSnapshot = { ...baseSnapshot, headSha: 'new111', upstreamSha: 'old000' };
+		const afterPush: GitEventSnapshot = { ...baseSnapshot, headSha: 'new111', upstreamSha: 'new111' };
+		const stillBehind: GitEventSnapshot = { ...baseSnapshot, headSha: 'new222', upstreamSha: 'old000' };
+
+		assert.equal(detectGitPushTransition(undefined, afterPush), false);
+		assert.equal(detectGitPushTransition(beforePush, afterPush), true);
+		assert.equal(detectGitPushTransition(afterPush, afterPush), false);
+		assert.equal(detectGitPushTransition(beforePush, stillBehind), false);
 	});
 });

@@ -73,6 +73,7 @@
 	"command.steering.generate.title": "Generate Project Steering Documents",
 	"command.steering.importExternalRules.title": "Import External Rules (CLAUDE.md / Cursor / Windsurf) to Steering",
 	"command.hooks.create.title": "New Agent Hook",
+	"command.hooks.runGitEvent.title": "Run Git/PR Event Hooks (pre-commit / push / pull_request)",
 	"command.skills.import.title": "Import Skill (Folder or Git URL)",
 	"command.mcp.openConfig.title": "Open MCP Configuration (mcp.json)",
 	"command.agents.createCustom.title": "New Custom Agent",

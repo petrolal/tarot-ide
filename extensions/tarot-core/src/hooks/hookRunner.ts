@@ -12,6 +12,13 @@ export interface HookRunContext {
 	readonly file_path?: string;
 	readonly tool_name?: string;
 	readonly user_prompt?: string;
+	/** Git / PR automation metadata populated for `on:pre-commit`, `on:push` and `on:pull_request` (M6.26). */
+	readonly git_branch?: string;
+	readonly git_remote?: string;
+	readonly git_head_sha?: string;
+	readonly git_changed_files?: readonly string[];
+	readonly pr_number?: number;
+	readonly pr_base_branch?: string;
 	/** Extra trigger-specific fields (e.g. Spec task info) merged into the STDIN JSON verbatim. */
 	readonly extra?: Readonly<Record<string, unknown>>;
 }

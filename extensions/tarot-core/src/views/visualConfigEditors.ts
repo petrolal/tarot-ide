@@ -8,7 +8,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { HookDefinition, HookTrigger } from '../hooks/hookTypes';
+import { GIT_HOOK_TRIGGERS, HookDefinition, HookTrigger, normalizeTrigger } from '../hooks/hookTypes';
 import { TarotMcpConfigService } from '../mcp/mcpConfigService';
 import { isValidCronExpression } from '../schedule/cronParser';
 import { ScheduledJobDefinition, TarotScheduleService } from '../schedule/scheduleService';
@@ -18,6 +18,7 @@ const HOOK_TRIGGERS: readonly HookTrigger[] = [
 	'PostFileSave',
 	'PostFileCreate',
 	'PostFileDelete',
+	...GIT_HOOK_TRIGGERS,
 	'PreToolUse',
 	'PostToolUse',
 	'PromptSubmit',
@@ -139,7 +140,7 @@ export class TarotHookVisualEditorPanel implements vscode.Disposable {
 				target.name = typeof data.name === 'string' && data.name.trim() ? data.name.trim() : hook.name;
 				target.description = typeof data.description === 'string' ? data.description.trim() : '';
 				target.enabled = data.enabled === true;
-				target.trigger = typeof data.trigger === 'string' ? data.trigger : hook.trigger;
+				target.trigger = typeof data.trigger === 'string' ? (normalizeTrigger(data.trigger) ?? hook.trigger) : hook.trigger;
 				const matcher = typeof data.matcher === 'string' ? data.matcher.trim() : '';
 				if (matcher) {
 					target.matcher = matcher;
@@ -260,7 +261,13 @@ window.addEventListener('message', ev => {
 		if (tr === h.trigger) o.selected = true;
 		trigSel.appendChild(o);
 	}
-	const matcherIn = document.createElement('input'); matcherIn.value = h.matcher || ''; matcherIn.placeholder = '\\\\.(ts|tsx)$';
+	const matcherIn = document.createElement('input'); matcherIn.value = h.matcher || '';
+	const updateMatcherPlaceholder = () => {
+		const isGitTrigger = trigSel.value === 'on:pre-commit' || trigSel.value === 'on:push' || trigSel.value === 'on:pull_request';
+		matcherIn.placeholder = isGitTrigger ? '^(main|release/.*)$ or \\\\.(ts|tsx)$' : '\\\\.(ts|tsx)$';
+	};
+	updateMatcherPlaceholder();
+	trigSel.addEventListener('change', updateMatcherPlaceholder);
 	const timeoutIn = document.createElement('input'); timeoutIn.type = 'number'; timeoutIn.value = String(h.timeout || 60);
 	const actTypeSel = document.createElement('select');
 	for (const t of ['agent', 'command']) {
@@ -1075,8 +1082,8 @@ export class TarotHookCustomEditorProvider implements vscode.CustomTextEditorPro
 				const obj = Array.isArray(raw.hooks) && raw.hooks[0] ? raw.hooks[0] : raw;
 				const actionObj = (obj.action && typeof obj.action === 'object' ? obj.action : {}) as Record<string, unknown>;
 				const actionType = actionObj.type === 'command' ? 'command' : 'agent';
-				const trigger = typeof obj.trigger === 'string' && (HOOK_TRIGGERS as readonly string[]).includes(obj.trigger)
-					? obj.trigger as HookTrigger
+				const trigger = typeof obj.trigger === 'string'
+					? (normalizeTrigger(obj.trigger) ?? 'PostFileSave')
 					: 'PostFileSave';
 				return {
 					id: typeof obj.id === 'string' && obj.id ? obj.id : fallbackName,
@@ -1133,7 +1140,7 @@ export class TarotHookCustomEditorProvider implements vscode.CustomTextEditorPro
 						target.name = typeof m.name === 'string' && m.name.trim() ? m.name.trim() : current.name;
 						target.description = typeof m.description === 'string' ? m.description.trim() : '';
 						target.enabled = m.enabled === true;
-						target.trigger = typeof m.trigger === 'string' ? m.trigger : current.trigger;
+						target.trigger = typeof m.trigger === 'string' ? (normalizeTrigger(m.trigger) ?? current.trigger) : current.trigger;
 						const matcher = typeof m.matcher === 'string' ? m.matcher.trim() : '';
 						if (matcher) {
 							target.matcher = matcher;

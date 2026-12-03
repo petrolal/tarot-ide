@@ -60,7 +60,8 @@ export function buildNlHookPrompt(description: string): string {
 		'}',
 		'```',
 		'',
-		'Triggers válidos: `PostFileCreate`, `PostFileSave`, `PostFileDelete`, `PromptSubmit`, `Stop`, `SubagentStop`, `PreToolUse`, `PostToolUse`, `PermissionRequest`, `SessionStart`, `SessionEnd`, `PreCompaction`, `PostCompaction`, `PreTaskExecution`, `PostTaskExecution`.',
+		'Triggers válidos: `PostFileCreate`, `PostFileSave`, `PostFileDelete`, `on:pre-commit`, `on:push`, `on:pull_request`, `PromptSubmit`, `Stop`, `SubagentStop`, `PreToolUse`, `PostToolUse`, `PermissionRequest`, `SessionStart`, `SessionEnd`, `PreCompaction`, `PostCompaction`, `PreTaskExecution`, `PostTaskExecution`.',
+		'Para triggers Git/PR (`on:pre-commit`, `on:push`, `on:pull_request`), `matcher` (opcional) é testado contra o nome da branch, upstream ou caminhos de arquivos alterados, e prompts podem usar `{{branch}}`, `{{sha}}`, `{{files}}`, `{{remote}}` e `{{pr}}`.',
 		'Para `action.type: "agent"`, forneça `"prompt"` (em PT-BR) em vez de `"command"`.',
 		'Retorne somente o JSON.',
 	].join('\n');
