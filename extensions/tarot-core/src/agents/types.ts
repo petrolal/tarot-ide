@@ -252,6 +252,8 @@ export interface AgentSession {
 	repoRoot?: string;
 	worktreePath?: string;
 	worktreeBranch?: string;
+	/** Active reusable Output Style ID for this session (`M6.32`, `.tarot/steering/output-styles/<id>.md`). */
+	outputStyleId?: string;
 	parkedApprovals?: number;
 	messages: SessionMessage[];
 }

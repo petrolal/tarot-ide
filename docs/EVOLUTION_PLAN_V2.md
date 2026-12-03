@@ -274,7 +274,7 @@
 | **M6.29** | **Memória Persistente por Sub-Agente (Formato Steering)** | Kiro | P1 | `subagentManager.ts`, `steeringService.ts` | ✅ Concluído |
 | **M6.30** | **Resumo Automático de Sessão sem Gatilho Manual** | Claude Code | P0 | `M6.13`, `compactionService.ts` | ✅ Concluído |
 | **M6.31** | **Sincronização de Estado de Sessão entre Múltiplas Janelas** | Kiro | P2 | `sessionStore.ts`, `agentPanelView.ts` | 📋 Planejado |
-| **M6.32** | **Output Styles — Personas de Resposta Reutilizáveis** | Claude Code | P1 | `steeringService.ts`, `M6.2` | 📋 Planejado |
+| **M6.32** | **Output Styles — Personas de Resposta Reutilizáveis** | Claude Code | P1 | `steeringService.ts`, `M6.2` | ✅ Concluído |
 | **M6.33** | **Safe Mode (Boot de Emergência sem AGENTS.md/Hooks/MCP/Skills)** | Claude Code | P1 | `extension.ts`, `permissionsService.ts` | 📋 Planejado |
 | **M6.34** | **Modo Acessibilidade (Plain-Text / Screen Reader) no Painel Agêntico** | Claude Code | P2 | `agentPanelView.ts`, `panel.js` | 📋 Planejado |
 
@@ -898,8 +898,10 @@ Suportar estilos de saída nomeados e intercambiáveis (ex.: `concise`, `teachin
 - `[NEW]` `extensions/tarot-core/src/test/outputStyles.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] `/output-style <nome>` troca o estilo ativo da sessão sem precisar reiniciar o chat; estilo persistido por sessão.
-- [ ] Estilos vivem em `.tarot/steering/output-styles/` e seguem o mesmo pipeline de parsing/precedência de `steeringService.ts`.
+- [x] `/output-style <nome>` troca o estilo ativo da sessão sem precisar reiniciar o chat; estilo persistido por sessão.
+  - `commands/slashCommandRegistry.ts`, `views/slashCommandDispatcher.ts`, `agents/types.ts` (`AgentSession.outputStyleId`), `views/agentPanelView.ts` (`selectOutputStyle`): `/output-style <nome>` (e alias `/style`) alterna o estilo ativo, aceita `off`/`reset`/`default` ou abre QuickPick interativo, persiste imediatamente em `.tarot/sessions/<id>.json` via `sessionStore.saveSession(session)` e injeta no turno em `views/turnContextBuilder.ts`.
+- [x] Estilos vivem em `.tarot/steering/output-styles/` e seguem o mesmo pipeline de parsing/precedência de `steeringService.ts`.
+  - `steering/steeringService.ts`: `BUILT_IN_OUTPUT_STYLES` (`concise`, `teaching`, `strict-tdd`), `discoverOutputStyles` (precedência `workspace` sob `trusted === true` > `global` `~/.tarot/steering/output-styles/` > `builtIn`), `resolveOutputStyle` (reaproveita `parseSteeringFrontmatter` + `expandLiveFileReferences` + flag `keep-coding-instructions` default `true`) e `formatOutputStyleContext`; isolado do `discover()` padrão para não vazar estilos inativos. Coberto por `outputStyles.test.ts` (345/345 testes verdes).
 
 ---
 

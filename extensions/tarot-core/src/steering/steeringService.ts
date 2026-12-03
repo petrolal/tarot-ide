@@ -11,6 +11,80 @@ import { AttachedContext } from '../agents/types';
 export type SteeringScope = 'agentsMd' | 'global' | 'workspace' | 'external';
 export type SteeringInclusion = 'always' | 'fileMatch' | 'auto' | 'manual';
 export type ExternalRuleSource = 'claude' | 'cursor' | 'windsurf' | 'copilot';
+export type OutputStyleScope = 'builtIn' | 'global' | 'workspace';
+
+export interface OutputStyleDocument {
+	readonly id: string;
+	readonly name: string;
+	readonly description: string;
+	readonly scope: OutputStyleScope;
+	readonly fileName: string;
+	readonly filePath?: string;
+	/**
+	 * When `true` (default, mirroring Claude Code's `keep-coding-instructions`), applies the
+	 * response persona without overriding core coding, testing, and workspace safety rules.
+	 */
+	readonly keepCodingInstructions: boolean;
+	readonly body: string;
+}
+
+export const BUILT_IN_OUTPUT_STYLES: readonly OutputStyleDocument[] = [
+	{
+		id: 'concise',
+		name: 'Concise',
+		description: 'Direct, terse answers focused on code, diffs, and short bullet points.',
+		scope: 'builtIn',
+		fileName: 'concise.md',
+		keepCodingInstructions: true,
+		body: 'Responda de forma extremamente direta e objetiva. Evite introduções longas, repetições ou explicações óbvias. Priorize código, diffs, comandos exatos e listas curtas.',
+	},
+	{
+		id: 'teaching',
+		name: 'Teaching',
+		description: 'Step-by-step explanations of reasoning, trade-offs, and underlying concepts.',
+		scope: 'builtIn',
+		fileName: 'teaching.md',
+		keepCodingInstructions: true,
+		body: 'Explique o raciocínio, os trade-offs arquiteturais e os conceitos técnicos por trás de cada decisão passo a passo, usando exemplos claros para ajudar o desenvolvedor a dominar o tema.',
+	},
+	{
+		id: 'strict-tdd',
+		name: 'Strict TDD',
+		description: 'Enforces explicit Red -> Green -> Refactor test-first discipline.',
+		scope: 'builtIn',
+		fileName: 'strict-tdd.md',
+		keepCodingInstructions: true,
+		body: 'Siga estritamente o ciclo TDD (Red → Green → Refactor): 1) escreva ou especifique primeiro o teste que falha reproduzindo o requisito/bug; 2) implemente o código mínimo para fazê-lo passar; 3) refatore mantendo toda a suíte verde e reporte os comandos executados.',
+	},
+];
+
+/** Parses optional `keep-coding-instructions` / `keepCodingInstructions` flag from YAML frontmatter (defaults to `true`). */
+export function parseKeepCodingInstructionsFlag(raw: string): boolean {
+	const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+	if (!match) {
+		return true;
+	}
+	const flagMatch = match[1].match(/^\s*(?:keep-coding-instructions|keepCodingInstructions)\s*:\s*(true|false)\s*$/im);
+	if (!flagMatch) {
+		return true;
+	}
+	return flagMatch[1].toLowerCase() !== 'false';
+}
+
+/**
+ * Formats an active Output Style into a PT-BR prompt section (`AGENTS.md` §2e) that adjusts
+ * response presentation without weakening core coding or safety rules when `keepCodingInstructions` is true.
+ */
+export function formatOutputStyleContext(style: OutputStyleDocument): string {
+	const guard = style.keepCodingInstructions
+		? 'Mantenha integralmente todas as instruções centrais de engenharia, segurança, testes e regras do workspace; aplique o estilo abaixo apenas à forma de estruturar e conduzir a resposta.'
+		: 'Aplique integralmente a persona de resposta definida abaixo.';
+	return [
+		`### Estilo de Saída Ativo: ${style.name} (${style.id} · ${style.scope})`,
+		guard,
+		style.body.trim(),
+	].join('\n');
+}
 
 export interface SteeringDocument {
 	id: string;
@@ -518,6 +592,96 @@ export class TarotSteeringService {
 		} catch {
 			return [];
 		}
+	}
+
+	/** Global Output Styles directory (`~/.tarot/steering/output-styles/`). */
+	getGlobalOutputStylesDir(): string {
+		return path.join(this.getGlobalSteeringDir(), 'output-styles');
+	}
+
+	/** Workspace Output Styles directory (`.tarot/steering/output-styles/`). */
+	getWorkspaceOutputStylesDir(workspaceRoot: string): string {
+		return path.join(this.getWorkspaceSteeringDir(workspaceRoot), 'output-styles');
+	}
+
+	/**
+	 * Discovers reusable Output Styles (`M6.32`) using the same parsing & precedence pipeline as
+	 * Steering documents: **workspace** (`.tarot/steering/output-styles/*.md`, gated on `trusted`)
+	 * > **global** (`~/.tarot/steering/output-styles/*.md`) > **builtIn** (`concise`, `teaching`,
+	 * `strict-tdd`). Never injected by `discover()` / `resolveForTurn()` unless selected on the session.
+	 */
+	async discoverOutputStyles(workspaceRoot?: string, trusted = false): Promise<OutputStyleDocument[]> {
+		const byId = new Map<string, OutputStyleDocument>();
+		for (const builtIn of BUILT_IN_OUTPUT_STYLES) {
+			byId.set(builtIn.id.toLowerCase(), builtIn);
+		}
+
+		const readDir = async (dirPath: string, scope: 'global' | 'workspace') => {
+			let entries;
+			try {
+				entries = await fs.readdir(dirPath, { withFileTypes: true });
+			} catch {
+				return;
+			}
+			const mdFiles = entries
+				.filter(e => e.isFile() && e.name.endsWith('.md'))
+				.sort((a, b) => a.name.localeCompare(b.name));
+			for (const entry of mdFiles) {
+				const fullPath = path.join(dirPath, entry.name);
+				try {
+					const raw = await fs.readFile(fullPath, 'utf8');
+					const parsed = parseSteeringFrontmatter(raw);
+					if (!parsed.body.trim()) {
+						continue;
+					}
+					const id = entry.name.replace(/\.md$/i, '').trim();
+					if (!id) {
+						continue;
+					}
+					byId.set(id.toLowerCase(), {
+						id,
+						name: parsed.name ?? id,
+						description: parsed.description ?? `Output style (${scope})`,
+						scope,
+						fileName: `output-styles/${entry.name}`,
+						filePath: fullPath,
+						keepCodingInstructions: parseKeepCodingInstructionsFlag(raw),
+						body: parsed.body,
+					});
+				} catch {
+					// Skip unreadable output style file
+				}
+			}
+		};
+
+		await readDir(this.getGlobalOutputStylesDir(), 'global');
+		if (workspaceRoot && trusted) {
+			await readDir(this.getWorkspaceOutputStylesDir(workspaceRoot), 'workspace');
+		}
+
+		return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+	}
+
+	/**
+	 * Resolves a single Output Style by ID or display name, expanding `#[[file:...]]` references
+	 * strictly inside `workspaceRoot` when `trusted === true` (M6.32).
+	 */
+	async resolveOutputStyle(
+		styleId: string | undefined,
+		workspaceRoot?: string,
+		trusted = false,
+	): Promise<OutputStyleDocument | undefined> {
+		const query = styleId?.trim().toLowerCase();
+		if (!query) {
+			return undefined;
+		}
+		const all = await this.discoverOutputStyles(workspaceRoot, trusted);
+		const matched = all.find(s => s.id.toLowerCase() === query || s.name.toLowerCase() === query);
+		if (!matched) {
+			return undefined;
+		}
+		const expandedBody = await expandLiveFileReferences(matched.body, trusted ? workspaceRoot : undefined);
+		return expandedBody === matched.body ? matched : { ...matched, body: expandedBody };
 	}
 
 	async discover(workspaceRoot?: string, options?: DiscoverSteeringOptions): Promise<SteeringDocument[]> {

@@ -78,6 +78,7 @@ export const BUILT_IN_SLASH_COMMANDS: readonly SlashCommandItem[] = [
 
 	// Config & Tools
 	{ command: '/model', name: 'model', description: 'Switch the active model for the current agent', category: 'config', categoryLabel: SLASH_CATEGORY_LABELS.config, takesArgs: true },
+	{ command: '/output-style', name: 'output-style', description: 'Switch active response persona for this session (e.g. concise, teaching, strict-tdd, off)', category: 'config', categoryLabel: SLASH_CATEGORY_LABELS.config, aliases: ['/style'], takesArgs: true },
 	{ command: '/permissions', name: 'permissions', description: 'Open Tarot permissions policy (permissions.yaml)', category: 'config', categoryLabel: SLASH_CATEGORY_LABELS.config },
 	{ command: '/hook', name: 'hook', description: 'Open or create an Agent Hook (.tarot/hooks/)', category: 'config', categoryLabel: SLASH_CATEGORY_LABELS.config },
 	{ command: '/schedule', name: 'schedule', description: 'Open or create a Scheduled Cron Job', category: 'config', categoryLabel: SLASH_CATEGORY_LABELS.config },

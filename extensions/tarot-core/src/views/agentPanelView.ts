@@ -2471,6 +2471,74 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 					this.postState();
 				}
 			},
+			selectOutputStyle: async (styleArg?: string) => {
+				const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
+				const wsRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+				const trusted = vscode.workspace.isTrusted;
+				const styles = await this.steeringService.discoverOutputStyles(wsRoot, trusted);
+
+				const clearTokens = new Set(['off', 'none', 'default', 'reset', 'clear']);
+				const argTrimmed = styleArg?.trim();
+
+				if (argTrimmed && clearTokens.has(argTrimmed.toLowerCase())) {
+					session.outputStyleId = undefined;
+					await this.sessionStore.saveSession(session);
+					this.postState();
+					vscode.window.showInformationMessage(vscode.l10n.t('Output style reset to default for this session.'));
+					return;
+				}
+
+				let chosenId: string | undefined;
+				let cleared = false;
+				if (argTrimmed) {
+					const direct = styles.find(
+						s => s.id.toLowerCase() === argTrimmed.toLowerCase() || s.name.toLowerCase() === argTrimmed.toLowerCase(),
+					);
+					if (direct) {
+						chosenId = direct.id;
+					} else {
+						vscode.window.showWarningMessage(
+							vscode.l10n.t('Output style "{0}" not found. Choose an available style or create one in .tarot/steering/output-styles/.', argTrimmed),
+						);
+					}
+				}
+
+				if (!chosenId) {
+					const picked = await vscode.window.showQuickPick(
+						[
+							{
+								label: vscode.l10n.t('$(circle-slash) Default (no output style)'),
+								description: !session.outputStyleId ? vscode.l10n.t('(current)') : vscode.l10n.t('Standard response style'),
+								id: '__clear__',
+							},
+							...styles.map(s => ({
+								label: s.name,
+								description: `${s.id} · ${s.scope}${session.outputStyleId === s.id ? ` ${vscode.l10n.t('(current)')}` : ''}`,
+								detail: s.description,
+								id: s.id,
+							})),
+						],
+						{ placeHolder: vscode.l10n.t('Select Output Style for the active session') },
+					);
+					if (!picked) {
+						return;
+					}
+					if (picked.id === '__clear__') {
+						cleared = true;
+					} else {
+						chosenId = picked.id;
+					}
+				}
+
+				session.outputStyleId = cleared ? undefined : chosenId;
+				await this.sessionStore.saveSession(session);
+				this.postState();
+				if (cleared) {
+					vscode.window.showInformationMessage(vscode.l10n.t('Output style reset to default for this session.'));
+				} else if (chosenId) {
+					vscode.window.showInformationMessage(vscode.l10n.t('Output style set to "{0}" for this session.', chosenId));
+				}
+			},
 		});
 	}
 
@@ -2857,6 +2925,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 					activeFiles: this.collectActiveFilePaths(requestAttachments),
 					attachments: requestAttachments,
 					explicitSkillIds: options?.explicitSkillIds,
+					outputStyleId: session.outputStyleId,
 				},
 			);
 			const steeringContext = ctx.systemContext;

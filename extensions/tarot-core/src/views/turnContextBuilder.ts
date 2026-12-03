@@ -11,7 +11,7 @@ import { AttachedContext } from '../agents/types';
 import { TarotMcpConfigService } from '../mcp/mcpConfigService';
 import { matchPowersForPrompt, TarotPowersService } from '../powers/powersService';
 import { resolveSkillsForPrompt, TarotSkillsService } from '../skills/skillsService';
-import { TarotSteeringService } from '../steering/steeringService';
+import { formatOutputStyleContext, TarotSteeringService } from '../steering/steeringService';
 import { TurnDiscoveryCache } from './turnDiscoveryCache';
 
 export interface TurnContextDependencies {
@@ -29,6 +29,8 @@ export interface TurnContextInput {
 	readonly activeFiles: readonly string[];
 	readonly attachments: readonly AttachedContext[];
 	readonly explicitSkillIds?: readonly string[];
+	/** Active session Output Style ID (`M6.32`, resolved from `.tarot/steering/output-styles/`). */
+	readonly outputStyleId?: string;
 }
 
 export interface TurnContextResult {
@@ -67,7 +69,7 @@ export async function assembleTurnSystemContext(
 			})
 		: [];
 
-	const [steeringResolution, discoveredPowers, resolvedResources] = await Promise.all([
+	const [steeringResolution, discoveredPowers, resolvedResources, activeOutputStyle] = await Promise.all([
 		isTrusted
 			? deps.steeringService.resolveForTurn({
 				workspaceRoot: wsRoot,
@@ -83,6 +85,9 @@ export async function assembleTurnSystemContext(
 				: deps.powersService.discover(wsRoot, isTrusted))
 			: Promise.resolve(undefined),
 		Promise.all(fileResourcePromises),
+		input.outputStyleId
+			? deps.steeringService.resolveOutputStyle(input.outputStyleId, wsRoot, isTrusted)
+			: Promise.resolve(undefined),
 	]);
 
 	const systemContextSections: string[] = [];
@@ -107,6 +112,10 @@ export async function assembleTurnSystemContext(
 
 	if (steeringResolution.formattedContext) {
 		systemContextSections.push(steeringResolution.formattedContext);
+	}
+
+	if (activeOutputStyle) {
+		systemContextSections.push(formatOutputStyleContext(activeOutputStyle));
 	}
 
 	if (isTrusted) {
@@ -148,8 +157,13 @@ export async function assembleTurnSystemContext(
 		}
 	}
 
+	const appliedSteering = [
+		...steeringResolution.applied.map(item => item.label),
+		...(activeOutputStyle ? [`output-style: ${activeOutputStyle.id}`] : []),
+	];
+
 	return {
 		systemContext: systemContextSections.length > 0 ? systemContextSections.join('\n\n') : undefined,
-		appliedSteering: steeringResolution.applied.map(item => item.label),
+		appliedSteering,
 	};
 }

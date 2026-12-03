@@ -65,6 +65,7 @@ export interface SlashCommandHost {
 	exportSession?(): Promise<void>;
 	showHelp?(markdown: string): Promise<void>;
 	pickModel?(modelArg?: string): Promise<void>;
+	selectOutputStyle?(styleArg?: string): Promise<void>;
 }
 
 /**
@@ -193,6 +194,12 @@ export async function dispatchSlashCommand(rawCmd: string, host: SlashCommandHos
 		case '/model':
 			if (host.pickModel) {
 				await host.pickModel(args || undefined);
+				return true;
+			}
+			return false;
+		case '/output-style':
+			if (host.selectOutputStyle) {
+				await host.selectOutputStyle(args || undefined);
 				return true;
 			}
 			return false;
