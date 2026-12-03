@@ -290,7 +290,8 @@ extensions/tarot-core/
     │   ├── taskDecorations.ts          # Barra vertical verde na margem esquerda de blocos de tarefas concluídas (`- [x]`) em `.tarot/specs/*/tasks.md`
     │   ├── specSync.ts                 # Merge puro do Sync Files preservando tarefas concluídas via numberLabel + titleSimilarity
     │   ├── specDriftCheck.ts           # M6.10b — Análise pura de Spec-to-Code Drift (requisitos EARS × tasks × arquivos de `design.md`), score de aderência e relatório Markdown
-    │   └── specTaskCheckpoints.ts      # Sidecar `.tarot/specs/<slug>/.task-checkpoints.json` com chave estável `computeTaskCheckpointKey` (numberLabel ou `title:<sha1-10>`)
+    │   ├── specTaskCheckpoints.ts      # Sidecar `.tarot/specs/<slug>/.task-checkpoints.json` com chave estável `computeTaskCheckpointKey` (numberLabel ou `title:<sha1-10>`)
+    │   └── evidenceSummary.ts          # M6.16b — Evidence Summary Pré-PR: agrega ondas de `taskRunner`, scripts test/lint/build detectados em `package.json` (gated por `permissionsService`), diff (`gitReviewService`) e Spec Drift (`specDriftCheck`) num veredito único `readyForPr`/`blockers`
     ├── workflows/                      # M3.9a — Motor de Workflows & Recipes
     │   ├── workflowTypes.ts            # Schema oficial de recipes, nós (step/sequence/repeat/parallel/watch), runs e agentes bundled
     │   ├── recipeValidator.ts          # `validateWorkflow`: limites (<=50 steps, depth <=8), IDs únicos, jsonPath, stopWhen, ordem de templates, fileCheck no workspace

@@ -56,6 +56,7 @@
 	"command.specs.runAllTasks.title": "Run all Tasks",
 	"command.specs.syncFiles.title": "Sync Files (Regenerate Tasks)",
 	"command.specs.checkDrift.title": "Check Spec-to-Code Drift",
+	"command.specs.evidenceSummary.title": "Build Pre-PR Evidence Summary",
 	"command.specs.viewTaskChanges.title": "View Task Changes",
 	"command.hooks.runManual.title": "Run Hook",
 	"command.hooks.toggle.title": "Enable/Disable Hook",

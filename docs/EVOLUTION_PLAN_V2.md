@@ -258,7 +258,7 @@
 | **M6.14b** | **Trigger `SubagentStop` em Agent Hooks** | Kiro (Nov/2026) | P0 | `hookEngine.ts`, `subagentManager.ts` | ✅ Concluído |
 | **M6.15** | **Live Browser Preview (`localhost`) + Captura de Erros de Console no Chat** | Kiro `browser-harness` | P1 | `M6.4`, `devServerService.ts` | ✅ Concluído |
 | **M6.16** | **Spec Task Waves (Execução por Ondas de Dependência)** | Kiro Specs | P1 | `specService.ts` | ✅ Concluído |
-| **M6.16b** | **Evidence Summary Pré-PR Consolidado** | Frontier | P1 | `M6.10b`, `M6.16`, `specService.ts`, `gitReviewService.ts` | 📋 Planejado |
+| **M6.16b** | **Evidence Summary Pré-PR Consolidado** | Frontier | P1 | `M6.10b`, `M6.16`, `specService.ts`, `gitReviewService.ts` | ✅ Concluído |
 | **M6.17** | **Card Clicável de Comandos Pendentes no Chat (`▶ Run & Feed Output`)** | Cursor + Claude Code | P0 | `permissionsService.ts`, `agentPanelView.ts` | ✅ Concluído |
 | **M6.18** | **Auto-Detecção de Diagnósticos Pós-Edição (`✦ Fix N errors` na Review Bar)** | Cursor + Windsurf | P0 | `M6.1`, `reviewSessionService.ts` | ✅ Concluído |
 | **M6.19** | **Quick Fix Direto em Erros do Terminal (`registerTerminalQuickFixProvider`)** | Cursor + VS Code | P0 | `extension.ts`, `agentPanelView.ts` | ✅ Concluído |
@@ -609,7 +609,10 @@ Consolidar um **Evidence Summary** automático ao concluir `Run All Tasks` (onda
 - `[NEW]` `extensions/tarot-core/src/test/evidenceSummary.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] Gera resumo Markdown estruturado (Spec, ondas/tarefas concluídas, testes/evidências, arquivos alterados e drift) copiável para PR ou exibido no chat.
+- [x] Gera resumo Markdown estruturado (Spec, ondas/tarefas concluídas, testes/evidências, arquivos alterados e drift) copiável para PR ou exibido no chat.
+- [x] `evidenceSummary.ts` (lógica pura, sem `vscode`): agrega `RunAllTasksSummary` (`M6.16`), execução gated de scripts `test`/`lint`/`build` detectados em `package.json` (via `executePendingShellCommand` + `permissionsService.evaluateShellCommand`), `ChangedFileInfo[]` (`gitReviewService`) e `SpecDriftReport` (`M6.10b`) em um veredito único `readyForPr`/`blockers`.
+- [x] Comando `tarot.specs.evidenceSummary` (Command Palette + `editor/title` em `tasks.md`) exige `vscode.workspace.isTrusted`, pede confirmação antes de rodar cada comando detectado, abre o Markdown ao lado e copia para a área de transferência.
+- [x] Testes unitários (`evidenceSummary.test.ts`): veredito pronto/bloqueado, truncamento de saída e detecção de scripts/gerenciador de pacotes por lockfile.
 
 ---
 

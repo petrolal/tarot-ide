@@ -476,6 +476,8 @@ export function activate(context: vscode.ExtensionContext): void {
 		specService,
 		runtimeManager,
 		checkpointService,
+		gitReviewService,
+		permissionsService,
 		specsProvider,
 		specCodeLensProvider,
 		agentPanelProvider,

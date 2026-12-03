@@ -445,6 +445,11 @@
           "group": "navigation@52"
         },
         {
+          "command": "tarot.specs.evidenceSummary",
+          "when": "resourceFilename == tasks.md",
+          "group": "navigation@53"
+        },
+        {
           "command": "tarot.review.acceptFile",
           "when": "tarot.hasPendingReview",
           "group": "navigation@10"
@@ -1001,6 +1006,12 @@
         "title": "%command.specs.checkDrift.title%",
         "category": "Tarot IDE",
         "icon": "$(search-fuzzy)"
+      },
+      {
+        "command": "tarot.specs.evidenceSummary",
+        "title": "%command.specs.evidenceSummary.title%",
+        "category": "Tarot IDE",
+        "icon": "$(checklist)"
       },
       {
         "command": "tarot.specs.viewTaskChanges",

@@ -7,6 +7,17 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { AgentRuntimeManager } from '../agents/runtimeManager';
 import { TarotCheckpointService } from '../checkpoints/checkpointService';
+import { executePendingShellCommand } from './pendingShellCard';
+import { TarotGitReviewService } from '../git/gitReviewService';
+import { TarotPermissionsService } from '../permissions/permissionsService';
+import {
+	buildEvidenceSummary,
+	detectEvidenceCommands,
+	EvidenceCommandRun,
+	EvidenceSummaryInput,
+	formatEvidenceSummaryMarkdown,
+	truncateOutputExcerpt,
+} from '../specs/evidenceSummary';
 import { formatMarkdownReviewBatch, MarkdownReviewComment } from '../specs/markdownReview';
 import { analyzeSpecDrift, buildDriftAgentPrompt, formatDriftReportMarkdown } from '../specs/specDriftCheck';
 import { SpecCreationKind, TarotSpecService } from '../specs/specService';
@@ -19,6 +30,8 @@ export interface SpecCommandsDeps {
 	readonly specService: TarotSpecService;
 	readonly runtimeManager: AgentRuntimeManager;
 	readonly checkpointService: TarotCheckpointService;
+	readonly gitReviewService: TarotGitReviewService;
+	readonly permissionsService: TarotPermissionsService;
 	readonly specsProvider: SpecsTreeProvider;
 	readonly specCodeLensProvider: SpecTaskCodeLensProvider;
 	readonly agentPanelProvider: TarotAgentPanelProvider;
@@ -393,6 +406,103 @@ export function registerSpecCommands(deps: SpecCommandsDeps): vscode.Disposable[
 					vscode.l10n.t('🔍 Spec Drift Audit ({0})', report.specSlug),
 				);
 			}
+		}),
+
+		vscode.commands.registerCommand('tarot.specs.evidenceSummary', async (uri?: vscode.Uri) => {
+			if (!vscode.workspace.isTrusted) {
+				vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before running the Pre-PR Evidence Summary.'));
+				return;
+			}
+			const root = await deps.ensureWorkspaceFolder();
+			if (!root) {
+				return;
+			}
+			const specDir = await resolveSpecDirFromUriOrPick(
+				uri,
+				deps.specService,
+				deps.ensureWorkspaceFolder,
+				vscode.l10n.t('Evidence Summary Pré-PR — Pick Spec'),
+			);
+			if (!specDir) {
+				return;
+			}
+			const specSlug = path.basename(specDir);
+
+			const detected = await detectEvidenceCommands(root);
+			let selected: typeof detected = [];
+			if (detected.length > 0) {
+				const picks = await vscode.window.showQuickPick(
+					detected.map(d => ({ label: d.command, description: d.name, picked: true, detected: d })),
+					{ title: vscode.l10n.t('Evidence Summary — Run before summarizing?'), canPickMany: true },
+				);
+				if (picks === undefined) {
+					return;
+				}
+				selected = picks.map(p => p.detected);
+			}
+
+			const commandRuns: EvidenceCommandRun[] = [];
+			await vscode.window.withProgress(
+				{ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Tarot — Building Pre-PR Evidence Summary ({0})', specSlug), cancellable: false },
+				async progress => {
+					for (const cmd of selected) {
+						progress.report({ message: cmd.command });
+						const startedAt = Date.now();
+						const result = await executePendingShellCommand(
+							cmd.command,
+							root,
+							async rawCmd => {
+								const evaluated = await deps.permissionsService.evaluateShellCommand(rawCmd);
+								const mappedEffect: 'allow' | 'ask' | 'deny' = evaluated.decision.effect === 'allow'
+									? 'allow'
+									: evaluated.decision.effect === 'deny'
+										? 'deny'
+										: 'ask';
+								return { effect: mappedEffect, reason: evaluated.decision.reason };
+							},
+							{
+								timeoutMs: 180_000,
+								confirmAsk: async (rawCmd, reason) => {
+									const runLabel = vscode.l10n.t('Run Command');
+									const detail = reason ? `${rawCmd}\n\n${reason}` : rawCmd;
+									const choice = await vscode.window.showWarningMessage(
+										vscode.l10n.t('Allow Tarot to run this command for the Evidence Summary?'),
+										{ modal: true, detail },
+										runLabel,
+									);
+									return choice === runLabel;
+								},
+							},
+						);
+						commandRuns.push({
+							command: cmd.command,
+							ok: result.status === 'completed',
+							exitCode: result.exitCode,
+							durationMs: Date.now() - startedAt,
+							outputExcerpt: truncateOutputExcerpt(`${result.stdout}\n${result.stderr}`.trim() || (result.reason ?? '')),
+						});
+					}
+				},
+			);
+
+			const [driftReport, changedFiles] = await Promise.all([
+				analyzeSpecDrift(root, specDir),
+				deps.gitReviewService.getChangedFiles(root),
+			]);
+
+			const input: EvidenceSummaryInput = { specSlug, driftReport, changedFiles, commandRuns };
+			const report = buildEvidenceSummary(input);
+			const markdown = formatEvidenceSummaryMarkdown(report, input);
+
+			const doc = await vscode.workspace.openTextDocument({ language: 'markdown', content: markdown });
+			await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: true });
+
+			await vscode.env.clipboard.writeText(markdown);
+			vscode.window.showInformationMessage(
+				report.readyForPr
+					? vscode.l10n.t('Evidence Summary pronto para PR ({0}) — copiado para a área de transferência.', specSlug)
+					: vscode.l10n.t('Evidence Summary de {0} tem {1} pendência(s) — copiado para a área de transferência.', specSlug, report.blockers.length),
+			);
 		}),
 	];
 }
