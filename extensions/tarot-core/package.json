@@ -276,9 +276,14 @@
           "group": "navigation"
         },
         {
+          "command": "tarot.mcp.browseCatalog",
+          "when": "view == tarot.views.mcp",
+          "group": "navigation@1"
+        },
+        {
           "command": "tarot.mcp.openConfig",
           "when": "view == tarot.views.mcp",
-          "group": "navigation"
+          "group": "navigation@2"
         },
         {
           "command": "tarot.workflows.searchRuns",
@@ -1216,6 +1221,18 @@
         "title": "%command.mcp.openConfig.title%",
         "category": "Tarot IDE",
         "icon": "$(plug)"
+      },
+      {
+        "command": "tarot.mcp.browseCatalog",
+        "title": "%command.mcp.browseCatalog.title%",
+        "category": "Tarot IDE",
+        "icon": "$(extensions)"
+      },
+      {
+        "command": "tarot.mcp.installFromCatalog",
+        "title": "%command.mcp.installFromCatalog.title%",
+        "category": "Tarot IDE",
+        "icon": "$(cloud-download)"
       },
       {
         "command": "tarot.agents.createCustom",

@@ -80,6 +80,8 @@
 	"config.safeMode.description": "Emergency diagnostic Safe Mode: disables loading or executing AGENTS.md, Steering, Hooks, MCP, Skills, Powers, and Custom Agents from .tarot/. Exiting requires explicit confirmation.",
 	"command.skills.import.title": "Import Skill (Folder or Git URL)",
 	"command.mcp.openConfig.title": "Open MCP Configuration (mcp.json)",
+	"command.mcp.browseCatalog.title": "Browse Team MCP Catalog (.tarot/settings/mcp-catalog.json)",
+	"command.mcp.installFromCatalog.title": "Install Server from Team MCP Catalog",
 	"command.agents.createCustom.title": "New Custom Agent",
 	"submenu.askTarot.label": "Ask Tarot",
 	"command.agent.sendSelectionToNewSession.title": "Send Selection to New Tarot Session",

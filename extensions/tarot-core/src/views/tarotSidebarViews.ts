@@ -9,6 +9,7 @@ import { AgentRuntimeManager } from '../agents/runtimeManager';
 import { AgentStatus } from '../agents/types';
 import { DiscoveredHookFile, TarotHookEngine } from '../hooks/hookEngine';
 import { HookDefinition } from '../hooks/hookTypes';
+import { McpCatalogDiscoveryResult, McpCatalogEntry, TarotMcpCatalogService } from '../mcp/mcpCatalogService';
 import { McpServerConfig, TarotMcpConfigService } from '../mcp/mcpConfigService';
 import { TarotSpecService } from '../specs/specService';
 import { SteeringDocument, TarotSteeringService } from '../steering/steeringService';
@@ -361,8 +362,9 @@ export class McpServersTreeProvider extends BaseTarotTreeProvider {
 	constructor(
 		private readonly mcpService: TarotMcpConfigService,
 		private readonly extensionUri: vscode.Uri,
+		private readonly catalogService?: TarotMcpCatalogService,
 	) {
-		super(['**/.tarot/settings/mcp.json']);
+		super(['**/.tarot/settings/mcp.json', '**/.tarot/settings/mcp-catalog.json']);
 	}
 
 	private toServerItem(server: McpServerConfig): SimpleTreeItem {
@@ -387,19 +389,50 @@ export class McpServersTreeProvider extends BaseTarotTreeProvider {
 		return item;
 	}
 
+	private toCatalogItem(entry: McpCatalogEntry, installed: boolean): SimpleTreeItem {
+		const item = new SimpleTreeItem(entry.name, vscode.TreeItemCollapsibleState.None);
+		item.description = installed
+			? vscode.l10n.t('installed · {0}', entry.transport)
+			: vscode.l10n.t('catalog (opt-in) · {0}', entry.transport);
+		item.iconPath = installed
+			? new vscode.ThemeIcon('pass', new vscode.ThemeColor('testing.iconPassed'))
+			: new vscode.ThemeIcon('cloud-download');
+		item.tooltip = [
+			`${entry.name} (${entry.id})`,
+			entry.description,
+			entry.approvedBy ? vscode.l10n.t('Approved by: {0}', entry.approvedBy) : undefined,
+			entry.transport === 'remote'
+				? vscode.l10n.t('URL: {0}', entry.url ?? '')
+				: vscode.l10n.t('Command: {0}', `${entry.command ?? ''} ${(entry.args ?? []).join(' ')}`.trim()),
+			installed
+				? vscode.l10n.t('Already installed in your MCP config.')
+				: vscode.l10n.t('Click to install this approved team MCP server (opt-in).'),
+		].filter(Boolean).join('\n');
+		if (!installed) {
+			item.command = {
+				command: 'tarot.mcp.installFromCatalog',
+				title: vscode.l10n.t('Install Team MCP Server'),
+				arguments: [entry.id],
+			};
+		}
+		return item;
+	}
+
 	async getChildren(element?: SimpleTreeItem): Promise<SimpleTreeItem[]> {
 		if (element?.children) {
 			return element.children;
 		}
-		// Never load .tarot/settings/mcp.json until the workspace is trusted (AGENTS.md §2d).
+		// Never load .tarot/settings/mcp*.json until the workspace is trusted (AGENTS.md §2d).
 		if (!vscode.workspace.isTrusted) {
 			return [];
 		}
 		const root = getWorkspaceRoot();
-		const { servers } = await this.mcpService.discover(root, vscode.workspace.isTrusted);
-		if (servers.length === 0) {
-			return [];
-		}
+		const [{ servers }, catalog] = await Promise.all([
+			this.mcpService.discover(root, vscode.workspace.isTrusted),
+			this.catalogService
+				? this.catalogService.discoverCatalog(root, vscode.workspace.isTrusted)
+				: Promise.resolve<McpCatalogDiscoveryResult>({ exists: false, entries: [], errors: [] }),
+		]);
 
 		const groups: SimpleTreeItem[] = [];
 		for (const scope of ['workspace', 'global'] as const) {
@@ -416,6 +449,19 @@ export class McpServersTreeProvider extends BaseTarotTreeProvider {
 			group.description = scope === 'workspace' ? `.tarot/settings/mcp.json (${scoped.length})` : `~/.tarot/settings/mcp.json (${scoped.length})`;
 			group.iconPath = new vscode.ThemeIcon(scope === 'workspace' ? 'folder' : 'globe');
 			groups.push(group);
+		}
+
+		if (catalog.entries.length > 0) {
+			const installedIds = new Set(servers.map(s => s.name.toLowerCase()));
+			const catalogGroup = new SimpleTreeItem(
+				catalog.team ? vscode.l10n.t('Team Catalog ({0})', catalog.team) : vscode.l10n.t('Team Catalog'),
+				vscode.TreeItemCollapsibleState.Expanded,
+				catalog.catalogPath,
+				catalog.entries.map(e => this.toCatalogItem(e, installedIds.has(e.id.toLowerCase()))),
+			);
+			catalogGroup.description = `.tarot/settings/mcp-catalog.json (${catalog.entries.length})`;
+			catalogGroup.iconPath = new vscode.ThemeIcon('extensions');
+			groups.push(catalogGroup);
 		}
 		return groups;
 	}

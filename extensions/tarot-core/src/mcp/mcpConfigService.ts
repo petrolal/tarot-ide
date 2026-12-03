@@ -32,6 +32,17 @@ export interface ParsedMcpConfig {
 	readonly errors: readonly string[];
 }
 
+/** Raw JSON entry written under `mcpServers.<name>` in `mcp.json`. */
+export interface RawMcpServerEntry {
+	readonly command?: string;
+	readonly args?: readonly string[];
+	readonly env?: Readonly<Record<string, string>>;
+	readonly url?: string;
+	readonly headers?: Readonly<Record<string, string>>;
+	readonly autoApprove?: readonly string[];
+	readonly enabled?: boolean;
+}
+
 function asStringRecord(value: unknown): Record<string, string> | undefined {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) {
 		return undefined;
@@ -176,6 +187,43 @@ export class TarotMcpConfigService {
 			servers: [...byName.values()].sort((a, b) => a.name.localeCompare(b.name)),
 			errors,
 		};
+	}
+
+	/**
+	 * Safely inserts or updates a single server entry under `mcpServers` in `targetFilePath`,
+	 * preserving all other servers and top-level keys (used by M6.27 opt-in catalog installation).
+	 */
+	async upsertServer(
+		targetFilePath: string,
+		serverName: string,
+		entry: RawMcpServerEntry,
+		options?: { readonly overwrite?: boolean },
+	): Promise<{ readonly installed: boolean; readonly alreadyExists?: boolean; readonly filePath: string }> {
+		let doc: Record<string, unknown> = {};
+		try {
+			const existingText = await fs.readFile(targetFilePath, 'utf8');
+			const parsed = JSON.parse(existingText);
+			if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+				doc = parsed as Record<string, unknown>;
+			}
+		} catch {
+			// File does not exist yet or is empty; start fresh.
+		}
+
+		const existingMap = (doc.mcpServers && typeof doc.mcpServers === 'object' && !Array.isArray(doc.mcpServers))
+			? { ...(doc.mcpServers as Record<string, unknown>) }
+			: {};
+
+		if (serverName in existingMap && options?.overwrite !== true) {
+			return { installed: false, alreadyExists: true, filePath: targetFilePath };
+		}
+
+		existingMap[serverName] = entry;
+		doc.mcpServers = existingMap;
+
+		await fs.mkdir(path.dirname(targetFilePath), { recursive: true });
+		await fs.writeFile(targetFilePath, JSON.stringify(doc, null, 2) + '\n', 'utf8');
+		return { installed: true, filePath: targetFilePath };
 	}
 
 	private async readFile(filePath: string, scope: McpScope): Promise<ParsedMcpConfig> {

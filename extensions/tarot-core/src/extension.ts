@@ -71,6 +71,7 @@ import {
 	TarotHookEngine,
 } from './hooks/hookEngine';
 import { GitHookTrigger, HookTrigger, isGitHookTrigger, normalizeTrigger } from './hooks/hookTypes';
+import { TarotMcpCatalogService } from './mcp/mcpCatalogService';
 import { TarotMcpConfigService } from './mcp/mcpConfigService';
 import { TarotPermissionsService } from './permissions/permissionsService';
 import { SAFE_MODE_ENV_VAR, setTarotSafeModeController, TarotSafeModeController } from './permissions/safeMode';
@@ -236,6 +237,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	const trustService = new TarotTrustService();
 	const permissionsService = new TarotPermissionsService(trustService, outputChannel, safeModeController);
 	const mcpConfigService = new TarotMcpConfigService();
+	const mcpCatalogService = new TarotMcpCatalogService();
 
 	const runtimeManager = new AgentRuntimeManager(context, outputChannel, {
 		evaluatePermission: async (toolName, params) => {
@@ -306,7 +308,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	const hooksProvider = new HooksTreeProvider(hookEngine, context.extensionUri);
 	const steeringProvider = new SteeringTreeProvider(steeringService, context.extensionUri);
 	const agentsProvider = new LocalAgentsTreeProvider(runtimeManager, context.extensionUri);
-	const mcpProvider = new McpServersTreeProvider(mcpConfigService, context.extensionUri);
+	const mcpProvider = new McpServersTreeProvider(mcpConfigService, context.extensionUri, mcpCatalogService);
 	const workflowRunsProvider = new WorkflowRunsTreeProvider(workflowRunStore, context.extensionUri);
 	const recipesProvider = new RecipesTreeProvider(recipeLoader, context.extensionUri);
 	const installedPowersProvider = new InstalledPowersTreeProvider(powersService, context.extensionUri);
@@ -1811,6 +1813,132 @@ export function activate(context: vscode.ExtensionContext): void {
 
 		vscode.commands.registerCommand('tarot.mcp.openConfig', async () => {
 			await mcpVisualEditor.show();
+		}),
+
+		vscode.commands.registerCommand('tarot.mcp.installFromCatalog', async (serverId?: string) => {
+			if (safeModeController.isActive()) {
+				vscode.window.showWarningMessage(vscode.l10n.t('Tarot Safe Mode is active — exit Safe Mode before installing MCP servers.'));
+				return;
+			}
+			if (!vscode.workspace.isTrusted) {
+				vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before installing servers from .tarot/settings/mcp-catalog.json.'));
+				return;
+			}
+			const root = await ensureWorkspaceFolder();
+			if (!root) {
+				return;
+			}
+			const catalog = await mcpCatalogService.discoverCatalog(root, true);
+			if (!catalog.exists || catalog.entries.length === 0) {
+				vscode.window.showInformationMessage(vscode.l10n.t('No team MCP catalog entries found in .tarot/settings/mcp-catalog.json.'));
+				return;
+			}
+			const entry = serverId
+				? catalog.entries.find(e => e.id.toLowerCase() === serverId.trim().toLowerCase())
+				: undefined;
+			if (!entry) {
+				await vscode.commands.executeCommand('tarot.mcp.browseCatalog');
+				return;
+			}
+			const scopePick = await vscode.window.showQuickPick(
+				[
+					{ label: vscode.l10n.t('User (~/.tarot/settings/mcp.json)'), description: vscode.l10n.t('Personal opt-in (recommended)'), scope: 'global' as const },
+					{ label: vscode.l10n.t('Workspace (.tarot/settings/mcp.json)'), description: vscode.l10n.t('Workspace-specific config'), scope: 'workspace' as const },
+				],
+				{ title: vscode.l10n.t('Install Team MCP Server "{0}" — Target Scope', entry.name) },
+			);
+			if (!scopePick) {
+				return;
+			}
+			const detailTarget = entry.transport === 'remote'
+				? `remote ${entry.url ?? ''}`
+				: `stdio ${entry.command ?? ''} ${(entry.args ?? []).join(' ')}`.trim();
+			const installLabel = vscode.l10n.t('Install Server');
+			const confirm = await vscode.window.showWarningMessage(
+				vscode.l10n.t('Install team MCP server "{0}" ({1}) into {2}?', entry.name, detailTarget, scopePick.label),
+				{ modal: true },
+				installLabel,
+			);
+			if (confirm !== installLabel) {
+				return;
+			}
+			let res = await mcpCatalogService.installServerEntry(entry, scopePick.scope, root, true, mcpConfigService);
+			if (res.alreadyExists) {
+				const overwriteLabel = vscode.l10n.t('Overwrite');
+				const ow = await vscode.window.showWarningMessage(
+					vscode.l10n.t('MCP server "{0}" is already configured. Overwrite with the team catalog definition?', entry.id),
+					{ modal: true },
+					overwriteLabel,
+				);
+				if (ow !== overwriteLabel) {
+					return;
+				}
+				res = await mcpCatalogService.installServerEntry(entry, scopePick.scope, root, true, mcpConfigService, { overwrite: true });
+			}
+			if (!res.ok) {
+				vscode.window.showErrorMessage(vscode.l10n.t('Failed to install MCP server "{0}": {1}', entry.id, res.error ?? vscode.l10n.t('unknown error')));
+				return;
+			}
+			mcpProvider.refresh();
+			agentPanelProvider.invalidateDiscoveryCache();
+			vscode.window.showInformationMessage(vscode.l10n.t('Installed team MCP server "{0}" into {1}.', entry.name, res.filePath ?? 'mcp.json'));
+		}),
+
+		vscode.commands.registerCommand('tarot.mcp.browseCatalog', async () => {
+			if (safeModeController.isActive()) {
+				vscode.window.showWarningMessage(vscode.l10n.t('Tarot Safe Mode is active — exit Safe Mode to browse the workspace MCP catalog.'));
+				return;
+			}
+			if (!vscode.workspace.isTrusted) {
+				vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before reading .tarot/settings/mcp-catalog.json.'));
+				return;
+			}
+			const root = await ensureWorkspaceFolder();
+			if (!root) {
+				return;
+			}
+			const catalog = await mcpCatalogService.discoverCatalog(root, true);
+			if (!catalog.exists) {
+				const createLabel = vscode.l10n.t('Create Starter Catalog');
+				const pick = await vscode.window.showInformationMessage(
+					vscode.l10n.t('No team MCP catalog found at .tarot/settings/mcp-catalog.json. Create a starter catalog template?'),
+					createLabel,
+				);
+				if (pick === createLabel) {
+					const createdPath = await mcpCatalogService.ensureStarterCatalogTemplate(root);
+					mcpProvider.refresh();
+					const doc = await vscode.workspace.openTextDocument(createdPath);
+					await vscode.window.showTextDocument(doc);
+				}
+				return;
+			}
+			for (const err of catalog.errors) {
+				outputChannel!.appendLine(`[MCP Catalog] ${err}`);
+			}
+			if (catalog.entries.length === 0) {
+				vscode.window.showWarningMessage(vscode.l10n.t('No valid MCP servers found in .tarot/settings/mcp-catalog.json. Check the Tarot IDE output channel.'));
+				return;
+			}
+			const { servers } = await mcpConfigService.discover(root, true);
+			const installedIds = new Set(servers.map(s => s.name.toLowerCase()));
+			const picked = await vscode.window.showQuickPick(
+				catalog.entries.map(e => ({
+					label: `${installedIds.has(e.id.toLowerCase()) ? '$(pass) ' : '$(cloud-download) '}${e.name}`,
+					description: `${e.id} · ${e.transport}${e.category ? ` · ${e.category}` : ''}${installedIds.has(e.id.toLowerCase()) ? ` (${vscode.l10n.t('installed')})` : ''}`,
+					detail: e.description,
+					entryId: e.id,
+				})),
+				{
+					title: catalog.team
+						? vscode.l10n.t('Team MCP Catalog — {0} (Opt-In Install)', catalog.team)
+						: vscode.l10n.t('Workspace Team MCP Catalog (Opt-In Install)'),
+					placeHolder: vscode.l10n.t('Select one approved server to install individually'),
+				},
+			);
+			if (!picked) {
+				return;
+			}
+			await vscode.commands.executeCommand('tarot.mcp.installFromCatalog', picked.entryId);
 		}),
 
 		vscode.commands.registerCommand('tarot.agents.createCustom', async () => {

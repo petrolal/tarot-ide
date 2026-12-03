@@ -50,7 +50,7 @@ O **Tarot IDE** é um fork do `microsoft/vscode` (Code - OSS `1.148.0`, branch d
 | `docs/MIGRATION_PLAN.md` | Registro concluído das Fases 1–5 (`M3.1–M3.10`, Fase 4 `.deb`/CI e Fase 5 Tarot Crew) e **matriz de conflitos de sincronização com o upstream**. |
 | `docs/KIRO_ARCHITECTURE_REFERENCE.md` | Ao tocar Specs, Steering, Hooks, Permissões, Workflows, Sessions ou UX do painel: referência validada da doc oficial do Kiro (Seção 4) e tabela Kiro × Tarot. |
 
-**Status do plano**: **Fases 1–5 100% concluídas** (`MIGRATION_PLAN.md`) · **Fase 6 ativa (`docs/EVOLUTION_PLAN_V2.md`)** — **todos os marcos P0 e P1 100% concluídos** (`M6.1`–`M6.26`, `M6.29`–`M6.30`, `M6.32`–`M6.33` ✅) · próximos P2: **`M6.27` (MCP Marketplace Interno de Workspace/Time)**, `M6.28`, `M6.31`, `M6.34` (+ `TD-17` incremental).
+**Status do plano**: **Fases 1–5 100% concluídas** (`MIGRATION_PLAN.md`) · **Fase 6 ativa (`docs/EVOLUTION_PLAN_V2.md`)** — **todos os marcos P0 e P1 100% concluídos** + **`M6.27` (P2)** (`M6.1`–`M6.27`, `M6.29`–`M6.30`, `M6.32`–`M6.33` ✅) · próximos P2: **`M6.28` (Sign-In OAuth Diferido para MCP)**, `M6.31`, `M6.34` (+ `TD-17` incremental).
 Se este status divergir do `docs/EVOLUTION_PLAN_V2.md`, **o `EVOLUTION_PLAN_V2.md` vence**; atualize este arquivo.
 
 ## 4. Mapa Rápido do Repositório
@@ -62,7 +62,7 @@ Se este status divergir do `docs/EVOLUTION_PLAN_V2.md`, **o `EVOLUTION_PLAN_V2.m
 
 ## 5. Fluxos Padronizados (prompts reutilizáveis em `.github/prompts/`)
 
-- `tarot-execute-milestone.prompt.md` — executa o próximo marco pendente do `docs/EVOLUTION_PLAN_V2.md` (próximo P2: **M6.27**).
+- `tarot-execute-milestone.prompt.md` — executa o próximo marco pendente do `docs/EVOLUTION_PLAN_V2.md` (próximo P2: **M6.28**).
 - `tarot-new-feature.prompt.md` — nova funcionalidade isolada em `extensions/tarot-core/`.
 - `tarot-upstream-sync.prompt.md` — sincronização com tags do `microsoft/vscode` seguindo a matriz de conflitos.
 

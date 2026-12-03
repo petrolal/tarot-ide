@@ -246,7 +246,8 @@ extensions/tarot-core/
     │   ├── appsAndRemoteService.ts     # Fase 5 — Crew Apps SDK (.tarot/crew/apps/*/app.json) e instâncias remotas SSH (.tarot/crew/remotes.json, BatchMode=yes, shell: false)
     │   └── devServerService.ts         # Descoberta de scripts dev/start/serve/preview/watch em package.json + terminais gerenciados (`tarot.devServers.manage`)
     ├── mcp/
-    │   └── mcpConfigService.ts         # M3.8b — Descoberta hierárquica (.tarot/settings/mcp.json + ~/.tarot/settings/mcp.json), stdio + remote, redação de segredos em formatMcpContext
+    │   ├── mcpConfigService.ts         # M3.8b + M6.27 + M6.33 — Descoberta hierárquica (.tarot/settings/mcp.json + ~/.tarot/settings/mcp.json), stdio + remote, `upsertServer` atômico, redação de segredos em formatMcpContext e guarda de Safe Mode
+    │   └── mcpCatalogService.ts        # M6.27 — MCP Marketplace Interno de Workspace/Time: lê exclusivamente `.tarot/settings/mcp-catalog.json` (rejeita registries/URLs externos, respeita Workspace Trust + Safe Mode) com instalação opt-in individual por servidor
     ├── integrations/
     │   └── externalTriggerListener.ts  # M6.25 — Background Agents via Gatilho Externo (`@tarot`): correspondência de menção + dedup, parsing tolerante de comentários do GitHub (`gh api`), prompt que delimita o comentário como dado externo não confiável, checkpoint de IDs processados e preview de publicação (lógica pura, sem `vscode`; orquestração — polling manual, worktree isolado, confirmação antes de publicar — vive em `extension.ts`)
     ├── context/
@@ -309,7 +310,7 @@ extensions/tarot-core/
     │   ├── workflowViewHelpers.ts      # Helpers puros de classificação/busca de runs e flattening da árvore de steps (testados via `node --test`)
     │   └── workflowEngine.ts           # Execução com checkpoint por fronteira, pause cooperativa, retomada pós-reinício e `updateWorkflow`
     ├── test/
-    │   └── *.test.ts                   # 94 suítes / 347 testes unitários puros via `node --test` (sem importar `vscode`)
+    │   └── *.test.ts                   # 95 suítes / 350 testes unitários puros via `node --test` (sem importar `vscode`)
     ├── git/
     │   ├── gitReviewService.ts         # Review Queue (git status/diff --numstat, HEAD diff, revert) + AI Commit Message (✦) + M6.24 (`buildLocalReviewContext`/`getRemotePrDiffText`/`getFullDiffText`) + M6.26 (`isGitRepository`/`getGitEventSnapshot`)
     │   └── worktreeManager.ts          # Worktrees Git isolados com rollback automático se falhar escrita do manifesto, aplicado em Run Task / Run all Tasks e sessões em Focus Mode
@@ -375,7 +376,7 @@ pnpm run typecheck-client
 
 ### 7.2 Bateria de Testes Automatizados & Invariantes
 ```bash
-# 1. Suíte unitária pura do tarot-core (94 suítes / 347 testes, ~1.2s, sem importar vscode)
+# 1. Suíte unitária pura do tarot-core (95 suítes / 350 testes, ~1.2s, sem importar vscode)
 node --test "extensions/tarot-core/out/test/**/*.test.js"
 
 # 2. Rodar um arquivo de teste específico

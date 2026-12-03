@@ -16,7 +16,7 @@
 | **Fase 3** | **IDE 100% Agêntica (Paridade Kiro IDE + BYOA `claude`, `codex`, `agy` + Activity Bar 5 containers + Tarot Crew local)** | ✅ **Concluída (M3.1–M3.10 + Crew Core ✅)** | — |
 | **Fase 4** | Empacotamento de produção, CLI `tarot`, instaladores e CI/CD | ✅ **Concluída (Linux `.deb` validado + CI/CD multiplataforma)** | — |
 | **Fase 5** | Tarot Crew Avançado: Heartbeat Daemon, Webhooks HMAC, Gateways Omnichannel, Busca Semântica Híbrida, Apps SDK e Remote SSH | ✅ **Concluída** | — |
-| **Fase 6** | **Evolução Agêntica v2 (`M6.1–M6.34`, ver [`docs/EVOLUTION_PLAN_V2.md`](./EVOLUTION_PLAN_V2.md))** | 🚧 **Ativa (P0 + P1 100% ✅ · próximos P2: `M6.27`, `M6.28`, `M6.31`, `M6.34`)** | Sim (ver `EVOLUTION_PLAN_V2.md`) |
+| **Fase 6** | **Evolução Agêntica v2 (`M6.1–M6.34`, ver [`docs/EVOLUTION_PLAN_V2.md`](./EVOLUTION_PLAN_V2.md))** | 🚧 **Ativa (P0 + P1 100% + `M6.27` ✅ · próximos P2: `M6.28`, `M6.31`, `M6.34`)** | Sim (ver `EVOLUTION_PLAN_V2.md`) |
 | **Contínuo** | Sincronização periódica com `upstream` (`microsoft/vscode`) | 🔄 Recorrente | Conforme releases |
 
 ---

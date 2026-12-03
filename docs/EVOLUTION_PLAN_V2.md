@@ -269,7 +269,7 @@
 | **M6.24** | **Bugbot-Style PR Review Agent (Autofix via Background Agent)** | Cursor | P1 | `M6.1`, `gitReviewService.ts`, `M6.16b` | ✅ Concluído |
 | **M6.25** | **Background Agents via Gatilho Externo (`@tarot` em GitHub/Slack/Linear)** | Cursor | P1 | `M6.21`, `permissionsService.ts` | ✅ Concluído |
 | **M6.26** | **Automations por Evento de Git/PR (`on: push, pull_request`)** | Cursor | P1 | `M6.5`, `hookEngine.ts` | ✅ Concluído |
-| **M6.27** | **MCP Marketplace Interno de Workspace/Time** | Cursor | P2 | `mcpConfigService.ts` | 📋 Planejado |
+| **M6.27** | **MCP Marketplace Interno de Workspace/Time** | Cursor | P2 | `mcpConfigService.ts` | ✅ Concluído |
 | **M6.28** | **Sign-In OAuth Diferido para MCP (Non-Blocking Auth)** | Kiro | P2 | `mcpConfigService.ts` | 📋 Planejado |
 | **M6.29** | **Memória Persistente por Sub-Agente (Formato Steering)** | Kiro | P1 | `subagentManager.ts`, `steeringService.ts` | ✅ Concluído |
 | **M6.30** | **Resumo Automático de Sessão sem Gatilho Manual** | Claude Code | P0 | `M6.13`, `compactionService.ts` | ✅ Concluído |
@@ -817,7 +817,10 @@ Permitir que um time publique uma lista curada de servidores MCP aprovados em `.
 - `[NEW]` `extensions/tarot-core/src/test/mcpCatalogService.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] Catálogo lido apenas de `.tarot/settings/mcp-catalog.json` do próprio workspace (nunca de URL remota de terceiros); instalação sempre opt-in e por servidor individual.
+- [x] Catálogo lido apenas de `.tarot/settings/mcp-catalog.json` do próprio workspace (nunca de URL remota de terceiros); instalação sempre opt-in e por servidor individual.
+  - `mcp/mcpCatalogService.ts`: `parseMcpCatalogJson` (rejeita chaves de delegação externa `remoteUrl`/`registryUrl`/`marketplaceUrl`/`externalRegistry` e esquemas de URL não permitidos), `catalogEntryToMcpServerEntry`, `TarotMcpCatalogService` (`discoverCatalog` sob `trusted === true && !isTarotSafeModeActive()`, `installServerEntry` opt-in individual sem sobrescrita acidental, `ensureStarterCatalogTemplate`).
+  - `mcp/mcpConfigService.ts`: `upsertServer` preserva servidores existentes ao gravar uma única entrada no `mcp.json` escolhido (`global` ou `workspace`).
+  - `views/tarotSidebarViews.ts`, `extension.ts`, `package.json`: grupo `Team Catalog` na TreeView `MCP Servers` (badges `installed` vs `catalog (opt-in)`), comandos `tarot.mcp.browseCatalog` e `tarot.mcp.installFromCatalog` com confirmação modal explícita mostrando comando/URL antes de instalar. Coberto por `mcpCatalogService.test.ts` (350/350 testes verdes).
 
 ---
 
