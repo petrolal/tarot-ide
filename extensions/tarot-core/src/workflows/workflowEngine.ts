@@ -57,13 +57,25 @@ export interface WorkflowEngineHooks {
  * Pure — unit-testable.
  */
 export function parseSendMessageFromOutput(output: string): SendMessageSignal | undefined {
-	const m = /\[SEND_MESSAGE:(success|warning|error|info)\]\s*([^\n]+)/i.exec(output);
-	if (!m) {
+	// Prefer the last standalone `[SEND_MESSAGE:<severity>] ...` line so inline prose mentions
+	// (e.g. backticked `[SEND_MESSAGE:success]` inside a report) never shadow the final signal.
+	const lines = output.split(/\r?\n/);
+	for (let i = lines.length - 1; i >= 0; i--) {
+		const m = /^\s*\[SEND_MESSAGE:(success|warning|error|info)\]\s*([^\n]+)$/i.exec(lines[i]);
+		if (m) {
+			return {
+				severity: m[1].toLowerCase() as SendMessageSignal['severity'],
+				message: m[2].trim(),
+			};
+		}
+	}
+	const fallback = /\[SEND_MESSAGE:(success|warning|error|info)\]\s*([^\n]+)/i.exec(output);
+	if (!fallback) {
 		return undefined;
 	}
 	return {
-		severity: m[1].toLowerCase() as SendMessageSignal['severity'],
-		message: m[2].trim(),
+		severity: fallback[1].toLowerCase() as SendMessageSignal['severity'],
+		message: fallback[2].trim(),
 	};
 }
 

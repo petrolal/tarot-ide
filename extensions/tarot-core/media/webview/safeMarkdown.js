@@ -37,12 +37,37 @@
 		}
 	}
 
+	const SEND_MESSAGE_RE = /^\[SEND_MESSAGE:([a-zA-Z0-9_-]+)\]\s*(.*)$/;
+	const HEADING_RE = /^(#{1,6})\s+(.+)$/;
+	const HR_RE = /^(?:---+|\*\*\*+|___+)$/;
+	const UL_RE = /^\s*[-*]\s+/;
+	const OL_RE = /^\s*\d+\.\s+/;
+
 	function parseTableRow(line) {
 		return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
 	}
 
 	function isTableSeparator(line) {
 		return /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(line);
+	}
+
+	function isTableStart(lines, idx) {
+		return idx + 1 < lines.length && lines[idx].trim().includes('|') && isTableSeparator(lines[idx + 1]);
+	}
+
+	function isBlockStart(lines, idx) {
+		const line = lines[idx];
+		const trimmed = line.trim();
+		if (!trimmed) {
+			return true;
+		}
+		return SEND_MESSAGE_RE.test(trimmed)
+			|| trimmed.startsWith('```')
+			|| HEADING_RE.test(trimmed)
+			|| HR_RE.test(trimmed)
+			|| isTableStart(lines, idx)
+			|| UL_RE.test(line)
+			|| OL_RE.test(line);
 	}
 
 	function renderMarkdown(container, rawText) {
@@ -57,6 +82,7 @@
 		let i = 0;
 
 		while (i < lines.length) {
+			const loopStart = i;
 			const line = lines[i];
 			const trimmed = line.trim();
 
@@ -66,7 +92,7 @@
 			}
 
 			// Special Tarot workflow [SEND_MESSAGE:level] banner
-			const sendMsg = trimmed.match(/^\[SEND_MESSAGE:([a-zA-Z0-9_-]+)\]\s*(.*)$/);
+			const sendMsg = trimmed.match(SEND_MESSAGE_RE);
 			if (sendMsg) {
 				const level = sendMsg[1].toLowerCase();
 				const banner = document.createElement('div');
@@ -108,20 +134,31 @@
 				continue;
 			}
 
-			// Headings # .. ####
-			const heading = trimmed.match(/^(#{1,4})\s+(.+)$/);
+			// Headings # .. ######
+			const heading = trimmed.match(HEADING_RE);
 			if (heading) {
-				const level = Math.min(4, heading[1].length);
-				const h = document.createElement(`h${level + 1}`);
-				h.className = `tmd-h tmd-h${level}`;
+				const rawLevel = heading[1].length;
+				const tagLevel = Math.min(6, rawLevel + 1);
+				const styleLevel = Math.min(4, rawLevel);
+				const h = document.createElement(`h${tagLevel}`);
+				h.className = `tmd-h tmd-h${styleLevel}`;
 				appendInline(h, heading[2]);
 				frag.appendChild(h);
 				i++;
 				continue;
 			}
 
+			// Horizontal rule
+			if (HR_RE.test(trimmed)) {
+				const hr = document.createElement('hr');
+				hr.className = 'tmd-hr';
+				frag.appendChild(hr);
+				i++;
+				continue;
+			}
+
 			// GFM Table
-			if (trimmed.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+			if (isTableStart(lines, i)) {
 				const headers = parseTableRow(lines[i]);
 				i += 2;
 				const table = document.createElement('table');
@@ -137,7 +174,7 @@
 				table.appendChild(thead);
 
 				const tbody = document.createElement('tbody');
-				while (i < lines.length && lines[i].trim().includes('|') && !lines[i].trim().startsWith('#')) {
+				while (i < lines.length && lines[i].trim().includes('|') && !HEADING_RE.test(lines[i].trim())) {
 					const cells = parseTableRow(lines[i]);
 					const tr = document.createElement('tr');
 					for (const cell of cells) {
@@ -154,12 +191,12 @@
 			}
 
 			// Unordered list
-			if (/^\s*[-*]\s+/.test(line)) {
+			if (UL_RE.test(line)) {
 				const ul = document.createElement('ul');
 				ul.className = 'tmd-list';
-				while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+				while (i < lines.length && UL_RE.test(lines[i])) {
 					const li = document.createElement('li');
-					appendInline(li, lines[i].replace(/^\s*[-*]\s+/, ''));
+					appendInline(li, lines[i].replace(UL_RE, ''));
 					ul.appendChild(li);
 					i++;
 				}
@@ -168,12 +205,12 @@
 			}
 
 			// Ordered list
-			if (/^\s*\d+\.\s+/.test(line)) {
+			if (OL_RE.test(line)) {
 				const ol = document.createElement('ol');
 				ol.className = 'tmd-list';
-				while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+				while (i < lines.length && OL_RE.test(lines[i])) {
 					const li = document.createElement('li');
-					appendInline(li, lines[i].replace(/^\s*\d+\.\s+/, ''));
+					appendInline(li, lines[i].replace(OL_RE, ''));
 					ol.appendChild(li);
 					i++;
 				}
@@ -181,25 +218,25 @@
 				continue;
 			}
 
-			// Paragraph (collect consecutive plain lines)
+			// Paragraph (collect consecutive plain lines; guaranteed to consume at least 1 line)
 			const pLines = [];
-			while (
-				i < lines.length
-				&& lines[i].trim()
-				&& !lines[i].trim().startsWith('#')
-				&& !lines[i].trim().startsWith('```')
-				&& !lines[i].trim().startsWith('[SEND_MESSAGE:')
-				&& !/^\s*[-*]\s+/.test(lines[i])
-				&& !/^\s*\d+\.\s+/.test(lines[i])
-				&& !(lines[i].includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1]))
-			) {
+			while (i < lines.length && !isBlockStart(lines, i)) {
 				pLines.push(lines[i].trim());
+				i++;
+			}
+			if (pLines.length === 0) {
+				pLines.push(trimmed);
 				i++;
 			}
 			const p = document.createElement('p');
 			p.className = 'tmd-p';
 			appendInline(p, pLines.join(' '));
 			frag.appendChild(p);
+
+			// Safety guard: guarantee forward progress on every iteration
+			if (i <= loopStart) {
+				i = loopStart + 1;
+			}
 		}
 
 		container.replaceChildren(frag);

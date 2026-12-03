@@ -182,7 +182,9 @@ html, body {
 
 /* Interactive Empty State (Kiro Vibe vs Spec cards) */
 .empty-state {
-	margin: auto 0;
+	width: 100%;
+	max-width: 560px;
+	margin: auto;
 	display: flex;
 	flex-direction: column;
 	gap: 12px;
@@ -216,14 +218,6 @@ html, body {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 	gap: 8px;
-}
-
-/* Below ~260px there isn't room for 2 columns of card text without heavy wrapping —
-   drop to 1 column instead of letting each card shrink into an unreadable sliver. */
-@media (max-width: 260px) {
-	.mode-cards {
-		grid-template-columns: minmax(0, 1fr);
-	}
 }
 
 .mode-card {
@@ -270,6 +264,25 @@ body.vscode-light .mode-card-art-wrap {
 .mode-card-text {
 	min-width: 0;
 	flex: 1;
+}
+
+/* Below ~420px (typical Secondary Side Bar width), 2 horizontal cards with Arcana art leave
+   < 110px for text and chop words like "requirements" / "architecture". Stack into 1 clean
+   column with compact artwork so every card has generous, readable horizontal text space. */
+@media (max-width: 420px) {
+	.mode-cards {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.mode-card {
+		padding: 8px 10px;
+		gap: 10px;
+	}
+
+	.mode-card-art-wrap {
+		width: 36px;
+		height: 52px;
+	}
 }
 
 .quick-spec-bar {
@@ -447,7 +460,7 @@ body.vscode-light .pbt-save-rule-btn {
 	font-weight: 600;
 	color: #F5E08E;
 	margin-bottom: 3px;
-	overflow-wrap: anywhere;
+	overflow-wrap: break-word;
 }
 
 .mode-card-desc {
@@ -455,7 +468,7 @@ body.vscode-light .pbt-save-rule-btn {
 	font-size: 11px;
 	color: #9A90B0;
 	line-height: 1.4;
-	overflow-wrap: anywhere;
+	overflow-wrap: break-word;
 }
 
 /* Transcript entries */

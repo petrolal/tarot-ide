@@ -195,6 +195,15 @@ describe('workflows.workflowEngine execution, checkpointing and resume', () => {
 				severity: 'warning',
 				message: 'Need approval',
 			});
+			assert.deepEqual(
+				parseSendMessageFromOutput(
+					'1. Validate state after `[SEND_MESSAGE:success]` in run.json.\n\n[SEND_MESSAGE:success] Final summary.',
+				),
+				{
+					severity: 'success',
+					message: 'Final summary.',
+				},
+			);
 
 			const executed: string[] = [];
 			let pauseAfterFirst = true;
