@@ -9,6 +9,7 @@ import * as vscode from 'vscode';
 import { CustomAgentProfile } from '../agents/customAgentService';
 import { AttachedContext } from '../agents/types';
 import { TarotMcpConfigService } from '../mcp/mcpConfigService';
+import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { matchPowersForPrompt, TarotPowersService } from '../powers/powersService';
 import { resolveSkillsForPrompt, TarotSkillsService } from '../skills/skillsService';
 import { formatOutputStyleContext, TarotSteeringService } from '../steering/steeringService';
@@ -47,6 +48,10 @@ export async function assembleTurnSystemContext(
 	deps: TurnContextDependencies,
 	input: TurnContextInput,
 ): Promise<TurnContextResult> {
+	// M6.33: In Safe Mode, never read AGENTS.md, Steering, Powers, Skills, MCP, or custom agent resources from `.tarot/`.
+	if (isTarotSafeModeActive()) {
+		return { systemContext: undefined, appliedSteering: [] };
+	}
 	const isTrusted = vscode.workspace.isTrusted;
 	const wsRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 

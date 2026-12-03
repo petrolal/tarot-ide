@@ -7,6 +7,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { AttachedContext } from '../agents/types';
+import { isTarotSafeModeActive } from '../permissions/safeMode';
 
 export type SteeringScope = 'agentsMd' | 'global' | 'workspace' | 'external';
 export type SteeringInclusion = 'always' | 'fileMatch' | 'auto' | 'manual';
@@ -447,7 +448,7 @@ export class TarotSteeringService {
 		profile: string,
 		trusted: boolean,
 	): Promise<SteeringDocument | undefined> {
-		if (!workspaceRoot || !trusted) {
+		if (isTarotSafeModeActive() || !workspaceRoot || !trusted) {
 			return undefined;
 		}
 		const filePath = this.getSubagentMemoryPath(workspaceRoot, profile);
@@ -491,7 +492,7 @@ export class TarotSteeringService {
 		trusted: boolean,
 		options?: { readonly maxEntries?: number; readonly now?: () => Date },
 	): Promise<string | undefined> {
-		if (!workspaceRoot || !trusted) {
+		if (isTarotSafeModeActive() || !workspaceRoot || !trusted) {
 			return undefined;
 		}
 		const cleanedNotes = notes
@@ -580,7 +581,7 @@ export class TarotSteeringService {
 
 	/** Lists profile slugs currently stored under `.tarot/steering/subagents/`. */
 	async listSubagentMemoryProfiles(workspaceRoot: string | undefined, trusted: boolean): Promise<string[]> {
-		if (!workspaceRoot || !trusted) {
+		if (isTarotSafeModeActive() || !workspaceRoot || !trusted) {
 			return [];
 		}
 		try {
@@ -654,9 +655,11 @@ export class TarotSteeringService {
 			}
 		};
 
-		await readDir(this.getGlobalOutputStylesDir(), 'global');
-		if (workspaceRoot && trusted) {
-			await readDir(this.getWorkspaceOutputStylesDir(workspaceRoot), 'workspace');
+		if (!isTarotSafeModeActive()) {
+			await readDir(this.getGlobalOutputStylesDir(), 'global');
+			if (workspaceRoot && trusted) {
+				await readDir(this.getWorkspaceOutputStylesDir(workspaceRoot), 'workspace');
+			}
 		}
 
 		return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
@@ -685,6 +688,9 @@ export class TarotSteeringService {
 	}
 
 	async discover(workspaceRoot?: string, options?: DiscoverSteeringOptions): Promise<SteeringDocument[]> {
+		if (isTarotSafeModeActive()) {
+			return [];
+		}
 		const docs: SteeringDocument[] = [];
 		const isTrusted = options?.trusted === true;
 		const includeExternal = options?.includeExternal !== false;

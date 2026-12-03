@@ -6,6 +6,7 @@
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { execSimple, resolveBinaryPath } from '../agents/processRunner';
 import { McpServerConfig, parseMcpConfigJson } from '../mcp/mcpConfigService';
 import { parseYamlLite } from '../permissions/yamlLite';
@@ -246,6 +247,9 @@ export class TarotPowersService {
 	 * skipped unless `trusted === true`, even if a caller passes a real `workspaceRoot`.
 	 */
 	async discover(workspaceRoot: string | undefined, trusted: boolean): Promise<PowerDefinition[]> {
+		if (isTarotSafeModeActive()) {
+			return [];
+		}
 		const byId = new Map<string, PowerDefinition>();
 		for (const p of await this.readPowersDir(this.getGlobalPowersDir(), 'global')) {
 			byId.set(p.id.toLowerCase(), p);

@@ -77,6 +77,7 @@ import { HookDefinition } from '../hooks/hookTypes';
 import { TarotMcpConfigService } from '../mcp/mcpConfigService';
 import { TarotPermissionsService } from '../permissions/permissionsService';
 import { describeAdvisoryTranslation, getEnforcementKind } from '../permissions/policyEngine';
+import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { TarotPowersService } from '../powers/powersService';
 import { buildRewindActionChoices, buildRewindTurns, parseRewindTurnArg, RewindTurn } from './rewindModel';
 import { TarotSkillsService } from '../skills/skillsService';
@@ -1186,6 +1187,12 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		await this.runPrompt(this.specService.buildQuickSpecPrompt(spec, description), {
 			displayPrompt: vscode.l10n.t('⚡ Quick Spec ({0}): {1}', spec.slug, description),
 		});
+	}
+
+	/** Invalidates cached `.tarot/` discovery results (e.g., on Safe Mode transitions, M6.33). */
+	invalidateDiscoveryCache(): void {
+		this.turnDiscoveryCache.invalidate();
+		void this.refreshDynamicCatalogs();
 	}
 
 	async runBatchPrompt(prompt: string, displayPrompt: string): Promise<void> {
@@ -2932,7 +2939,9 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			appliedSteering = ctx.appliedSteering;
 			// Same Workspace Trust gate as Steering above — a cloned repo's .tarot/specs/** must not
 			// auto-inject content before the user has trusted the workspace.
-			const specContext = vscode.workspace.isTrusted ? await this.resolveActiveSpecContext(workspaceRoot) : undefined;
+			const specContext = (vscode.workspace.isTrusted && !isTarotSafeModeActive())
+				? await this.resolveActiveSpecContext(workspaceRoot)
+				: undefined;
 
 			this.outputChannel.appendLine(
 				`[AgentPanel] Running ${adapter.id} (${this.mode}/${this.autonomy}) in ${cwd}` +

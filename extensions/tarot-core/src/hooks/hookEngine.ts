@@ -7,6 +7,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { sanitizeSlug } from '../common/ids';
+import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { HookRunContext, runHookCommand } from './hookRunner';
 import { GitHookTrigger, HookDefinition, HookTrigger, parseHookFile } from './hookTypes';
 
@@ -241,6 +242,9 @@ export async function runHooksForTrigger(
 		readonly maxInlineOutputChars?: number;
 	},
 ): Promise<HookRunSummary> {
+	if (isTarotSafeModeActive()) {
+		return EMPTY_SUMMARY;
+	}
 	const selected = selectHooksForTrigger(hooks, trigger, options?.matchInput);
 	if (selected.length === 0) {
 		return EMPTY_SUMMARY;
@@ -310,7 +314,7 @@ export async function runGitEventHooks(
 		readonly maxInlineOutputChars?: number;
 	},
 ): Promise<HookRunSummary> {
-	if (!options.trusted || !options.isGitRepo) {
+	if (isTarotSafeModeActive() || !options.trusted || !options.isGitRepo) {
 		return EMPTY_SUMMARY;
 	}
 	const selected = selectHooksForGitEvent(hooks, trigger, snapshot);
@@ -455,6 +459,9 @@ export class TarotHookEngine {
 	 * passes a real root while `trusted` is `false`, as defense in depth.
 	 */
 	async discoverFiles(workspaceRoot: string | undefined, trusted: boolean): Promise<DiscoveredHookFile[]> {
+		if (isTarotSafeModeActive()) {
+			return [];
+		}
 		const [globalFiles, workspaceFiles] = await Promise.all([
 			this.readHooksDirectory(this.getGlobalHooksDir(), 'global'),
 			workspaceRoot && trusted

@@ -73,6 +73,7 @@ import {
 import { GitHookTrigger, HookTrigger, isGitHookTrigger, normalizeTrigger } from './hooks/hookTypes';
 import { TarotMcpConfigService } from './mcp/mcpConfigService';
 import { TarotPermissionsService } from './permissions/permissionsService';
+import { SAFE_MODE_ENV_VAR, setTarotSafeModeController, TarotSafeModeController } from './permissions/safeMode';
 import { TarotTrustService } from './permissions/trustService';
 import { TarotPowersService } from './powers/powersService';
 import { TarotScheduleService } from './schedule/scheduleService';
@@ -219,8 +220,21 @@ export function activate(context: vscode.ExtensionContext): void {
 	outputChannel = vscode.window.createOutputChannel('Tarot IDE');
 	outputChannel.appendLine('Tarot Core extension activated.');
 
+	// M6.33: Safe Mode controller — boots active on `TAROT_SAFE_MODE=1` or `tarot.safeMode: true`,
+	// disabling AGENTS.md/Steering, Hooks, MCP, Skills, Powers, and Custom Agents until explicit confirmation.
+	const initialSafeModeSetting = vscode.workspace.getConfiguration('tarot').get<boolean>('safeMode', false);
+	const safeModeController = new TarotSafeModeController({
+		env: process.env,
+		settingEnabled: initialSafeModeSetting,
+	});
+	setTarotSafeModeController(safeModeController);
+	context.subscriptions.push(new vscode.Disposable(() => setTarotSafeModeController(undefined)));
+	if (safeModeController.isActive()) {
+		outputChannel.appendLine(`[SafeMode] Booted in Safe Mode (source=${safeModeController.getState().source}). AGENTS.md, Steering, Hooks, MCP, and Skills are disabled.`);
+	}
+
 	const trustService = new TarotTrustService();
-	const permissionsService = new TarotPermissionsService(trustService, outputChannel);
+	const permissionsService = new TarotPermissionsService(trustService, outputChannel, safeModeController);
 	const mcpConfigService = new TarotMcpConfigService();
 
 	const runtimeManager = new AgentRuntimeManager(context, outputChannel, {
@@ -394,6 +408,25 @@ export function activate(context: vscode.ExtensionContext): void {
 	focusModeStatusBar.tooltip = vscode.l10n.t('Toggle Tarot Agent Focus Mode (Ctrl+Shift+M)');
 	focusModeStatusBar.command = 'tarot.agent.toggleFocusMode';
 	focusModeStatusBar.show();
+
+	// M6.33: Persistent high-visibility Status Bar indicator while Safe Mode is active.
+	const safeModeStatusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 1000);
+	safeModeStatusBar.command = 'tarot.safeMode.toggle';
+	safeModeStatusBar.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
+	const updateSafeModeStatusBar = () => {
+		const st = safeModeController.getState();
+		if (st.active) {
+			safeModeStatusBar.text = `$(shield) ${vscode.l10n.t('Tarot Safe Mode')}`;
+			safeModeStatusBar.tooltip = st.envActivated
+				? vscode.l10n.t('Tarot Safe Mode is active (started via {0}). AGENTS.md, Steering, Hooks, MCP, and Skills are disabled. Click to exit.', SAFE_MODE_ENV_VAR)
+				: vscode.l10n.t('Tarot Safe Mode is active. AGENTS.md, Steering, Hooks, MCP, and Skills are disabled. Click to exit.');
+			safeModeStatusBar.show();
+		} else {
+			safeModeStatusBar.hide();
+		}
+	};
+	updateSafeModeStatusBar();
+	context.subscriptions.push(safeModeStatusBar);
 
 	const subagentsDagPanel = new TarotSubagentsDagPanel(runtimeManager, outputChannel, checkpointService, permissionsService, hookEngine, steeringService);
 	const recipePreviewPanel = new TarotRecipePreviewPanel(() => recipesProvider.refresh());
@@ -1602,6 +1635,10 @@ export function activate(context: vscode.ExtensionContext): void {
 			if (!hook) {
 				return;
 			}
+			if (safeModeController.isActive()) {
+				vscode.window.showWarningMessage(vscode.l10n.t('Tarot Safe Mode is active — hooks are disabled. Exit Safe Mode first to run hooks.'));
+				return;
+			}
 			if (!vscode.workspace.isTrusted) {
 				vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before running hooks.'));
 				return;
@@ -1650,6 +1687,10 @@ export function activate(context: vscode.ExtensionContext): void {
 		}),
 
 		vscode.commands.registerCommand('tarot.hooks.runGitEvent', async (triggerArg?: string) => {
+			if (safeModeController.isActive()) {
+				vscode.window.showWarningMessage(vscode.l10n.t('Tarot Safe Mode is active — Git/PR hooks are disabled. Exit Safe Mode first.'));
+				return;
+			}
 			if (!vscode.workspace.isTrusted) {
 				vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before running Git/PR hooks.'));
 				return;
@@ -1826,11 +1867,108 @@ export function activate(context: vscode.ExtensionContext): void {
 		}),
 	);
 
+	// M6.33: Safe Mode commands, explicit exit confirmation, and config sync.
+	let syncingSafeModeSetting = false;
+	const refreshAfterSafeModeChange = () => {
+		updateSafeModeStatusBar();
+		permissionsService.invalidate();
+		hooksProvider.refresh();
+		steeringProvider.refresh();
+		mcpProvider.refresh();
+		skillsProvider.refresh();
+		customAgentsProvider.refresh();
+		installedPowersProvider.refresh();
+		agentPanelProvider.invalidateDiscoveryCache();
+	};
+	const unsubscribeSafeModeUi = safeModeController.onDidChange(st => {
+		outputChannel?.appendLine(`[SafeMode] Safe Mode ${st.active ? `ENABLED (${st.source})` : 'DISABLED'}.`);
+		refreshAfterSafeModeChange();
+	});
+
+	const enableSafeModeInteractive = async (source: 'command' | 'setting' = 'command') => {
+		safeModeController.enable(source);
+		syncingSafeModeSetting = true;
+		try {
+			await vscode.workspace.getConfiguration('tarot').update('safeMode', true, vscode.ConfigurationTarget.Global);
+		} finally {
+			syncingSafeModeSetting = false;
+		}
+		vscode.window.showWarningMessage(
+			vscode.l10n.t('Tarot Safe Mode enabled. AGENTS.md, Steering, Hooks, MCP, and Skills are disabled until you explicitly exit Safe Mode.'),
+		);
+	};
+
+	const confirmExitSafeMode = async (): Promise<boolean> => {
+		if (!safeModeController.isActive()) {
+			vscode.window.showInformationMessage(vscode.l10n.t('Tarot Safe Mode is not active.'));
+			return true;
+		}
+		const exitLabel = vscode.l10n.t('Exit Safe Mode');
+		const envNotice = safeModeController.getState().envActivated
+			? vscode.l10n.t(' Note: {0} is still set in the environment and will re-enable Safe Mode on next restart.', SAFE_MODE_ENV_VAR)
+			: '';
+		const choice = await vscode.window.showWarningMessage(
+			vscode.l10n.t('Exit Tarot Safe Mode and re-enable loading AGENTS.md, Steering, Hooks, MCP, and Skills from .tarot/?{0}', envNotice),
+			{ modal: true },
+			exitLabel,
+		);
+		if (choice !== exitLabel) {
+			return false;
+		}
+		const res = safeModeController.disable({ confirmed: true });
+		if (!res.ok) {
+			return false;
+		}
+		syncingSafeModeSetting = true;
+		try {
+			await vscode.workspace.getConfiguration('tarot').update('safeMode', false, vscode.ConfigurationTarget.Global);
+		} finally {
+			syncingSafeModeSetting = false;
+		}
+		vscode.window.showInformationMessage(vscode.l10n.t('Tarot Safe Mode disabled. Workspace .tarot/ features are active again.'));
+		return true;
+	};
+
+	context.subscriptions.push(
+		new vscode.Disposable(unsubscribeSafeModeUi),
+		vscode.commands.registerCommand('tarot.safeMode.enable', async () => {
+			await enableSafeModeInteractive('command');
+		}),
+		vscode.commands.registerCommand('tarot.safeMode.disable', async () => {
+			await confirmExitSafeMode();
+		}),
+		vscode.commands.registerCommand('tarot.safeMode.toggle', async () => {
+			if (safeModeController.isActive()) {
+				await confirmExitSafeMode();
+			} else {
+				await enableSafeModeInteractive('command');
+			}
+		}),
+		vscode.workspace.onDidChangeConfiguration(async e => {
+			if (syncingSafeModeSetting || !e.affectsConfiguration('tarot.safeMode')) {
+				return;
+			}
+			const nextVal = vscode.workspace.getConfiguration('tarot').get<boolean>('safeMode', false);
+			const transition = safeModeController.syncFromSetting(nextVal);
+			if (transition === 'needs-confirmation') {
+				const exited = await confirmExitSafeMode();
+				if (!exited) {
+					syncingSafeModeSetting = true;
+					try {
+						await vscode.workspace.getConfiguration('tarot').update('safeMode', true, vscode.ConfigurationTarget.Global);
+					} finally {
+						syncingSafeModeSetting = false;
+					}
+				}
+			}
+		}),
+	);
+
 	// File-triggered Agent Hooks (PostFileSave/PostFileCreate/PostFileDelete) — never run
-	// automatically in an untrusted workspace (AGENTS.md §2d).
+	// automatically in an untrusted workspace or while Safe Mode is active (AGENTS.md §2d, M6.33).
 	const runFileTriggerHooks = async (trigger: 'PostFileSave' | 'PostFileCreate' | 'PostFileDelete', uri: vscode.Uri) => {
 		const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-		if (!root || !vscode.workspace.isTrusted) {
+		if (!root || !vscode.workspace.isTrusted || safeModeController.isActive()) {
 			return;
 		}
 		const relativePath = path.relative(root, uri.fsPath).replace(/\\/g, '/');
@@ -1865,7 +2003,7 @@ export function activate(context: vscode.ExtensionContext): void {
 		opts?: { readonly headless?: boolean; readonly prNumber?: number; readonly prBaseBranch?: string; readonly notifyIfNone?: boolean },
 	): Promise<boolean> => {
 		const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-		if (!root || !vscode.workspace.isTrusted) {
+		if (!root || !vscode.workspace.isTrusted || safeModeController.isActive()) {
 			return true;
 		}
 		const snapshot = await gitReviewService.getGitEventSnapshot(root, {

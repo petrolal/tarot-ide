@@ -6,6 +6,7 @@
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { parsePermissionsDocument, PermissionRule } from '../permissions/permissionTypes';
 import { parseYamlLite } from '../permissions/yamlLite';
 
@@ -173,6 +174,9 @@ export class TarotCustomAgentService {
 	 * are skipped unless `trusted === true`, even if a caller passes a real `workspaceRoot`.
 	 */
 	async discover(workspaceRoot: string | undefined, trusted: boolean): Promise<CustomAgentProfile[]> {
+		if (isTarotSafeModeActive()) {
+			return [...BUILT_IN_AGENT_PROFILES];
+		}
 		const byId = new Map<string, CustomAgentProfile>();
 		for (const b of BUILT_IN_AGENT_PROFILES) {
 			byId.set(b.id.toLowerCase(), b);

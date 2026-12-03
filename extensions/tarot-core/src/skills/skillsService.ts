@@ -6,6 +6,7 @@
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { execSimple, resolveBinaryPath } from '../agents/processRunner';
 
 export type SkillScope = 'workspace' | 'global' | 'power';
@@ -171,6 +172,9 @@ export class TarotSkillsService {
 		trusted: boolean,
 		extraPowerSkills?: readonly SkillDefinition[],
 	): Promise<SkillDefinition[]> {
+		if (isTarotSafeModeActive()) {
+			return [];
+		}
 		const byId = new Map<string, SkillDefinition>();
 
 		// 1. Global ~/.tarot/skills/<name>/SKILL.md

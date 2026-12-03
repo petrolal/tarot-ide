@@ -720,6 +720,12 @@
           "default": true,
           "description": "%config.ui.openAgentPanelOnStartup.description%"
         },
+        "tarot.safeMode": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "description": "%config.safeMode.description%"
+        },
         "tarot.compaction.autoEnabled": {
           "type": "boolean",
           "default": true,
@@ -1177,6 +1183,24 @@
         "title": "%command.hooks.runGitEvent.title%",
         "category": "Tarot IDE",
         "icon": "$(git-commit)"
+      },
+      {
+        "command": "tarot.safeMode.toggle",
+        "title": "%command.safeMode.toggle.title%",
+        "category": "Tarot IDE",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "tarot.safeMode.enable",
+        "title": "%command.safeMode.enable.title%",
+        "category": "Tarot IDE",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "tarot.safeMode.disable",
+        "title": "%command.safeMode.disable.title%",
+        "category": "Tarot IDE",
+        "icon": "$(shield)"
       },
       {
         "command": "tarot.skills.import",

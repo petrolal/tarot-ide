@@ -275,7 +275,7 @@
 | **M6.30** | **Resumo Automático de Sessão sem Gatilho Manual** | Claude Code | P0 | `M6.13`, `compactionService.ts` | ✅ Concluído |
 | **M6.31** | **Sincronização de Estado de Sessão entre Múltiplas Janelas** | Kiro | P2 | `sessionStore.ts`, `agentPanelView.ts` | 📋 Planejado |
 | **M6.32** | **Output Styles — Personas de Resposta Reutilizáveis** | Claude Code | P1 | `steeringService.ts`, `M6.2` | ✅ Concluído |
-| **M6.33** | **Safe Mode (Boot de Emergência sem AGENTS.md/Hooks/MCP/Skills)** | Claude Code | P1 | `extension.ts`, `permissionsService.ts` | 📋 Planejado |
+| **M6.33** | **Safe Mode (Boot de Emergência sem AGENTS.md/Hooks/MCP/Skills)** | Claude Code | P1 | `extension.ts`, `permissionsService.ts` | ✅ Concluído |
 | **M6.34** | **Modo Acessibilidade (Plain-Text / Screen Reader) no Painel Agêntico** | Claude Code | P2 | `agentPanelView.ts`, `panel.js` | 📋 Planejado |
 
 ---
@@ -916,8 +916,12 @@ Adicionar um modo de diagnóstico (`tarot.safeMode` via Command Palette ou flag 
 - `[NEW]` `extensions/tarot-core/src/test/safeMode.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] Com Safe Mode ativo, nenhum arquivo de `.tarot/` (hooks, steering, mcp, skills) é lido ou executado; indicador persistente na Status Bar enquanto ativo.
-- [ ] Sair do Safe Mode exige ação explícita do usuário (nunca reativa automaticamente o carregamento sem confirmação).
+- [x] Com Safe Mode ativo, nenhum arquivo de `.tarot/` (hooks, steering, mcp, skills) é lido ou executado; indicador persistente na Status Bar enquanto ativo.
+  - `permissions/safeMode.ts`: `TarotSafeModeController`, `SAFE_MODE_ENV_VAR` (`TAROT_SAFE_MODE`), `parseSafeModeEnvFlag` e kill-switch global de defesa em profundidade `isTarotSafeModeActive()`.
+  - Guardas integrados diretamente em `hooks/hookEngine.ts` (`discoverFiles`, `runHooksForTrigger`, `runGitEventHooks`), `steering/steeringService.ts` (`discover`, `loadSubagentMemory`, `updateSubagentMemory`, `listSubagentMemoryProfiles`, `discoverOutputStyles`), `mcp/mcpConfigService.ts`, `skills/skillsService.ts`, `powers/powersService.ts`, `agents/customAgentService.ts`, `permissions/permissionsService.ts` (bloqueia `createGatedRunCommand` e pula `permissions.yaml` de workspace), `views/turnContextBuilder.ts` e `views/agentPanelView.ts` (pula auto-injeção de Specs e invalida cache).
+  - Indicador persistente de alerta `$(shield) Tarot Safe Mode` (`statusBarItem.warningBackground`, prioridade 1000) na Status Bar enquanto ativo + setting `tarot.safeMode` (`scope: "application"`, imune a override por `.vscode/settings.json` do repositório).
+- [x] Sair do Safe Mode exige ação explícita do usuário (nunca reativa automaticamente o carregamento sem confirmação).
+  - `TarotSafeModeController.disable({ confirmed: true })` recusa desativação sem confirmação explícita; `syncFromSetting(false)` retorna `'needs-confirmation'` sem desligar o modo; comandos `tarot.safeMode.{toggle,enable,disable}` exigem modal `{ modal: true }` com botão **Exit Safe Mode** (e restauram `tarot.safeMode = true` caso o usuário cancele). Coberto por `safeMode.test.ts` (347/347 testes verdes).
 
 ---
 

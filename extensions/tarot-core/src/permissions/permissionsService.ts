@@ -10,6 +10,7 @@ import { HookRunContext, HookCommandOutcome, runHookCommand } from '../hooks/hoo
 import { Capability, parsePermissionsDocument, PermissionRule, PermissionScope } from './permissionTypes';
 import { EvaluationOptions, evaluateCapability, evaluateShellCommand, PermissionDecision, TAROT_INVARIANT_RULES } from './policyEngine';
 import { getPreset } from './presets';
+import { isTarotSafeModeActive, TarotSafeModeController } from './safeMode';
 import { TarotTrustService } from './trustService';
 import { parseYamlLite, YamlLiteError } from './yamlLite';
 
@@ -80,19 +81,26 @@ export class TarotPermissionsService implements vscode.Disposable {
 	constructor(
 		private readonly trustService: TarotTrustService,
 		private readonly outputChannel: vscode.OutputChannel,
+		private readonly safeModeController?: TarotSafeModeController,
 	) {
 		const userPath = this.trustService.getUserPermissionsPath();
 		const userWatcher = vscode.workspace.createFileSystemWatcher(
 			new vscode.RelativePattern(vscode.Uri.file(path.dirname(userPath)), path.basename(userPath)),
 		);
+		const unsubscribeSafeMode = safeModeController?.onDidChange(() => this.invalidate());
 		this.disposables.push(
 			trustService.onDidChangeTrust(() => this.invalidate()),
+			...(unsubscribeSafeMode ? [new vscode.Disposable(unsubscribeSafeMode)] : []),
 			this.changeEmitter,
 			userWatcher,
 			userWatcher.onDidCreate(() => this.invalidate()),
 			userWatcher.onDidChange(() => this.invalidate()),
 			userWatcher.onDidDelete(() => this.invalidate()),
 		);
+	}
+
+	isSafeModeActive(): boolean {
+		return this.safeModeController ? this.safeModeController.isActive() : isTarotSafeModeActive();
 	}
 
 	invalidate(): void {
@@ -162,7 +170,7 @@ export class TarotPermissionsService implements vscode.Disposable {
 		scopes.push({ id: 'user', rules: userFile.rules, sourceFile: userPath });
 
 		const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-		if (workspaceRoot && this.trustService.isWorkspaceTrusted()) {
+		if (workspaceRoot && this.trustService.isWorkspaceTrusted() && !this.isSafeModeActive()) {
 			const workspacePath = this.trustService.getWorkspacePermissionsPath(workspaceRoot);
 			this.watchWorkspacePermissionsFile(workspacePath);
 			const workspaceFile = await loadPermissionsFile(workspacePath);
@@ -231,6 +239,10 @@ export class TarotPermissionsService implements vscode.Disposable {
 	 */
 	createGatedRunCommand(outputChannel: vscode.OutputChannel, options?: { headless?: boolean }): typeof runHookCommand {
 		return async (command: string, context: HookRunContext, timeoutSeconds: number): Promise<HookCommandOutcome> => {
+			if (this.isSafeModeActive()) {
+				outputChannel.appendLine(`[SafeMode] Blocked hook shell execution while Safe Mode is active: ${command}`);
+				return { kind: 'block', stderr: vscode.l10n.t('Blocked: Tarot Safe Mode is active (hooks are disabled).') };
+			}
 			const result = await this.evaluateShellCommand(command, { headless: options?.headless });
 			if (result.decision.effect === 'deny') {
 				outputChannel.appendLine(`[Permissions] shell denied: ${command} — ${result.decision.reason ?? ''}`);

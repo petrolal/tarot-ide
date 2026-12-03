@@ -6,6 +6,7 @@
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { isTarotSafeModeActive } from '../permissions/safeMode';
 
 export type McpScope = 'workspace' | 'global';
 export type McpTransport = 'stdio' | 'remote';
@@ -147,6 +148,9 @@ export class TarotMcpConfigService {
 		readonly servers: McpServerConfig[];
 		readonly errors: readonly string[];
 	}> {
+		if (isTarotSafeModeActive()) {
+			return { servers: [], errors: [] };
+		}
 		const byName = new Map<string, McpServerConfig>();
 		const errors: string[] = [];
 
