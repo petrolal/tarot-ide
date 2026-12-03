@@ -270,7 +270,7 @@
 | **M6.25** | **Background Agents via Gatilho Externo (`@tarot` em GitHub/Slack/Linear)** | Cursor | P1 | `M6.21`, `permissionsService.ts` | ✅ Concluído |
 | **M6.26** | **Automations por Evento de Git/PR (`on: push, pull_request`)** | Cursor | P1 | `M6.5`, `hookEngine.ts` | ✅ Concluído |
 | **M6.27** | **MCP Marketplace Interno de Workspace/Time** | Cursor | P2 | `mcpConfigService.ts` | ✅ Concluído |
-| **M6.28** | **Sign-In OAuth Diferido para MCP (Non-Blocking Auth)** | Kiro | P2 | `mcpConfigService.ts` | 📋 Planejado |
+| **M6.28** | **Sign-In OAuth Diferido para MCP (Non-Blocking Auth)** | Kiro | P2 | `mcpConfigService.ts` | ✅ Concluído |
 | **M6.29** | **Memória Persistente por Sub-Agente (Formato Steering)** | Kiro | P1 | `subagentManager.ts`, `steeringService.ts` | ✅ Concluído |
 | **M6.30** | **Resumo Automático de Sessão sem Gatilho Manual** | Claude Code | P0 | `M6.13`, `compactionService.ts` | ✅ Concluído |
 | **M6.31** | **Sincronização de Estado de Sessão entre Múltiplas Janelas** | Kiro | P2 | `sessionStore.ts`, `agentPanelView.ts` | 📋 Planejado |
@@ -835,8 +835,11 @@ Permitir adicionar um servidor MCP que requer OAuth sem bloquear a sessão corre
 - `[NEW]` `extensions/tarot-core/src/test/mcpConfigService.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] Conectar um MCP com OAuth pendente não bloqueia o uso de outros MCPs/sessões; status visível na sidebar de MCP até a autenticação concluir ou expirar.
-- [ ] Nenhum token OAuth é logado ou persistido em texto puro em `.tarot/` ou OutputChannels (reforça invariante 2d do `AGENTS.md`).
+- [x] Conectar um MCP com OAuth pendente não bloqueia o uso de outros MCPs/sessões; status visível na sidebar de MCP até a autenticação concluir ou expirar.
+  - `mcp/mcpConfigService.ts`: `McpAuthStatus` (`none`/`pending-sign-in`/`authenticated`/`expired`), `McpOAuthConfig`, `partitionReadyAndPendingMcpServers` (separa servidores prontos dos pendentes/expirados para não travar o chat nem outros MCPs em `turnContextBuilder.ts` e `extension.ts::getMcpServers`) e `McpDeferredOAuthManager` (`startDeferredSignIn`, `hydrateServerStatus`, `completeSignIn`, `signOut`, `checkExpirations` periódico em background).
+  - `views/tarotSidebarViews.ts` & `views/visualConfigEditors.ts`: exibe badges `⏳ Pending Sign-In`, `✓ Signed In` e `⚠ Auth Expired` na sidebar `MCP Servers` e no editor visual (com checkbox `Requires OAuth (deferred non-blocking sign-in)` + `OAuth Authorization URL` e botões `Sign In`/`Sign Out`).
+- [x] Nenhum token OAuth é logado ou persistido em texto puro em `.tarot/` ou OutputChannels (reforça invariante 2d do `AGENTS.md`).
+  - `parseMcpConfigJson` rejeita/sinaliza erro para chaves secretas em texto puro (`accessToken`, `refreshToken`, `token`, `clientSecret`) e exige `https://` em `authUrl`; `tarot.mcp.oauthSignIn` usa `showInputBox({ password: true })` e armazena credenciais exclusivamente em `vscode.SecretStorage` (`tarot.mcp.oauth.<name>`), nunca em `.tarot/` ou OutputChannels. Coberto por `mcpConfigService.test.ts` (353/353 testes verdes).
 
 ---
 

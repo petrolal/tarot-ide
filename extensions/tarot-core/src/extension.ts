@@ -72,7 +72,7 @@ import {
 } from './hooks/hookEngine';
 import { GitHookTrigger, HookTrigger, isGitHookTrigger, normalizeTrigger } from './hooks/hookTypes';
 import { TarotMcpCatalogService } from './mcp/mcpCatalogService';
-import { TarotMcpConfigService } from './mcp/mcpConfigService';
+import { McpDeferredOAuthManager, partitionReadyAndPendingMcpServers, TarotMcpConfigService } from './mcp/mcpConfigService';
 import { TarotPermissionsService } from './permissions/permissionsService';
 import { SAFE_MODE_ENV_VAR, setTarotSafeModeController, TarotSafeModeController } from './permissions/safeMode';
 import { TarotTrustService } from './permissions/trustService';
@@ -238,6 +238,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	const permissionsService = new TarotPermissionsService(trustService, outputChannel, safeModeController);
 	const mcpConfigService = new TarotMcpConfigService();
 	const mcpCatalogService = new TarotMcpCatalogService();
+	const mcpOAuthManager = new McpDeferredOAuthManager(context.secrets);
 
 	const runtimeManager = new AgentRuntimeManager(context, outputChannel, {
 		evaluatePermission: async (toolName, params) => {
@@ -258,8 +259,10 @@ export function activate(context: vscode.ExtensionContext): void {
 				return [];
 			}
 			const { servers } = await mcpConfigService.discover(cwd, vscode.workspace.isTrusted);
-			return servers
-				.filter(s => s.enabled && s.transport === 'stdio' && s.command)
+			// M6.28: Exclude OAuth servers still awaiting sign-in so they never block ready MCPs.
+			const { ready } = partitionReadyAndPendingMcpServers(servers, s => mcpOAuthManager.getStatus(s));
+			return ready
+				.filter(s => s.transport === 'stdio' && s.command)
 				.map(s => ({
 					name: s.name,
 					command: s.command,
@@ -308,7 +311,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	const hooksProvider = new HooksTreeProvider(hookEngine, context.extensionUri);
 	const steeringProvider = new SteeringTreeProvider(steeringService, context.extensionUri);
 	const agentsProvider = new LocalAgentsTreeProvider(runtimeManager, context.extensionUri);
-	const mcpProvider = new McpServersTreeProvider(mcpConfigService, context.extensionUri, mcpCatalogService);
+	const mcpProvider = new McpServersTreeProvider(mcpConfigService, context.extensionUri, mcpCatalogService, mcpOAuthManager);
 	const workflowRunsProvider = new WorkflowRunsTreeProvider(workflowRunStore, context.extensionUri);
 	const recipesProvider = new RecipesTreeProvider(recipeLoader, context.extensionUri);
 	const installedPowersProvider = new InstalledPowersTreeProvider(powersService, context.extensionUri);
@@ -339,6 +342,7 @@ export function activate(context: vscode.ExtensionContext): void {
 		powersService,
 		mcpConfigService,
 		outputChannel,
+		mcpOAuthManager,
 	);
 
 	const sessionsProvider = new SessionsTreeProvider(
@@ -434,7 +438,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	const recipePreviewPanel = new TarotRecipePreviewPanel(() => recipesProvider.refresh());
 	const hookVisualEditor = new TarotHookVisualEditorPanel(() => hooksProvider.refresh());
 	const scheduleVisualEditor = new TarotScheduleVisualEditorPanel(scheduleService, () => crewSchedulesProvider.refresh());
-	const mcpVisualEditor = new TarotMcpVisualEditorPanel(mcpConfigService, () => mcpProvider.refresh());
+	const mcpVisualEditor = new TarotMcpVisualEditorPanel(mcpConfigService, () => mcpProvider.refresh(), mcpOAuthManager);
 	const checkpointBeforeProvider = new TarotCheckpointBeforeContentProvider();
 	const reviewSessionService = new TarotReviewSessionService(
 		checkpointService,
@@ -1815,6 +1819,101 @@ export function activate(context: vscode.ExtensionContext): void {
 			await mcpVisualEditor.show();
 		}),
 
+		vscode.commands.registerCommand('tarot.mcp.oauthSignIn', async (serverNameArg?: string) => {
+			if (safeModeController.isActive()) {
+				vscode.window.showWarningMessage(vscode.l10n.t('Tarot Safe Mode is active — exit Safe Mode before signing in to MCP servers.'));
+				return;
+			}
+			const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+			const { servers } = await mcpConfigService.discover(root, vscode.workspace.isTrusted);
+			const oauthServers = servers.filter(s => s.oauth?.required);
+			if (oauthServers.length === 0) {
+				vscode.window.showInformationMessage(vscode.l10n.t('No OAuth-enabled MCP servers configured.'));
+				return;
+			}
+			let target = serverNameArg
+				? oauthServers.find(s => s.name.toLowerCase() === serverNameArg.trim().toLowerCase())
+				: undefined;
+			if (!target) {
+				const picked = await vscode.window.showQuickPick(
+					oauthServers.map(s => ({
+						label: s.name,
+						description: mcpOAuthManager.getStatus(s),
+						detail: s.url ?? s.command,
+						server: s,
+					})),
+					{ title: vscode.l10n.t('Complete MCP OAuth Sign-In (Non-Blocking)') },
+				);
+				if (!picked) {
+					return;
+				}
+				target = picked.server;
+			}
+
+			// Mark pending immediately in the background without blocking chat or other MCPs.
+			if (mcpOAuthManager.getStatus(target) !== 'authenticated') {
+				mcpOAuthManager.startDeferredSignIn(target.name);
+			}
+
+			if (target.oauth?.authUrl) {
+				const openBrowserLabel = vscode.l10n.t('Open Sign-In URL');
+				const enterTokenLabel = vscode.l10n.t('Enter Token Directly');
+				const step = await vscode.window.showInformationMessage(
+					vscode.l10n.t('MCP server "{0}" requires OAuth sign-in ({1}). Your chat and other MCP servers stay usable while pending.', target.name, target.oauth.authUrl),
+					openBrowserLabel,
+					enterTokenLabel,
+				);
+				if (!step) {
+					return;
+				}
+				if (step === openBrowserLabel) {
+					await vscode.env.openExternal(vscode.Uri.parse(target.oauth.authUrl));
+				}
+			}
+
+			// Password-masked input; token is stored ONLY in OS Keychain / SecretStorage (never logged or written to .tarot/).
+			const token = await vscode.window.showInputBox({
+				title: vscode.l10n.t('MCP OAuth Sign-In — {0}', target.name),
+				prompt: vscode.l10n.t('Paste the OAuth access token (stored securely in OS Keychain / SecretStorage, never written to .tarot/)'),
+				password: true,
+				ignoreFocusOut: true,
+			});
+			if (!token?.trim()) {
+				return;
+			}
+			await mcpOAuthManager.completeSignIn(target.name, token);
+			outputChannel!.appendLine(`[MCP OAuth] Completed sign-in for "${target.name}" (token stored in SecretStorage).`);
+			mcpProvider.refresh();
+			agentPanelProvider.invalidateDiscoveryCache();
+			vscode.window.showInformationMessage(vscode.l10n.t('Signed in to MCP server "{0}".', target.name));
+		}),
+
+		vscode.commands.registerCommand('tarot.mcp.oauthSignOut', async (serverNameArg?: string) => {
+			const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+			const { servers } = await mcpConfigService.discover(root, vscode.workspace.isTrusted);
+			const oauthServers = servers.filter(s => s.oauth?.required);
+			let targetName = serverNameArg?.trim();
+			if (!targetName) {
+				if (oauthServers.length === 0) {
+					vscode.window.showInformationMessage(vscode.l10n.t('No OAuth-enabled MCP servers configured.'));
+					return;
+				}
+				const picked = await vscode.window.showQuickPick(
+					oauthServers.map(s => ({ label: s.name, description: mcpOAuthManager.getStatus(s) })),
+					{ title: vscode.l10n.t('Sign Out of MCP Server') },
+				);
+				targetName = picked?.label;
+			}
+			if (!targetName) {
+				return;
+			}
+			await mcpOAuthManager.signOut(targetName);
+			outputChannel!.appendLine(`[MCP OAuth] Cleared SecretStorage credentials for "${targetName}".`);
+			mcpProvider.refresh();
+			agentPanelProvider.invalidateDiscoveryCache();
+			vscode.window.showInformationMessage(vscode.l10n.t('Signed out of MCP server "{0}" (status: Pending Sign-In).', targetName));
+		}),
+
 		vscode.commands.registerCommand('tarot.mcp.installFromCatalog', async (serverId?: string) => {
 			if (safeModeController.isActive()) {
 				vscode.window.showWarningMessage(vscode.l10n.t('Tarot Safe Mode is active — exit Safe Mode before installing MCP servers.'));
@@ -2229,6 +2328,19 @@ export function activate(context: vscode.ExtensionContext): void {
 	void runtimeManager.refresh().catch(err => {
 		outputChannel?.appendLine(`[Agents] Initial refresh failed: ${err instanceof Error ? err.message : String(err)}`);
 	});
+
+	// M6.28: Non-blocking background hydration & expiration check for OAuth-enabled MCP servers.
+	const hydrateMcpOAuthInBackground = async () => {
+		if (safeModeController.isActive()) {
+			return;
+		}
+		const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+		const { servers } = await mcpConfigService.discover(root, vscode.workspace.isTrusted);
+		await Promise.all(servers.filter(s => s.oauth?.required).map(s => mcpOAuthManager.hydrateServerStatus(s.name)));
+	};
+	void hydrateMcpOAuthInBackground().catch(() => undefined);
+	const mcpOAuthExpiryTimer = setInterval(() => { mcpOAuthManager.checkExpirations(); }, 60_000);
+	context.subscriptions.push(new vscode.Disposable(() => clearInterval(mcpOAuthExpiryTimer)));
 
 	// Kiro-style Agent-First startup: reveal Tarot Agent in Secondary Side Bar by default.
 	// Deferred to the next microtask after `activate()` finishes registering views/commands

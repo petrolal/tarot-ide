@@ -10,7 +10,7 @@ import { AgentStatus } from '../agents/types';
 import { DiscoveredHookFile, TarotHookEngine } from '../hooks/hookEngine';
 import { HookDefinition } from '../hooks/hookTypes';
 import { McpCatalogDiscoveryResult, McpCatalogEntry, TarotMcpCatalogService } from '../mcp/mcpCatalogService';
-import { McpServerConfig, TarotMcpConfigService } from '../mcp/mcpConfigService';
+import { McpDeferredOAuthManager, McpServerConfig, TarotMcpConfigService } from '../mcp/mcpConfigService';
 import { TarotSpecService } from '../specs/specService';
 import { SteeringDocument, TarotSteeringService } from '../steering/steeringService';
 
@@ -363,29 +363,65 @@ export class McpServersTreeProvider extends BaseTarotTreeProvider {
 		private readonly mcpService: TarotMcpConfigService,
 		private readonly extensionUri: vscode.Uri,
 		private readonly catalogService?: TarotMcpCatalogService,
+		private readonly oauthManager?: McpDeferredOAuthManager,
 	) {
 		super(['**/.tarot/settings/mcp.json', '**/.tarot/settings/mcp-catalog.json']);
+		if (oauthManager) {
+			const unsub = oauthManager.onDidChangeStatus(() => this.refresh());
+			this.disposables.push(new vscode.Disposable(unsub));
+		}
 	}
 
 	private toServerItem(server: McpServerConfig): SimpleTreeItem {
 		const item = new SimpleTreeItem(server.name, vscode.TreeItemCollapsibleState.None, server.sourceFile);
-		item.description = `${server.transport}${server.enabled ? '' : vscode.l10n.t(' (disabled)')}`;
-		item.iconPath = server.enabled
-			? arcanaIcon(this.extensionUri, '02-high-priestess.svg')
-			: new vscode.ThemeIcon('circle-slash', new vscode.ThemeColor('disabledForeground'));
+		const authStatus = this.oauthManager
+			? this.oauthManager.getStatus(server)
+			: (server.oauth?.required ? 'pending-sign-in' : 'none');
+
+		if (!server.enabled) {
+			item.description = `${server.transport}${vscode.l10n.t(' (disabled)')}`;
+			item.iconPath = new vscode.ThemeIcon('circle-slash', new vscode.ThemeColor('disabledForeground'));
+		} else if (authStatus === 'pending-sign-in') {
+			item.description = vscode.l10n.t('⏳ Pending Sign-In · {0}', server.transport);
+			item.iconPath = new vscode.ThemeIcon('clock', new vscode.ThemeColor('editorWarning.foreground'));
+		} else if (authStatus === 'expired') {
+			item.description = vscode.l10n.t('⚠ Auth Expired · {0}', server.transport);
+			item.iconPath = new vscode.ThemeIcon('warning', new vscode.ThemeColor('editorWarning.foreground'));
+		} else if (authStatus === 'authenticated') {
+			item.description = vscode.l10n.t('✓ Signed In · {0}', server.transport);
+			item.iconPath = arcanaIcon(this.extensionUri, '02-high-priestess.svg');
+		} else {
+			item.description = server.transport;
+			item.iconPath = arcanaIcon(this.extensionUri, '02-high-priestess.svg');
+		}
+
 		item.tooltip = [
 			`${server.name} (${server.scope})`,
 			vscode.l10n.t('Transport: {0}', server.transport),
+			authStatus === 'pending-sign-in'
+				? vscode.l10n.t('OAuth: ⏳ Pending Sign-In (non-blocking — click to sign in)')
+				: authStatus === 'expired'
+					? vscode.l10n.t('OAuth: ⚠ Session Expired (click to re-authenticate)')
+					: authStatus === 'authenticated'
+						? vscode.l10n.t('OAuth: ✓ Signed In (token stored in OS Keychain / SecretStorage)')
+						: undefined,
 			server.transport === 'remote'
 				? vscode.l10n.t('URL: {0}', server.url ?? '')
 				: vscode.l10n.t('Command: {0}', `${server.command ?? ''} ${(server.args ?? []).join(' ')}`.trim()),
 			vscode.l10n.t('Path: {0}', server.sourceFile),
-		].join('\n');
-		item.command = {
-			command: 'vscode.open',
-			title: vscode.l10n.t('Open MCP Config'),
-			arguments: [vscode.Uri.file(server.sourceFile)],
-		};
+		].filter(Boolean).join('\n');
+
+		item.command = (server.enabled && (authStatus === 'pending-sign-in' || authStatus === 'expired'))
+			? {
+				command: 'tarot.mcp.oauthSignIn',
+				title: vscode.l10n.t('Complete MCP OAuth Sign-In'),
+				arguments: [server.name],
+			}
+			: {
+				command: 'vscode.open',
+				title: vscode.l10n.t('Open MCP Config'),
+				arguments: [vscode.Uri.file(server.sourceFile)],
+			};
 		return item;
 	}
 

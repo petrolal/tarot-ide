@@ -82,6 +82,8 @@
 	"command.mcp.openConfig.title": "Open MCP Configuration (mcp.json)",
 	"command.mcp.browseCatalog.title": "Browse Team MCP Catalog (.tarot/settings/mcp-catalog.json)",
 	"command.mcp.installFromCatalog.title": "Install Server from Team MCP Catalog",
+	"command.mcp.oauthSignIn.title": "Complete MCP OAuth Sign-In (Non-Blocking)",
+	"command.mcp.oauthSignOut.title": "Sign Out of MCP Server (Clear OAuth Credentials)",
 	"command.agents.createCustom.title": "New Custom Agent",
 	"submenu.askTarot.label": "Ask Tarot",
 	"command.agent.sendSelectionToNewSession.title": "Send Selection to New Tarot Session",

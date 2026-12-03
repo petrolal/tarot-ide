@@ -8,7 +8,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { CustomAgentProfile } from '../agents/customAgentService';
 import { AttachedContext } from '../agents/types';
-import { TarotMcpConfigService } from '../mcp/mcpConfigService';
+import { McpDeferredOAuthManager, partitionReadyAndPendingMcpServers, TarotMcpConfigService } from '../mcp/mcpConfigService';
 import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { matchPowersForPrompt, TarotPowersService } from '../powers/powersService';
 import { resolveSkillsForPrompt, TarotSkillsService } from '../skills/skillsService';
@@ -20,6 +20,7 @@ export interface TurnContextDependencies {
 	readonly powersService: TarotPowersService;
 	readonly skillsService: TarotSkillsService;
 	readonly mcpConfigService: TarotMcpConfigService;
+	readonly mcpOAuthManager?: McpDeferredOAuthManager;
 	readonly discoveryCache?: TurnDiscoveryCache;
 }
 
@@ -155,9 +156,16 @@ export async function assembleTurnSystemContext(
 			systemContextSections.push(skillsResolution.activeContext);
 		}
 		if (mcpResult) {
-			const enabledServers = mcpResult.servers.filter(s => s.enabled);
-			if (enabledServers.length > 0) {
-				systemContextSections.push(`Configured MCP Servers: ${enabledServers.map(s => `${s.name} (${s.transport})`).join(', ')}`);
+			const partitioned = partitionReadyAndPendingMcpServers(
+				mcpResult.servers,
+				s => deps.mcpOAuthManager ? deps.mcpOAuthManager.getStatus(s) : (s.oauth?.required ? 'pending-sign-in' : 'none'),
+			);
+			if (partitioned.ready.length > 0) {
+				systemContextSections.push(`Configured MCP Servers: ${partitioned.ready.map(s => `${s.name} (${s.transport})`).join(', ')}`);
+			}
+			const waiting = [...partitioned.pendingSignIn, ...partitioned.expired];
+			if (waiting.length > 0) {
+				systemContextSections.push(`MCP Servers Pending OAuth Sign-In (non-blocking, unavailable until signed in): ${waiting.map(s => s.name).join(', ')}`);
 			}
 		}
 	}

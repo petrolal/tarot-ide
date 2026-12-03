@@ -9,7 +9,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { GIT_HOOK_TRIGGERS, HookDefinition, HookTrigger, normalizeTrigger } from '../hooks/hookTypes';
-import { TarotMcpConfigService } from '../mcp/mcpConfigService';
+import { McpAuthStatus, McpDeferredOAuthManager, TarotMcpConfigService } from '../mcp/mcpConfigService';
 import { isValidCronExpression } from '../schedule/cronParser';
 import { ScheduledJobDefinition, TarotScheduleService } from '../schedule/scheduleService';
 import { getWorkspaceRoot } from './tarotSidebarViews';
@@ -593,7 +593,15 @@ export class TarotMcpVisualEditorPanel implements vscode.Disposable {
 	constructor(
 		private readonly mcpService: TarotMcpConfigService,
 		private readonly onChanged: () => void,
-	) { }
+		private readonly oauthManager?: McpDeferredOAuthManager,
+	) {
+		if (oauthManager) {
+			const unsub = oauthManager.onDidChangeStatus(() => {
+				void this.postState();
+			});
+			this.disposables.push(new vscode.Disposable(unsub));
+		}
+	}
 
 	private getTargetFile(): string | undefined {
 		if (this.scope === 'global') {
@@ -640,6 +648,12 @@ export class TarotMcpVisualEditorPanel implements vscode.Disposable {
 					await this.toggleServer(m.name);
 				} else if (m.type === 'removeServer' && typeof m.name === 'string') {
 					await this.removeServer(m.name);
+				} else if (m.type === 'oauthSignIn' && typeof m.name === 'string') {
+					await vscode.commands.executeCommand('tarot.mcp.oauthSignIn', m.name);
+					await this.postState();
+				} else if (m.type === 'oauthSignOut' && typeof m.name === 'string') {
+					await vscode.commands.executeCommand('tarot.mcp.oauthSignOut', m.name);
+					await this.postState();
 				}
 			}, null, panelDisposables);
 			this.panel.webview.html = this.buildHtml(this.panel.webview);
@@ -682,14 +696,27 @@ export class TarotMcpVisualEditorPanel implements vscode.Disposable {
 		}
 		const target = this.getTargetFile() ?? '';
 		const data = target ? await this.readRawMcp(target) : { mcpServers: {} };
-		const servers = Object.entries(data.mcpServers).map(([name, cfg]) => ({
-			name,
-			transport: typeof cfg.url === 'string' && cfg.url ? 'remote' : 'stdio',
-			summary: typeof cfg.url === 'string' && cfg.url
-				? cfg.url
-				: `${String(cfg.command ?? '')} ${Array.isArray(cfg.args) ? cfg.args.join(' ') : ''}`.trim(),
-			enabled: cfg.disabled !== true,
-		}));
+		const servers = Object.entries(data.mcpServers).map(([name, cfg]) => {
+			const authObj = cfg.auth && typeof cfg.auth === 'object' ? (cfg.auth as Record<string, unknown>) : undefined;
+			const oauthObj = cfg.oauth && typeof cfg.oauth === 'object' ? (cfg.oauth as Record<string, unknown>) : undefined;
+			const requiresOAuth = Boolean(
+				cfg.requiresOAuth === true
+				|| (authObj && String(authObj.type ?? '').toLowerCase() === 'oauth')
+				|| (oauthObj && oauthObj.required !== false),
+			);
+			const authStatus: McpAuthStatus = requiresOAuth
+				? (this.oauthManager ? this.oauthManager.getStatus({ name, oauth: { required: true } }) : 'pending-sign-in')
+				: 'none';
+			return {
+				name,
+				transport: typeof cfg.url === 'string' && cfg.url ? 'remote' : 'stdio',
+				summary: typeof cfg.url === 'string' && cfg.url
+					? cfg.url
+					: `${String(cfg.command ?? '')} ${Array.isArray(cfg.args) ? cfg.args.join(' ') : ''}`.trim(),
+				enabled: cfg.disabled !== true,
+				authStatus,
+			};
+		});
 		void this.panel.webview.postMessage({
 			type: 'render',
 			scope: this.scope,
@@ -716,7 +743,19 @@ export class TarotMcpVisualEditorPanel implements vscode.Disposable {
 				vscode.window.showWarningMessage(vscode.l10n.t('Remote server URL is required.'));
 				return;
 			}
-			data.mcpServers[name] = { url, disabled: false };
+			const requiresOAuth = m.requiresOAuth === true;
+			const authUrl = typeof m.authUrl === 'string' ? m.authUrl.trim() : '';
+			if (requiresOAuth && authUrl && !/^https:\/\//i.test(authUrl)) {
+				vscode.window.showWarningMessage(vscode.l10n.t('OAuth Authorization URL must start with https://.'));
+				return;
+			}
+			// M6.28: Persist ONLY non-secret OAuth metadata in mcp.json; tokens stay in SecretStorage.
+			data.mcpServers[name] = requiresOAuth
+				? { url, disabled: false, auth: { type: 'oauth', ...(authUrl ? { authUrl } : {}) } }
+				: { url, disabled: false };
+			if (requiresOAuth) {
+				this.oauthManager?.startDeferredSignIn(name);
+			}
 		} else {
 			const command = typeof m.command === 'string' ? m.command.trim() : '';
 			if (!command) {
@@ -808,11 +847,23 @@ window.addEventListener('message', ev => {
 			const titleRow = el('div', 'card-title', s.name);
 			titleRow.appendChild(el('span', 'badge', s.transport));
 			if (!s.enabled) titleRow.appendChild(el('span', 'badge', 'disabled'));
+			if (s.authStatus === 'pending-sign-in') titleRow.appendChild(el('span', 'badge', '⏳ Pending Sign-In'));
+			else if (s.authStatus === 'authenticated') titleRow.appendChild(el('span', 'badge', '✓ Signed In'));
+			else if (s.authStatus === 'expired') titleRow.appendChild(el('span', 'badge', '⚠ Auth Expired'));
 			info.appendChild(titleRow);
 			info.appendChild(el('div', 'sub', s.summary));
 			card.appendChild(info);
 
 			const btns = el('div', 'actions');
+			if (s.authStatus === 'pending-sign-in' || s.authStatus === 'expired') {
+				const signBtn = el('button', '', 'Sign In');
+				signBtn.addEventListener('click', () => vscode.postMessage({ type: 'oauthSignIn', name: s.name }));
+				btns.appendChild(signBtn);
+			} else if (s.authStatus === 'authenticated') {
+				const outBtn = el('button', 'secondary', 'Sign Out');
+				outBtn.addEventListener('click', () => vscode.postMessage({ type: 'oauthSignOut', name: s.name }));
+				btns.appendChild(outBtn);
+			}
 			const tog = el('button', 'secondary', s.enabled ? 'Disable' : 'Enable');
 			tog.addEventListener('click', () => vscode.postMessage({ type: 'toggleServer', name: s.name }));
 			const rm = el('button', 'danger', 'Remove');
@@ -835,6 +886,17 @@ window.addEventListener('message', ev => {
 	const cmdIn = document.createElement('input'); cmdIn.placeholder = 'npx';
 	const argsIn = document.createElement('input'); argsIn.placeholder = '-y @modelcontextprotocol/server-filesystem .';
 	const urlIn = document.createElement('input'); urlIn.placeholder = 'https://mcp.example.com/sse';
+	const oauthChk = document.createElement('input'); oauthChk.type = 'checkbox';
+	const oauthLbl = el('label', 'toggle');
+	oauthLbl.style.marginBottom = '16px';
+	oauthLbl.appendChild(oauthChk);
+	oauthLbl.appendChild(document.createTextNode('Requires OAuth (deferred non-blocking sign-in)'));
+	const authUrlIn = document.createElement('input'); authUrlIn.placeholder = 'https://auth.example.com/authorize (optional)';
+	const authUrlWrap = mkField('OAuth Authorization URL (HTTPS, Optional)', authUrlIn);
+	authUrlWrap.style.display = 'none';
+	oauthChk.addEventListener('change', () => {
+		authUrlWrap.style.display = oauthChk.checked ? 'block' : 'none';
+	});
 
 	const g1 = el('div', 'grid2');
 	g1.appendChild(mkField('Server Name', nameIn));
@@ -846,6 +908,8 @@ window.addEventListener('message', ev => {
 	stdioWrap.appendChild(mkField('Arguments (space-separated)', argsIn));
 	const remoteWrap = el('div');
 	remoteWrap.appendChild(mkField('Server URL', urlIn));
+	remoteWrap.appendChild(oauthLbl);
+	remoteWrap.appendChild(authUrlWrap);
 	remoteWrap.style.display = 'none';
 
 	transSel.addEventListener('change', () => {
@@ -863,6 +927,8 @@ window.addEventListener('message', ev => {
 		command: cmdIn.value,
 		args: argsIn.value,
 		url: urlIn.value,
+		requiresOAuth: oauthChk.checked,
+		authUrl: authUrlIn.value,
 	}));
 	frag.appendChild(addBtn);
 

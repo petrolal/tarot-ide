@@ -10,6 +10,17 @@ import { isTarotSafeModeActive } from '../permissions/safeMode';
 
 export type McpScope = 'workspace' | 'global';
 export type McpTransport = 'stdio' | 'remote';
+export type McpAuthStatus = 'none' | 'pending-sign-in' | 'authenticated' | 'expired';
+
+/**
+ * Deferred OAuth metadata stored in `mcp.json` (M6.28).
+ * Never stores tokens or client secrets — tokens live exclusively in OS Keychain / `vscode.SecretStorage`.
+ */
+export interface McpOAuthConfig {
+	readonly required: boolean;
+	readonly authUrl?: string;
+	readonly scopes?: readonly string[];
+}
 
 export interface McpServerConfig {
 	readonly name: string;
@@ -25,6 +36,8 @@ export interface McpServerConfig {
 	readonly url?: string;
 	readonly headers?: Readonly<Record<string, string>>;
 	readonly autoApprove?: readonly string[];
+	/** Optional deferred OAuth requirement (M6.28). */
+	readonly oauth?: McpOAuthConfig;
 }
 
 export interface ParsedMcpConfig {
@@ -41,6 +54,76 @@ export interface RawMcpServerEntry {
 	readonly headers?: Readonly<Record<string, string>>;
 	readonly autoApprove?: readonly string[];
 	readonly enabled?: boolean;
+	readonly auth?: {
+		readonly type: 'oauth';
+		readonly authUrl?: string;
+		readonly scopes?: readonly string[];
+	};
+}
+
+/** Minimal `vscode.SecretStorage`-compatible interface so `McpDeferredOAuthManager` stays pure & testable. */
+export interface McpSecretStoreLike {
+	get(key: string): PromiseLike<string | undefined>;
+	store(key: string, value: string): PromiseLike<void>;
+	delete(key: string): PromiseLike<void>;
+}
+
+const FORBIDDEN_PLAINTEXT_OAUTH_KEYS = ['accessToken', 'access_token', 'refreshToken', 'refresh_token', 'token', 'clientSecret', 'client_secret'];
+
+function isValidHttpsUrl(raw: string): boolean {
+	try {
+		return new URL(raw).protocol === 'https:';
+	} catch {
+		return false;
+	}
+}
+
+function parseOAuthBlock(
+	obj: Record<string, unknown>,
+	serverName: string,
+	sourceFile: string,
+	errors: string[],
+): McpOAuthConfig | undefined {
+	const authObj = obj.auth && typeof obj.auth === 'object' && !Array.isArray(obj.auth)
+		? (obj.auth as Record<string, unknown>)
+		: undefined;
+	const oauthObj = obj.oauth && typeof obj.oauth === 'object' && !Array.isArray(obj.oauth)
+		? (obj.oauth as Record<string, unknown>)
+		: undefined;
+	const explicitFlag = obj.requiresOAuth === true;
+
+	const block = oauthObj ?? (authObj && String(authObj.type ?? '').toLowerCase() === 'oauth' ? authObj : undefined);
+	if (!block && !explicitFlag) {
+		return undefined;
+	}
+
+	if (block) {
+		for (const key of FORBIDDEN_PLAINTEXT_OAUTH_KEYS) {
+			if (block[key] !== undefined) {
+				errors.push(`${sourceFile}: server "${serverName}" must not store plaintext OAuth secret "${key}" in mcp.json; use Tarot SecretStorage sign-in instead.`);
+			}
+		}
+	}
+
+	const required = block ? block.required !== false : true;
+	let authUrl: string | undefined;
+	if (block && typeof block.authUrl === 'string' && block.authUrl.trim()) {
+		const trimmed = block.authUrl.trim();
+		if (isValidHttpsUrl(trimmed)) {
+			authUrl = trimmed;
+		} else {
+			errors.push(`${sourceFile}: server "${serverName}" oauth.authUrl must use https://.`);
+		}
+	}
+	const scopes = block && Array.isArray(block.scopes)
+		? block.scopes.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).map(s => s.trim())
+		: undefined;
+
+	return {
+		required,
+		authUrl,
+		scopes: scopes && scopes.length > 0 ? scopes : undefined,
+	};
 }
 
 function asStringRecord(value: unknown): Record<string, string> | undefined {
@@ -92,6 +175,7 @@ export function parseMcpConfigJson(raw: unknown, sourceFile: string, scope: McpS
 			? obj.autoApprove.filter((a): a is string => typeof a === 'string')
 			: undefined;
 		const disabled = obj.disabled === true || obj.enabled === false;
+		const oauth = parseOAuthBlock(obj, name, sourceFile, errors);
 		servers.push({
 			name,
 			scope,
@@ -104,6 +188,7 @@ export function parseMcpConfigJson(raw: unknown, sourceFile: string, scope: McpS
 			url,
 			headers: asStringRecord(obj.headers),
 			autoApprove,
+			oauth,
 		});
 	}
 
@@ -111,10 +196,46 @@ export function parseMcpConfigJson(raw: unknown, sourceFile: string, scope: McpS
 }
 
 /**
- * Formats discovered MCP servers into prompt context without ever leaking header/env secret values
- * (AGENTS.md §2d).
+ * Partitions enabled MCP servers into immediately usable (`ready`) vs deferred OAuth servers
+ * awaiting sign-in or re-authentication (`pendingSignIn` / `expired`), ensuring an OAuth-pending
+ * server never blocks connecting other MCPs or running chat turns (M6.28). Pure.
  */
-export function formatMcpContext(servers: readonly McpServerConfig[]): string {
+export function partitionReadyAndPendingMcpServers(
+	servers: readonly McpServerConfig[],
+	getStatus: (server: McpServerConfig) => McpAuthStatus,
+): {
+	readonly ready: McpServerConfig[];
+	readonly pendingSignIn: McpServerConfig[];
+	readonly expired: McpServerConfig[];
+} {
+	const ready: McpServerConfig[] = [];
+	const pendingSignIn: McpServerConfig[] = [];
+	const expired: McpServerConfig[] = [];
+
+	for (const server of servers) {
+		if (!server.enabled) {
+			continue;
+		}
+		const status = getStatus(server);
+		if (status === 'pending-sign-in') {
+			pendingSignIn.push(server);
+		} else if (status === 'expired') {
+			expired.push(server);
+		} else {
+			ready.push(server);
+		}
+	}
+	return { ready, pendingSignIn, expired };
+}
+
+/**
+ * Formats discovered MCP servers into prompt context without ever leaking header/env secret values
+ * or OAuth tokens (AGENTS.md §2d, M6.28).
+ */
+export function formatMcpContext(
+	servers: readonly McpServerConfig[],
+	getStatus?: (server: McpServerConfig) => McpAuthStatus,
+): string {
 	if (servers.length === 0) {
 		return 'No MCP servers configured.';
 	}
@@ -123,6 +244,14 @@ export function formatMcpContext(servers: readonly McpServerConfig[]): string {
 			? `remote ${s.url}`
 			: `stdio ${s.command}${s.args && s.args.length > 0 ? ' ' + s.args.join(' ') : ''}`;
 		const status = s.enabled ? 'enabled' : 'disabled';
+		const authStatus = getStatus ? getStatus(s) : (s.oauth?.required ? 'pending-sign-in' : 'none');
+		const authTag = authStatus === 'pending-sign-in'
+			? ' · ⏳ Pending Sign-In'
+			: authStatus === 'expired'
+				? ' · ⚠ Auth Expired'
+				: authStatus === 'authenticated'
+					? ' · ✓ Signed In'
+					: '';
 		const extras: string[] = [];
 		if (s.headers && Object.keys(s.headers).length > 0) {
 			extras.push(`headers: [${Object.keys(s.headers).join(', ')}]`);
@@ -130,8 +259,168 @@ export function formatMcpContext(servers: readonly McpServerConfig[]): string {
 		if (s.env && Object.keys(s.env).length > 0) {
 			extras.push(`env: [${Object.keys(s.env).join(', ')}]`);
 		}
-		return `- ${s.name} (${s.scope}, ${status}): ${target}${extras.length > 0 ? ' · ' + extras.join(' · ') : ''}`;
+		return `- ${s.name} (${s.scope}, ${status}${authTag}): ${target}${extras.length > 0 ? ' · ' + extras.join(' · ') : ''}`;
 	}).join('\n');
+}
+
+interface StoredOAuthRecord {
+	readonly token: string;
+	readonly authenticatedAt: number;
+	readonly expiresAt?: number;
+}
+
+interface AuthStatusMeta {
+	readonly status: 'pending-sign-in' | 'authenticated' | 'expired';
+	readonly expiresAt?: number;
+}
+
+const DEFAULT_PENDING_OAUTH_TTL_MS = 10 * 60_000;
+
+/**
+ * Non-blocking deferred OAuth manager for MCP servers (M6.28):
+ * - Keeps OAuth tokens strictly in OS Keychain / `vscode.SecretStorage` (`tarot.mcp.oauth.<name>`).
+ * - Never writes tokens to `.tarot/`, never logs tokens, and never blocks other MCPs or chat turns
+ *   while a server is `⏳ Pending Sign-In`.
+ */
+export class McpDeferredOAuthManager {
+	private readonly statusByServer = new Map<string, AuthStatusMeta>();
+	private readonly listeners = new Set<() => void>();
+
+	constructor(private readonly secretStore: McpSecretStoreLike) { }
+
+	private keyFor(serverName: string): string {
+		return `tarot.mcp.oauth.${serverName.trim().toLowerCase()}`;
+	}
+
+	onDidChangeStatus(listener: () => void): () => void {
+		this.listeners.add(listener);
+		return () => {
+			this.listeners.delete(listener);
+		};
+	}
+
+	private emit(): void {
+		for (const listener of this.listeners) {
+			try {
+				listener();
+			} catch {
+				// Ignore listener errors
+			}
+		}
+	}
+
+	getStatus(server: Pick<McpServerConfig, 'name' | 'oauth'>, nowMs = Date.now()): McpAuthStatus {
+		if (!server.oauth?.required) {
+			return 'none';
+		}
+		const key = server.name.trim().toLowerCase();
+		const meta = this.statusByServer.get(key);
+		if (!meta) {
+			return 'pending-sign-in';
+		}
+		if (meta.expiresAt !== undefined && nowMs >= meta.expiresAt) {
+			return 'expired';
+		}
+		return meta.status;
+	}
+
+	/**
+	 * Marks a server as `⏳ Pending Sign-In` immediately and non-blockingly so the developer can
+	 * continue chatting and using other MCP servers while completing OAuth in the background.
+	 */
+	startDeferredSignIn(serverName: string, ttlMs = DEFAULT_PENDING_OAUTH_TTL_MS, nowMs = Date.now()): { readonly expiresAt: number } {
+		const key = serverName.trim().toLowerCase();
+		const expiresAt = nowMs + Math.max(1000, ttlMs);
+		this.statusByServer.set(key, { status: 'pending-sign-in', expiresAt });
+		this.emit();
+		return { expiresAt };
+	}
+
+	/**
+	 * Hydrates authentication status metadata from `SecretStorage` without exposing or logging the
+	 * stored token value. Safe to run in the background on startup.
+	 */
+	async hydrateServerStatus(serverName: string, nowMs = Date.now()): Promise<McpAuthStatus> {
+		const key = serverName.trim().toLowerCase();
+		const raw = await this.secretStore.get(this.keyFor(serverName));
+		if (!raw) {
+			const existing = this.statusByServer.get(key);
+			if (!existing) {
+				this.statusByServer.set(key, { status: 'pending-sign-in' });
+			}
+			return this.getStatus({ name: serverName, oauth: { required: true } }, nowMs);
+		}
+		try {
+			const parsed = JSON.parse(raw) as Partial<StoredOAuthRecord>;
+			if (typeof parsed.token === 'string' && parsed.token.trim()) {
+				const expired = typeof parsed.expiresAt === 'number' && nowMs >= parsed.expiresAt;
+				this.statusByServer.set(key, {
+					status: expired ? 'expired' : 'authenticated',
+					expiresAt: typeof parsed.expiresAt === 'number' ? parsed.expiresAt : undefined,
+				});
+				this.emit();
+				return expired ? 'expired' : 'authenticated';
+			}
+		} catch {
+			// Legacy plain token string stored directly in SecretStorage
+			this.statusByServer.set(key, { status: 'authenticated' });
+			this.emit();
+			return 'authenticated';
+		}
+		this.statusByServer.set(key, { status: 'pending-sign-in' });
+		this.emit();
+		return 'pending-sign-in';
+	}
+
+	/** Stores the OAuth token exclusively in `SecretStorage` (never `.tarot/` or logs) and marks server authenticated. */
+	async completeSignIn(
+		serverName: string,
+		token: string,
+		options?: { readonly expiresInSec?: number; readonly nowMs?: number },
+	): Promise<boolean> {
+		const trimmed = token.trim();
+		if (!trimmed) {
+			return false;
+		}
+		const nowMs = options?.nowMs ?? Date.now();
+		const expiresAt = typeof options?.expiresInSec === 'number' && options.expiresInSec > 0
+			? nowMs + options.expiresInSec * 1000
+			: undefined;
+		const payload: StoredOAuthRecord = {
+			token: trimmed,
+			authenticatedAt: nowMs,
+			expiresAt,
+		};
+		await this.secretStore.store(this.keyFor(serverName), JSON.stringify(payload));
+		this.statusByServer.set(serverName.trim().toLowerCase(), {
+			status: 'authenticated',
+			expiresAt,
+		});
+		this.emit();
+		return true;
+	}
+
+	/** Deletes the OAuth token from `SecretStorage` and returns the server to `pending-sign-in`. */
+	async signOut(serverName: string): Promise<void> {
+		await this.secretStore.delete(this.keyFor(serverName));
+		this.statusByServer.set(serverName.trim().toLowerCase(), { status: 'pending-sign-in' });
+		this.emit();
+	}
+
+	/** Transitions any timed-out pending sign-ins or expired tokens to `'expired'` and notifies listeners. */
+	checkExpirations(nowMs = Date.now()): boolean {
+		let changed = false;
+		for (const [key, meta] of this.statusByServer.entries()) {
+			if (meta.status !== 'expired' && meta.expiresAt !== undefined && nowMs >= meta.expiresAt) {
+				this.statusByServer.set(key, { status: 'expired', expiresAt: meta.expiresAt });
+				changed = true;
+			}
+		}
+		if (changed) {
+			this.emit();
+		}
+		return changed;
+	}
 }
 
 /**

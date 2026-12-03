@@ -74,7 +74,7 @@ import { TarotWorktree, TarotWorktreeManager } from '../git/worktreeManager';
 import { runHooksForTrigger, selectHooksForTrigger, TarotHookEngine } from '../hooks/hookEngine';
 import { runHookCommand } from '../hooks/hookRunner';
 import { HookDefinition } from '../hooks/hookTypes';
-import { TarotMcpConfigService } from '../mcp/mcpConfigService';
+import { McpDeferredOAuthManager, TarotMcpConfigService } from '../mcp/mcpConfigService';
 import { TarotPermissionsService } from '../permissions/permissionsService';
 import { describeAdvisoryTranslation, getEnforcementKind } from '../permissions/policyEngine';
 import { isTarotSafeModeActive } from '../permissions/safeMode';
@@ -175,6 +175,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		private readonly powersService: TarotPowersService,
 		private readonly mcpConfigService: TarotMcpConfigService,
 		private readonly outputChannel: vscode.OutputChannel,
+		private readonly mcpOAuthManager?: McpDeferredOAuthManager,
 	) {
 		this.runGatedHookCommand = this.permissionsService.createGatedRunCommand(this.outputChannel);
 		// Restores the last model/effort the user picked (falls back to the 'auto' field
@@ -2923,6 +2924,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 					powersService: this.powersService,
 					skillsService: this.skillsService,
 					mcpConfigService: this.mcpConfigService,
+					mcpOAuthManager: this.mcpOAuthManager,
 					discoveryCache: this.turnDiscoveryCache,
 				},
 				{

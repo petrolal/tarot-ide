@@ -1235,6 +1235,18 @@
         "icon": "$(cloud-download)"
       },
       {
+        "command": "tarot.mcp.oauthSignIn",
+        "title": "%command.mcp.oauthSignIn.title%",
+        "category": "Tarot IDE",
+        "icon": "$(key)"
+      },
+      {
+        "command": "tarot.mcp.oauthSignOut",
+        "title": "%command.mcp.oauthSignOut.title%",
+        "category": "Tarot IDE",
+        "icon": "$(sign-out)"
+      },
+      {
         "command": "tarot.agents.createCustom",
         "title": "%command.agents.createCustom.title%",
         "category": "Tarot IDE",
