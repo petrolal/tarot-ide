@@ -332,7 +332,7 @@ extensions/tarot-core/
         ├── dynamicCatalogResolver.ts   # TD-17 — Resolução de catálogos dinâmicos (perfis, skills, steering, powers)
         ├── turnDiscoveryCache.ts       # TD-21 — Cache por turno de descoberta `.tarot/{powers,skills,mcp}`
         ├── turnContextBuilder.ts       # Montagem de systemContext por turno (Custom Agent + resources, Steering, Powers, Skills, MCP) com gate Workspace Trust
-        └── agentPanelView.ts           # WebviewView Kiro (abas, History, Fork, Restore arquivos+contexto, medidor real + Guided Compaction, links Markdown clicáveis, `@`/`#` autocomplete, drag-and-drop sem Shift de arquivos/pastas/PDFs/imagens + `Ctrl+V` imagens, Prompt Queue, Pre-PR Review)
+        └── agentPanelView.ts           # WebviewView Kiro (abas, History, Fork, Restore arquivos+contexto, medidor real + Guided Compaction, links Markdown clicáveis, `@`/`#` autocomplete, drag-and-drop sem Shift de arquivos/pastas/PDFs/imagens + `Ctrl+V` imagens, Prompt Queue, Pre-PR Review) — M6.21: `runningSessions: Map<sessionId, CancellationTokenSource>` (sem lock global único), `checkSessionConcurrency` avaliado contra todas as sessões rodando, `cancelRun`/`cancelAllRuns`, toast de sessão em background via `notifyBackgroundSessionFinished`
 ```
 
 > **Contrato Webview ↔ Extension Host**: toda troca de estado e ações do `Tarot Agent` passa pelo protocolo `postMessage` centralizado em `src/views/agentPanelView.ts` (handler `handleMessage` + `postState`) e `media/webview/panel.js` (`window.addEventListener('message', ...)`). O catálogo de strings viaja no HTML inicial em `window.__tarotL10n` (ver §3.5).

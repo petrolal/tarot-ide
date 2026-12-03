@@ -263,7 +263,7 @@
 | **M6.18** | **Auto-Detecção de Diagnósticos Pós-Edição (`✦ Fix N errors` na Review Bar)** | Cursor + Windsurf | P0 | `M6.1`, `reviewSessionService.ts` | ✅ Concluído |
 | **M6.19** | **Quick Fix Direto em Erros do Terminal (`registerTerminalQuickFixProvider`)** | Cursor + VS Code | P0 | `extension.ts`, `agentPanelView.ts` | ✅ Concluído |
 | **M6.20** | **Compatibilidade Nativa com Regras Externas (`CLAUDE.md`, `.cursor/rules/*.mdc`, `.windsurfrules`)** | Cursor + Windsurf + Claude | P0 | `steeringService.ts` | ✅ Concluído |
-| **M6.21** | **Execução Paralela Real em Background (Multi-Sessão Concorrente em Worktrees)** | Cursor + Zed | P1 | `agentPanelView.ts`, `worktreeManager.ts` | 📋 Planejado |
+| **M6.21** | **Execução Paralela Real em Background (Multi-Sessão Concorrente em Worktrees)** | Cursor + Zed | P1 | `agentPanelView.ts`, `worktreeManager.ts` | ✅ Concluído |
 | **M6.22** | **Tab Autocomplete Inline (Ghost-Text FIM Opt-in via Ollama / Endpoint Local)** | Cursor + Zed | P1 | `extension.ts`, `tarotConfig.ts` | 📋 Planejado |
 | **M6.23** | **Telemetria Local de Sessão (Tokens, Custo por Turno e Timeline de Ferramentas)** | Claude Code + Cursor | P1 | `sessionStore.ts`, `compactionService.ts`, `panel.js` | 📋 Planejado |
 | **M6.24** | **Bugbot-Style PR Review Agent (Autofix via Background Agent)** | Cursor | P1 | `M6.1`, `gitReviewService.ts`, `M6.16b` | 📋 Planejado |
@@ -684,8 +684,15 @@ Substituir o lock global único `runningSessionId` em `agentPanelView.ts` por `M
 - `[MODIFY]` `extensions/tarot-core/src/agents/sessionConcurrency.ts` & `src/test/sessionConcurrency.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] Duas sessões em worktrees distintos rodam simultaneamente sem bloqueio mútuo; cada aba exibe seu próprio estado de execução e botão Stop independente.
-- [ ] **Risco a evitar (issues reportadas em Claude Code com múltiplos agentes):** terminal integrado não pode travar input ou corromper scrollback quando duas ou mais sessões concorrentes escrevem saída simultaneamente — testar explicitamente esse cenário antes de concluir o marco.
+- [x] Duas sessões em worktrees distintos rodam simultaneamente sem bloqueio mútuo; cada aba exibe seu próprio estado de execução e botão Stop independente.
+  - `runningSessionId: string | undefined` + `activeCancellation: CancellationTokenSource | undefined` (lock global único) substituídos por `runningSessions: Map<sessionId, CancellationTokenSource>` em `agentPanelView.ts`. O único bloqueio restante é reentrância da **mesma** sessão; `checkSessionConcurrency` (`sessionConcurrency.ts`, já existente desde `M3.9c`) agora recebe a lista completa de sessões rodando (antes só via 1 slot) para decidir mutex de Spec / aviso de diretório compartilhado entre N sessões concorrentes.
+  - `postState()`/`panel.js` (`s.isRunning` por aba, `state.isRunning` escopado à sessão ativa) e `focusModeView.ts`/`focusMode.js` (`runningSessionIds[]`, `isRunning` por painel) corrigidos: antes qualquer sessão rodando travava o composer de todas as abas; agora cada aba reflete só o próprio estado.
+  - `getRunningSessionId()` → `getRunningSessionIds()`/`isSessionRunning()`; `cancelActiveRun()` preservado (cancela a sessão ativa) + novos `cancelRun(sessionId)` e `cancelAllRuns()` (usado no dispose da webview/extensão).
+  - Notificação de sessão em background: ao finalizar um turno cuja sessão não é mais a sessão ativa (usuário trocou de aba ou fechou o painel), `notifyBackgroundSessionFinished` mostra toast ("finished" / "needs your approval" / "finished with an error") com ação **Open**.
+  - Correção colateral: `cancelRun`/`cancelAllRuns` só sinalizam o `CancellationTokenSource` (não descartam nem removem do mapa) — o `finally` de `runPrompt` é quem limpa, então `wasCancelled` agora é lido corretamente mesmo em cancelamento disparado pela UI (antes, `cancelActiveRun()` zerava o campo único *antes* do `finally` checar `isCancellationRequested`, nunca detectando o cancelamento).
+  - Teste de regressão (`sessionConcurrency.test.ts`): `checkSessionConcurrency` exercitado com 2–3 sessões concorrentes simultâneas (não só 1), cobrindo mutex de Spec, aviso de diretório compartilhado e worktrees isolados sem aviso.
+- [x] **Risco a evitar (issues reportadas em Claude Code com múltiplos agentes):** terminal integrado não pode travar input ou corromper scrollback quando duas ou mais sessões concorrentes escrevem saída simultaneamente — testar explicitamente esse cenário antes de concluir o marco.
+  - Verificado por auditoria de código (`rg "createTerminal|activeTerminal|\.sendText\(" src/agents/adapters src/views/agentPanelView.ts` → 0 ocorrências): o caminho de execução concorrente (adapters + `agentPanelView.runPrompt`) nunca usa `vscode.window.createTerminal`/`activeTerminal`/`terminal.sendText` — toda saída do agente vai só para o acumulador em memória + `postMessage` para a webview, então não há terminal integrado compartilhado para corromper nesse fluxo. O único ponto do projeto que usa o terminal integrado é `tarot.terminal.nlToShell` (`M6.6`), uma ação manual por diálogo modal (bloqueia até confirmação do usuário), não parte do loop de execução em background — risco não introduzido por este marco.
 
 ---
 

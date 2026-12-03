@@ -36,7 +36,7 @@ export interface FocusModeActions {
 	readonly setAutonomy: (autonomy: AutonomyMode) => void;
 	readonly pickContext: () => Promise<void>;
 	readonly openFileDiff: (relativePath: string) => Promise<void>;
-	readonly getRunningSessionId: () => string | undefined;
+	readonly getRunningSessionIds: () => readonly string[];
 	readonly getActiveMode: () => AgentMode;
 	readonly getActiveAutonomy: () => AutonomyMode;
 	readonly getSlashCommands: () => readonly SlashCommandItem[];
@@ -231,8 +231,8 @@ export class TarotFocusModeManager implements vscode.Disposable {
 					worktreeBranch: session.worktreeBranch,
 					messages: session.messages,
 				},
-				isRunning: this.actions.getRunningSessionId() !== undefined,
-				runningSessionId: this.actions.getRunningSessionId(),
+				isRunning: this.actions.getRunningSessionIds().includes(session.id),
+				runningSessionIds: this.actions.getRunningSessionIds(),
 				queueCount: this.actions.getQueuedPromptCount(session.id),
 				sessions: active,
 				olderSessions: older,

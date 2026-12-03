@@ -57,7 +57,7 @@ export class SessionsTreeProvider implements vscode.TreeDataProvider<SessionTree
 	constructor(
 		private readonly sessionStore: TarotSessionStore,
 		private readonly extensionUri: vscode.Uri,
-		private readonly getRunningSessionId: () => string | undefined,
+		private readonly getRunningSessionIds: () => readonly string[],
 	) {
 		const watcher = vscode.workspace.createFileSystemWatcher('**/.tarot/sessions/*.json');
 		this.disposables.push(
@@ -109,7 +109,7 @@ export class SessionsTreeProvider implements vscode.TreeDataProvider<SessionTree
 	async buildSessionCards(): Promise<{ active: SessionCardSummary[]; older: SessionCardSummary[] }> {
 		const defaultRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 		const defaultRepo = defaultRoot ? path.basename(defaultRoot) : 'workspace';
-		const runningId = this.getRunningSessionId();
+		const runningIds = new Set(this.getRunningSessionIds());
 
 		const liveSessions = this.sessionStore.listSessions();
 		const liveIds = new Set(liveSessions.map(s => s.id));
@@ -128,7 +128,7 @@ export class SessionsTreeProvider implements vscode.TreeDataProvider<SessionTree
 				mode: s.mode,
 				activeAgentId: s.activeAgentId,
 				updatedAt: s.updatedAt,
-				status: classifySessionStatus(s, runningId === s.id, parkedApprovals),
+				status: classifySessionStatus(s, runningIds.has(s.id), parkedApprovals),
 				parkedApprovals,
 			};
 		});

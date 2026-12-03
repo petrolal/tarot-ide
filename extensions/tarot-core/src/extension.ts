@@ -214,7 +214,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	const sessionsProvider = new SessionsTreeProvider(
 		sessionStore,
 		context.extensionUri,
-		() => agentPanelProvider.getRunningSessionId(),
+		() => agentPanelProvider.getRunningSessionIds(),
 	);
 
 	const focusModeManager = new TarotFocusModeManager(
@@ -238,7 +238,7 @@ export function activate(context: vscode.ExtensionContext): void {
 			setAutonomy: autonomy => agentPanelProvider.setAutonomy(autonomy),
 			pickContext: async () => { await agentPanelProvider.pickContextFromUi(); },
 			openFileDiff: async relativePath => { await agentPanelProvider.openChangedFileDiff(relativePath); },
-			getRunningSessionId: () => agentPanelProvider.getRunningSessionId(),
+			getRunningSessionIds: () => agentPanelProvider.getRunningSessionIds(),
 			getActiveMode: () => agentPanelProvider.getMode(),
 			getActiveAutonomy: () => agentPanelProvider.getAutonomy(),
 			getSlashCommands: () => agentPanelProvider.getSlashCommands(),

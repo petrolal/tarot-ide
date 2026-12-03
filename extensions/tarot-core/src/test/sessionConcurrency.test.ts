@@ -105,4 +105,54 @@ describe('agents.sessionConcurrency (M3.9c)', () => {
 		assert.equal(vibeIsolatedWorktree.allowed, true);
 		assert.equal(vibeIsolatedWorktree.sharedWorkspaceWarning, undefined);
 	});
+
+	it('allows several already-running sessions, each isolated in its own Git worktree, without blocking or warning a new one (M6.21)', () => {
+		const activeRuns = [
+			{ sessionId: 's1', mode: 'vibe' as const, cwd: '/repo/.tarot/worktrees/wt-1', isWorktree: true },
+			{ sessionId: 's2', mode: 'vibe' as const, cwd: '/repo/.tarot/worktrees/wt-2', isWorktree: true },
+		];
+		const result = checkSessionConcurrency(activeRuns, {
+			sessionId: 's3',
+			mode: 'vibe',
+			cwd: '/repo/.tarot/worktrees/wt-3',
+			isWorktree: true,
+		});
+		assert.equal(result.allowed, true);
+		assert.equal(result.sharedWorkspaceWarning, undefined);
+	});
+
+	it('still finds the one conflicting entry among several concurrent runs (M6.21: activeRuns is no longer a single-element list)', () => {
+		const activeRuns = [
+			{ sessionId: 's1', mode: 'plan' as const, cwd: '/repo/.tarot/worktrees/wt-1', isWorktree: true },
+			{ sessionId: 's2', mode: 'spec' as const, profileId: 'spec', cwd: '/repo', isWorktree: false },
+			{ sessionId: 's3', mode: 'vibe' as const, cwd: '/other-repo', isWorktree: true },
+		];
+
+		const blockedBySpec = checkSessionConcurrency(activeRuns, {
+			sessionId: 's4',
+			mode: 'spec',
+			profileId: 'bug-fix',
+			cwd: '/repo',
+			isWorktree: false,
+		});
+		assert.equal(blockedBySpec.allowed, false);
+
+		const warnedBySharedDir = checkSessionConcurrency(activeRuns, {
+			sessionId: 's5',
+			mode: 'vibe',
+			cwd: '/repo',
+			isWorktree: false,
+		});
+		assert.equal(warnedBySharedDir.allowed, true);
+		assert.ok(warnedBySharedDir.sharedWorkspaceWarning);
+
+		const unrelatedWorktree = checkSessionConcurrency(activeRuns, {
+			sessionId: 's6',
+			mode: 'vibe',
+			cwd: '/repo/.tarot/worktrees/wt-6',
+			isWorktree: true,
+		});
+		assert.equal(unrelatedWorktree.allowed, true);
+		assert.equal(unrelatedWorktree.sharedWorkspaceWarning, undefined);
+	});
 });

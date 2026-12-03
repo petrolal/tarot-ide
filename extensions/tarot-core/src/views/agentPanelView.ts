@@ -9,7 +9,7 @@ import * as vscode from 'vscode';
 import { BUILT_IN_AGENT_PROFILES, CustomAgentProfile, TarotCustomAgentService } from '../agents/customAgentService';
 import { execSimple, resolveBinaryPath } from '../agents/processRunner';
 import { AgentRuntimeManager } from '../agents/runtimeManager';
-import { checkSessionConcurrency } from '../agents/sessionConcurrency';
+import { ActiveSessionRunDescriptor, checkSessionConcurrency } from '../agents/sessionConcurrency';
 import { TarotSessionStore } from '../agents/sessionStore';
 import {
 	AgentId,
@@ -103,8 +103,13 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	private slashCommands: SlashCommandItem[] = [...BUILT_IN_SLASH_COMMANDS];
 	private attachments: AttachedContext[] = [];
 	private changedFiles: ChangedFileInfo[] = [];
-	private activeCancellation: vscode.CancellationTokenSource | undefined;
-	private runningSessionId: string | undefined;
+	/**
+	 * `M6.21` — one `CancellationTokenSource` per concurrently running session, replacing the
+	 * single global `runningSessionId`/`activeCancellation` lock. Multiple sessions (typically
+	 * isolated in distinct Git worktrees) can now stream in the background at once; only the
+	 * *same* session re-entering `runPrompt` while already running is blocked.
+	 */
+	private readonly runningSessions = new Map<string, vscode.CancellationTokenSource>();
 	private readonly queuedHookPrompts: string[] = [];
 	private readonly promptQueue = new PromptQueueStore();
 	private readonly turnDiscoveryCache = new TurnDiscoveryCache();
@@ -238,7 +243,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			});
 		});
 		const disposeSub = webviewView.onDidDispose(() => {
-			this.cancelActiveRun();
+			this.cancelAllRuns();
 			this.view = undefined;
 			msgSub.dispose();
 			disposeSub.dispose();
@@ -275,9 +280,9 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		if (!trimmed) {
 			return;
 		}
-		if (this.runningSessionId) {
-			const activeAgent = this.runtimeManager.getActiveAgentId();
-			const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
+		const activeAgent = this.runtimeManager.getActiveAgentId();
+		const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
+		if (this.runningSessions.has(session.id)) {
 			this.promptQueue.enqueue(session.id, trimmed, this.attachments);
 			this.attachments = [];
 			this.postState();
@@ -309,9 +314,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		if (confirm !== confirmLabel) {
 			return false;
 		}
-		if (this.runningSessionId === sessionId) {
-			this.cancelActiveRun();
-		}
+		this.cancelRun(sessionId);
 		this.promptQueue.clear(sessionId);
 		if (liveSession) {
 			const next = this.sessionStore.closeSession(sessionId, this.runtimeManager.getActiveAgentId());
@@ -403,8 +406,13 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		await vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`);
 	}
 
-	getRunningSessionId(): string | undefined {
-		return this.runningSessionId;
+	/** All session IDs currently streaming an agent turn (`M6.21`) — zero, one, or several. */
+	getRunningSessionIds(): readonly string[] {
+		return [...this.runningSessions.keys()];
+	}
+
+	isSessionRunning(sessionId: string): boolean {
+		return this.runningSessions.has(sessionId);
 	}
 
 	getMode(): AgentMode {
@@ -446,6 +454,29 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			await this.runtimeManager.setActiveAgent(found.activeAgentId);
 			this.postState();
 		}
+	}
+
+	/**
+	 * Toast shown when a session that was **not** the one currently in view finishes a turn
+	 * (or ends up needing file-write approval) while running concurrently in the background
+	 * (`M6.21`). Fire-and-forget by design — never blocks the caller's `finally` block.
+	 */
+	private notifyBackgroundSessionFinished(sessionId: string, title: string, hadError: boolean, needsApproval: boolean): void {
+		const label = title || sessionId;
+		const openLabel = vscode.l10n.t('Open');
+		const message = hadError
+			? vscode.l10n.t('Background session "{0}" finished with an error.', label)
+			: needsApproval
+				? vscode.l10n.t('Background session "{0}" needs your approval.', label)
+				: vscode.l10n.t('Background session "{0}" finished.', label);
+		const result = hadError
+			? vscode.window.showWarningMessage(message, openLabel)
+			: vscode.window.showInformationMessage(message, openLabel);
+		void result.then(choice => {
+			if (choice === openLabel) {
+				void this.openSessionById(sessionId);
+			}
+		});
 	}
 
 	async pickContextFromUi(): Promise<void> {
@@ -508,7 +539,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	async rewindActiveSession(turnArg?: string): Promise<void> {
 		const activeAgent = await this.runtimeManager.getActiveAgentId();
 		const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
-		if (this.runningSessionId === session.id) {
+		if (this.runningSessions.has(session.id)) {
 			void vscode.window.showWarningMessage(vscode.l10n.t('Cannot rewind while the agent is still running in this session. Stop the current turn first.'));
 			return;
 		}
@@ -1497,9 +1528,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				break;
 			case 'closeSession':
 				if (msg.sessionId) {
-					if (this.runningSessionId === msg.sessionId) {
-						this.cancelActiveRun();
-					}
+					this.cancelRun(msg.sessionId);
 					this.promptQueue.clear(msg.sessionId);
 					const next = this.sessionStore.closeSession(msg.sessionId, activeAgent);
 					this.mode = next.mode;
@@ -1511,7 +1540,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			case 'restoreCheckpoint':
 				if (msg.checkpointId) {
 					const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
-					if (this.runningSessionId === session.id) {
+					if (this.runningSessions.has(session.id)) {
 						void vscode.window.showWarningMessage(vscode.l10n.t('Cannot restore checkpoint while the agent is still running in this session.'));
 						break;
 					}
@@ -1640,13 +1669,13 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				}
 				break;
 			case 'selectProfile':
-				if (typeof msg.profileId === 'string' && !this.runningSessionId) {
+				if (typeof msg.profileId === 'string' && !this.runningSessions.has(this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy).id)) {
 					await this.selectAgentProfile(msg.profileId);
 				}
 				break;
 			case 'cancel': {
 				const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
-				this.cancelActiveRun();
+				this.cancelRun(session.id);
 				const queuedCount = this.promptQueue.size(session.id);
 				if (queuedCount > 0) {
 					const clearLabel = vscode.l10n.t('Clear Queue ({0})', queuedCount);
@@ -1693,15 +1722,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			}
 			case 'send':
 				if (msg.prompt && msg.prompt.trim().length > 0) {
-					const trimmed = msg.prompt.trim();
-					if (this.runningSessionId) {
-						const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
-						this.promptQueue.enqueue(session.id, trimmed, this.attachments);
-						this.attachments = [];
-						this.postState();
-					} else {
-						await this.runPrompt(trimmed);
-					}
+					await this.sendOrQueuePrompt(msg.prompt);
 				}
 				break;
 		}
@@ -2096,12 +2117,25 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		});
 	}
 
-	public cancelActiveRun(): void {
-		if (this.activeCancellation) {
-			this.activeCancellation.cancel();
-			this.activeCancellation.dispose();
-			this.activeCancellation = undefined;
+	/**
+	 * Requests cancellation of one running session (`M6.21`). Only signals the token — disposal
+	 * and clearing the `runningSessions` entry happen once `runPrompt`'s `finally` block actually
+	 * observes the cancelled run, so `wasCancelled` there is never read after the entry is gone.
+	 */
+	public cancelRun(sessionId: string): void {
+		this.runningSessions.get(sessionId)?.cancel();
+	}
+
+	public cancelAllRuns(): void {
+		for (const cts of this.runningSessions.values()) {
+			cts.cancel();
 		}
+	}
+
+	public cancelActiveRun(): void {
+		const activeAgent = this.runtimeManager.getActiveAgentId();
+		const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
+		this.cancelRun(session.id);
 	}
 
 	private collectActiveFilePaths(attachments: readonly AttachedContext[]): string[] {
@@ -2162,7 +2196,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			},
 			undoLastCheckpoint: async () => {
 				const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
-				if (this.runningSessionId === session.id) {
+				if (this.runningSessions.has(session.id)) {
 					void vscode.window.showWarningMessage(vscode.l10n.t('Cannot undo while the agent is still running in this session.'));
 					return;
 				}
@@ -2453,7 +2487,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 
 		const followUpPrompt = buildShellOutputFollowUpPrompt(entry.command, result);
 		const displayPrompt = `▶ ${entry.command} (exit ${result.exitCode ?? '?'})`;
-		if (this.runningSessionId) {
+		if (this.runningSessions.has(session.id)) {
 			this.promptQueue.enqueue(session.id, followUpPrompt, []);
 			this.postState();
 			return;
@@ -2474,7 +2508,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		const displayPrompt = vscode.l10n.t('✦ Fix {0} post-edit error(s)', errors.length);
 		const activeAgent = this.runtimeManager.getActiveAgentId();
 		const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
-		if (this.runningSessionId) {
+		if (this.runningSessions.has(session.id)) {
 			this.promptQueue.enqueue(session.id, prompt, []);
 			this.postState();
 			return;
@@ -2495,10 +2529,6 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			explicitSkillIds?: readonly string[];
 		},
 	): Promise<boolean> {
-		if (this.runningSessionId) {
-			return false;
-		}
-
 		const agentId = this.runtimeManager.getActiveAgentId();
 		const adapter = this.runtimeManager.getAdapter(agentId);
 		if (!adapter) {
@@ -2508,15 +2538,34 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 
 		const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd();
 		const session = this.sessionStore.getActiveSession(agentId, this.mode, this.autonomy);
+		// Re-entrancy guard: this exact session is already streaming a turn. Other sessions may
+		// run concurrently (`M6.21`) — only `checkSessionConcurrency` below may still block those.
+		if (this.runningSessions.has(session.id)) {
+			return false;
+		}
 		const cwd = options?.execCwd ?? session.worktreePath ?? session.repoRoot ?? workspaceRoot;
 		session.activeAgentId = agentId;
 		session.mode = this.mode;
 		session.autonomy = this.autonomy;
 
+		const activeRuns: ActiveSessionRunDescriptor[] = [];
+		for (const runningId of this.runningSessions.keys()) {
+			const runningSession = this.sessionStore.listSessions().find(s => s.id === runningId);
+			if (runningSession) {
+				activeRuns.push({
+					sessionId: runningId,
+					mode: runningSession.mode,
+					// Only the panel's own `activeProfileId` (vs. the resolved per-session `mode`) is
+					// known for the *active* composer; other background sessions fall back to `mode` alone.
+					profileId: runningId === session.id ? this.activeProfileId : undefined,
+					cwd: this.resolveSessionCwd(runningSession) ?? workspaceRoot,
+					isWorktree: Boolean(runningSession.worktreePath),
+				});
+			}
+		}
+
 		const concurrency = checkSessionConcurrency(
-			this.runningSessionId
-				? [{ sessionId: this.runningSessionId, mode: this.mode, profileId: this.activeProfileId, cwd, isWorktree: Boolean(session.worktreePath) }]
-				: [],
+			activeRuns,
 			{ sessionId: session.id, mode: this.mode, profileId: this.activeProfileId, cwd, isWorktree: Boolean(session.worktreePath) },
 		);
 		if (!concurrency.allowed) {
@@ -2587,8 +2636,8 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		}
 
 		const startedAt = Date.now();
-		this.runningSessionId = session.id;
-		this.activeCancellation = new vscode.CancellationTokenSource();
+		const turnCts = new vscode.CancellationTokenSource();
+		this.runningSessions.set(session.id, turnCts);
 		this.postState();
 		this.postMessage({ type: 'streamStart', agentId, agentName: adapter.displayName, sessionId: session.id });
 
@@ -2655,7 +2704,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 						usedTools.push(event.toolName);
 						this.postMessage({ type: 'streamTool', toolName: event.toolName });
 						if (workspaceHooks.length > 0) {
-							void this.runPreToolUseHook(workspaceHooks, event.toolName, cwd, session.id, this.activeCancellation);
+							void this.runPreToolUseHook(workspaceHooks, event.toolName, cwd, session.id, turnCts);
 						}
 					} else if (event.type === 'tool_end' && event.toolName && workspaceHooks.length > 0) {
 						void this.runPostToolUseHook(workspaceHooks, event.toolName, cwd, session.id);
@@ -2673,17 +2722,14 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 						this.postMessage({ type: 'streamError', content: event.content });
 					}
 				},
-				this.activeCancellation.token,
+				turnCts.token,
 			);
 		} finally {
-			const wasCancelled = this.activeCancellation?.token.isCancellationRequested ?? false;
+			const wasCancelled = turnCts.token.isCancellationRequested;
 			runSucceeded = !wasCancelled && !hadError;
 			const elapsedMs = Date.now() - startedAt;
-			this.runningSessionId = undefined;
-			if (this.activeCancellation) {
-				this.activeCancellation.dispose();
-				this.activeCancellation = undefined;
-			}
+			this.runningSessions.delete(session.id);
+			turnCts.dispose();
 
 			let taskProgress: TaskProgressCard | undefined;
 			if (!wasCancelled && !hadError && options?.onCompleted) {
@@ -2767,13 +2813,22 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 					});
 				}
 			}
+
+			// Background notification (`M6.21`): the user may have switched to another session
+			// (or closed the panel) while this one kept streaming concurrently.
+			if (!wasCancelled) {
+				const stillActiveId = this.sessionStore.getActiveSession(this.runtimeManager.getActiveAgentId(), this.mode, this.autonomy).id;
+				if (stillActiveId !== session.id) {
+					this.notifyBackgroundSessionFinished(session.id, session.title, hadError, Boolean(fileWriteGate));
+				}
+			}
 		}
 
 		return runSucceeded;
 	}
 
 	private async drainPromptQueue(sessionId: string): Promise<void> {
-		if (this.runningSessionId) {
+		if (this.runningSessions.has(sessionId)) {
 			return;
 		}
 		const target = this.sessionStore.selectSession(sessionId);
@@ -2803,12 +2858,15 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		const result = await runHooksForTrigger(hooks, 'PreToolUse', { cwd, session_id: sessionId, tool_name: toolName }, { matchInput: toolName, runCommand: this.runGatedHookCommand });
 		this.logHookWarnings(result.warnings);
 		if (result.blocked) {
-			if (turnCts && this.activeCancellation !== turnCts) {
+			// This session may already have moved on to a newer turn (new `turnCts`) by the time
+			// this async hook result comes back — never cancel a turn that isn't the one that
+			// triggered it (`M6.21`: each session's token is now independent).
+			if (turnCts && this.runningSessions.get(sessionId) !== turnCts) {
 				return;
 			}
 			this.outputChannel.appendLine(`[Hooks] PreToolUse "${result.blockedBy?.name}" denied tool "${toolName}" — cancelling the run.`);
 			this.postMessage({ type: 'streamError', content: vscode.l10n.t('Hook "{0}" blocked tool "{1}"; stopping the agent.', result.blockedBy?.name ?? '?', toolName) });
-			this.cancelActiveRun();
+			this.cancelRun(sessionId);
 		}
 		for (const agentAction of result.agentActions) {
 			this.queuedHookPrompts.push(agentAction.prompt);
@@ -2844,10 +2902,17 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	}
 
 	private async drainQueuedHookPrompts(): Promise<void> {
-		if (this.queuedHookPrompts.length > 0 && !this.runningSessionId) {
-			const next = this.queuedHookPrompts.shift()!;
-			await this.runBatchPrompt(next, vscode.l10n.t('🪝 Hook follow-up'));
+		if (this.queuedHookPrompts.length === 0) {
+			return;
 		}
+		// `runBatchPrompt` always targets the active session, so only that session's run state matters here.
+		const activeAgent = this.runtimeManager.getActiveAgentId();
+		const activeSessionId = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy).id;
+		if (this.runningSessions.has(activeSessionId)) {
+			return;
+		}
+		const next = this.queuedHookPrompts.shift()!;
+		await this.runBatchPrompt(next, vscode.l10n.t('🪝 Hook follow-up'));
 	}
 
 	private async runStopHookWithConfirm(hook: HookDefinition, cwd: string, sessionId: string): Promise<void> {
@@ -3029,7 +3094,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			id: s.id,
 			title: s.title,
 			mode: s.mode,
-			isRunning: this.runningSessionId === s.id,
+			isRunning: this.runningSessions.has(s.id),
 		}));
 
 		const meter = computeContextMeter(activeSession.messages, this.attachments);
@@ -3046,7 +3111,8 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			autonomy: this.autonomy,
 			permissionEnforcement: { kind: getEnforcementKind(activeAgentId), detail: describeAdvisoryTranslation(activeAgentId) },
 			isFocusMode: this.isFocusMode,
-			isRunning: Boolean(this.runningSessionId),
+			isRunning: this.runningSessions.has(activeSession.id),
+			runningSessionIds: this.getRunningSessionIds(),
 			activeSessionId: activeSession.id,
 			sessions,
 			attachments: this.attachments.map(a => ({ kind: a.kind, label: a.label, previewDataUrl: a.previewDataUrl })),
@@ -3100,7 +3166,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			clearTimeout(this.changedFilesRefreshTimer);
 			this.changedFilesRefreshTimer = undefined;
 		}
-		this.cancelActiveRun();
+		this.cancelAllRuns();
 		this.editorPanel?.dispose();
 		this.editorPanel = undefined;
 		for (const d of this.disposables) {

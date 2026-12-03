@@ -521,8 +521,10 @@
 	}
 
 	function updateFocusSendButton() {
+		// `state.isRunning` already means "the pane's own active session is running" (M6.21);
+		// other sessions may be streaming concurrently in the background without affecting this.
 		const isAnyRunning = Boolean(state && state.isRunning);
-		const isActiveRunning = Boolean(isAnyRunning && state.runningSessionId === state.activeSessionId);
+		const isActiveRunning = isAnyRunning;
 		const hasText = promptInput.value.trim().length > 0;
 		const queueCount = (state && typeof state.queueCount === 'number') ? state.queueCount : 0;
 
@@ -1158,8 +1160,9 @@
 
 	function submit() {
 		const text = promptInput.value.trim();
+		// `state.isRunning` already means "the pane's own active session is running" (M6.21).
 		const isAnyRunning = Boolean(state && state.isRunning);
-		const isActiveRunning = Boolean(isAnyRunning && state.runningSessionId === state.activeSessionId);
+		const isActiveRunning = isAnyRunning;
 		if (isActiveRunning && !text) {
 			vscode.postMessage({ type: 'cancel' });
 			return;
