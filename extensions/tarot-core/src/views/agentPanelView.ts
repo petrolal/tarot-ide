@@ -198,11 +198,28 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		const invalidateDiscovery = (uri: vscode.Uri) => {
 			this.turnDiscoveryCache.invalidateForPath(uri.fsPath);
 		};
+		const sessionSyncWatcher = vscode.workspace.createFileSystemWatcher('**/.tarot/sessions/*.json');
+		const triggerSessionSync = () => {
+			void this.sessionStore.reconcileSyncNow();
+		};
 		this.disposables.push(
 			discoveryWatcher,
 			discoveryWatcher.onDidCreate(invalidateDiscovery),
 			discoveryWatcher.onDidChange(invalidateDiscovery),
 			discoveryWatcher.onDidDelete(invalidateDiscovery),
+			sessionSyncWatcher,
+			sessionSyncWatcher.onDidCreate(triggerSessionSync),
+			sessionSyncWatcher.onDidChange(triggerSessionSync),
+			sessionSyncWatcher.onDidDelete(triggerSessionSync),
+			this.sessionStore.onDidSyncChange(event => {
+				this.promptQueue.replaceAll(this.sessionStore.getSyncedPromptQueues());
+				if (event.reason === 'sessions') {
+					const active = this.sessionStore.getActiveSession(this.runtimeManager.getActiveAgentId(), this.mode, this.autonomy);
+					this.mode = active.mode;
+					this.autonomy = active.autonomy;
+				}
+				this.postState();
+			}),
 			vscode.workspace.onDidChangeWorkspaceFolders(() => {
 				this.turnDiscoveryCache.invalidate();
 			}),
@@ -297,9 +314,12 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		}
 		const activeAgent = this.runtimeManager.getActiveAgentId();
 		const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
-		if (this.runningSessions.has(session.id)) {
-			this.promptQueue.enqueue(session.id, trimmed, this.attachments);
+		if (this.isSessionRunning(session.id)) {
+			const queued = this.promptQueue.enqueue(session.id, trimmed, this.attachments);
 			this.attachments = [];
+			if (queued) {
+				await this.sessionStore.enqueueSyncedPrompt(session.id, queued);
+			}
 			this.postState();
 			return;
 		}
@@ -331,6 +351,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		}
 		this.cancelRun(sessionId);
 		this.promptQueue.clear(sessionId);
+		await this.sessionStore.syncPromptQueue(sessionId, []);
 		if (liveSession) {
 			const next = this.sessionStore.closeSession(sessionId, this.runtimeManager.getActiveAgentId());
 			this.mode = next.mode;
@@ -421,13 +442,17 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		await vscode.commands.executeCommand(`${TarotAgentPanelProvider.viewId}.focus`);
 	}
 
-	/** All session IDs currently streaming an agent turn (`M6.21`) — zero, one, or several. */
+	/** All session IDs currently streaming an agent turn (`M6.21` + `M6.31` cross-window) — zero, one, or several. */
 	getRunningSessionIds(): readonly string[] {
-		return [...this.runningSessions.keys()];
+		const ids = new Set<string>(this.runningSessions.keys());
+		for (const remoteId of this.sessionStore.getRemoteRunningSessionIds()) {
+			ids.add(remoteId);
+		}
+		return [...ids];
 	}
 
 	isSessionRunning(sessionId: string): boolean {
-		return this.runningSessions.has(sessionId);
+		return this.runningSessions.has(sessionId) || this.sessionStore.isRunningRemotely(sessionId);
 	}
 
 	getMode(): AgentMode {
@@ -1719,6 +1744,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				if (msg.sessionId) {
 					this.cancelRun(msg.sessionId);
 					this.promptQueue.clear(msg.sessionId);
+					void this.sessionStore.syncPromptQueue(msg.sessionId, []);
 					const next = this.sessionStore.closeSession(msg.sessionId, activeAgent);
 					this.mode = next.mode;
 					this.autonomy = next.autonomy;
@@ -1729,7 +1755,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			case 'restoreCheckpoint':
 				if (msg.checkpointId) {
 					const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
-					if (this.runningSessions.has(session.id)) {
+					if (this.isSessionRunning(session.id)) {
 						void vscode.window.showWarningMessage(vscode.l10n.t('Cannot restore checkpoint while the agent is still running in this session.'));
 						break;
 					}
@@ -1863,12 +1889,16 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				}
 				break;
 			case 'selectProfile':
-				if (typeof msg.profileId === 'string' && !this.runningSessions.has(this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy).id)) {
+				if (typeof msg.profileId === 'string' && !this.isSessionRunning(this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy).id)) {
 					await this.selectAgentProfile(msg.profileId);
 				}
 				break;
 			case 'cancel': {
 				const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
+				if (!this.runningSessions.has(session.id) && this.sessionStore.isRunningRemotely(session.id)) {
+					void vscode.window.showInformationMessage(vscode.l10n.t('This session is currently running in another Tarot window.'));
+					break;
+				}
 				this.cancelRun(session.id);
 				const queuedCount = this.promptQueue.size(session.id);
 				if (queuedCount > 0) {
@@ -1881,6 +1911,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 					).then(choice => {
 						if (choice === clearLabel) {
 							this.promptQueue.clear(session.id);
+							void this.sessionStore.syncPromptQueue(session.id, []);
 							this.postState();
 						}
 					});
@@ -1891,6 +1922,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				if (msg.queueItemId) {
 					const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
 					this.promptQueue.remove(session.id, msg.queueItemId);
+					await this.sessionStore.syncPromptQueue(session.id, this.promptQueue.list(session.id));
 					this.postState();
 				}
 				break;
@@ -1898,6 +1930,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				if (msg.queueItemId && typeof msg.prompt === 'string') {
 					const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
 					this.promptQueue.update(session.id, msg.queueItemId, msg.prompt);
+					await this.sessionStore.syncPromptQueue(session.id, this.promptQueue.list(session.id));
 					this.postState();
 				}
 				break;
@@ -1905,12 +1938,14 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				if (msg.queueItemId) {
 					const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
 					this.promptQueue.moveToFront(session.id, msg.queueItemId);
+					await this.sessionStore.syncPromptQueue(session.id, this.promptQueue.list(session.id));
 					this.postState();
 				}
 				break;
 			case 'clearPromptQueue': {
 				const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
 				this.promptQueue.clear(session.id);
+				await this.sessionStore.syncPromptQueue(session.id, []);
 				this.postState();
 				break;
 			}
@@ -2749,8 +2784,11 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 
 		const followUpPrompt = buildShellOutputFollowUpPrompt(entry.command, result);
 		const displayPrompt = `▶ ${entry.command} (exit ${result.exitCode ?? '?'})`;
-		if (this.runningSessions.has(session.id)) {
-			this.promptQueue.enqueue(session.id, followUpPrompt, []);
+		if (this.isSessionRunning(session.id)) {
+			const queued = this.promptQueue.enqueue(session.id, followUpPrompt, []);
+			if (queued) {
+				await this.sessionStore.enqueueSyncedPrompt(session.id, queued);
+			}
 			this.postState();
 			return;
 		}
@@ -2770,8 +2808,11 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		const displayPrompt = vscode.l10n.t('✦ Fix {0} post-edit error(s)', errors.length);
 		const activeAgent = this.runtimeManager.getActiveAgentId();
 		const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
-		if (this.runningSessions.has(session.id)) {
-			this.promptQueue.enqueue(session.id, prompt, []);
+		if (this.isSessionRunning(session.id)) {
+			const queued = this.promptQueue.enqueue(session.id, prompt, []);
+			if (queued) {
+				await this.sessionStore.enqueueSyncedPrompt(session.id, queued);
+			}
 			this.postState();
 			return;
 		}
@@ -2800,9 +2841,9 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 
 		const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd();
 		const session = this.sessionStore.getActiveSession(agentId, this.mode, this.autonomy);
-		// Re-entrancy guard: this exact session is already streaming a turn. Other sessions may
-		// run concurrently (`M6.21`) — only `checkSessionConcurrency` below may still block those.
-		if (this.runningSessions.has(session.id)) {
+		// Re-entrancy guard: this exact session is already streaming a turn (locally or in another window, M6.31).
+		// Other sessions may run concurrently (`M6.21`) — only `checkSessionConcurrency` below may still block those.
+		if (this.isSessionRunning(session.id)) {
 			return false;
 		}
 		const cwd = options?.execCwd ?? session.worktreePath ?? session.repoRoot ?? workspaceRoot;
@@ -2811,7 +2852,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		session.autonomy = this.autonomy;
 
 		const activeRuns: ActiveSessionRunDescriptor[] = [];
-		for (const runningId of this.runningSessions.keys()) {
+		for (const runningId of this.getRunningSessionIds()) {
 			const runningSession = this.sessionStore.listSessions().find(s => s.id === runningId);
 			if (runningSession) {
 				activeRuns.push({
@@ -2838,308 +2879,346 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			void vscode.window.showWarningMessage(concurrency.sharedWorkspaceWarning);
 		}
 
-		// Auto-summarization near context limit or after configured idle period (M6.30)
-		const compactionCfg = vscode.workspace.getConfiguration('tarot.compaction');
-		const autoDecision = shouldAutoSummarizeSession({
-			enabled: compactionCfg.get<boolean>('autoEnabled', true),
-			messages: session.messages,
-			attachments: this.attachments,
-			autoThreshold: compactionCfg.get<number>('autoThreshold', 0.8),
-			excludeMessages: compactionCfg.get<number>('excludeMessages', 4),
-			idleMinutes: compactionCfg.get<number>('idleMinutes', 30),
-		});
-		if (autoDecision.shouldTrigger) {
-			await this.compactActiveSession(false, undefined, autoDecision.reason);
-		}
-
-		const workspaceHooks = vscode.workspace.isTrusted ? await this.hookEngine.discover(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath, true) : [];
-		let effectivePrompt = prompt;
-		if (workspaceHooks.length > 0) {
-			const promptSubmit = await runHooksForTrigger(
-				workspaceHooks,
-				'PromptSubmit',
-				{ cwd, session_id: session.id, user_prompt: prompt },
-				{ matchInput: prompt, inlineAgentPrompts: true, runCommand: this.runGatedHookCommand },
-			);
-			if (promptSubmit.blocked) {
-				this.postMessage({ type: 'streamError', content: vscode.l10n.t('Blocked by hook "{0}": {1}', promptSubmit.blockedBy?.name ?? '?', promptSubmit.blockReason ?? '') });
-				return false;
+		// Multi-window execution lease (M6.31): guarantees at most one window executes a turn
+		// for a given session at a time. If another window just acquired the lease, queue the
+		// prompt in the shared queue instead of duplicating the agent run.
+		const lease = await this.sessionStore.tryAcquireRunLease(session.id);
+		if (!lease.acquired) {
+			const queued = this.promptQueue.enqueue(session.id, prompt, this.attachments);
+			this.attachments = [];
+			if (queued) {
+				await this.sessionStore.enqueueSyncedPrompt(session.id, queued);
 			}
-			if (promptSubmit.contextAppend.length > 0) {
-				effectivePrompt = `${prompt}\n\n${promptSubmit.contextAppend.join('\n\n')}`;
+			this.postState();
+			return false;
+		}
+		let leaseHeld = true;
+		const releaseLeaseOnce = async (): Promise<void> => {
+			if (leaseHeld) {
+				leaseHeld = false;
+				await this.sessionStore.releaseRunLease(session.id);
 			}
-			this.logHookWarnings(promptSubmit.warnings);
-		}
-
-		const historySnapshot = [...session.messages];
-		const requestAttachments = [...this.attachments];
-		const activeSnap = this.captureActiveFileSnapshot();
-		if (activeSnap && this.autoContextDismissedForPath !== activeSnap.fsPath) {
-			const autoAtt = buildAutoActiveFileAttachment(activeSnap, requestAttachments);
-			if (autoAtt) {
-				requestAttachments.unshift(autoAtt);
-			}
-		}
-		this.attachments = [];
-		this.autoContextDismissedForPath = undefined;
-
-		await this.sessionStore.appendMessage(session, {
-			role: 'user',
-			mode: this.mode,
-			content: options?.displayPrompt ?? prompt,
-			attachments: requestAttachments,
-		});
-
-		const checkpointId = vscode.workspace.workspaceFolders?.[0]
-			? await this.checkpointService.createCheckpoint(cwd, session.id)
-			: undefined;
-		if (options?.onCheckpointCreated) {
-			await options.onCheckpointCreated(checkpointId, session.id);
-		}
-
-		const startedAt = Date.now();
-		const turnCts = new vscode.CancellationTokenSource();
-		this.runningSessions.set(session.id, turnCts);
-		this.postState();
-		this.postMessage({ type: 'streamStart', agentId, agentName: adapter.displayName, sessionId: session.id });
-
-		const activeProfile = this.agentProfiles.find(p => p.id === this.activeProfileId);
-		let appliedSteering: readonly string[] = [];
-		let accumulatedText = '';
-		let accumulatedThought = '';
-		let hadError = false;
-		let totalTokens: number | undefined;
-		let turnUsage: TurnUsageTelemetry | undefined;
-		const usedTools: string[] = [];
-		// `M6.23` — per-tool start/duration relative to this turn's own start; `openToolStarts`
-		// tracks open (not-yet-ended) calls per tool name as a stack, FIFO per name.
-		const toolTimeline: { name: string; startedAtMs: number; durationMs?: number }[] = [];
-		const openToolStarts = new Map<string, number[]>();
-		let runSucceeded = false;
+		};
 
 		try {
-			const ctx = await assembleTurnSystemContext(
-				{
-					steeringService: this.steeringService,
-					powersService: this.powersService,
-					skillsService: this.skillsService,
-					mcpConfigService: this.mcpConfigService,
-					mcpOAuthManager: this.mcpOAuthManager,
-					discoveryCache: this.turnDiscoveryCache,
-				},
-				{
-					workspaceRoot,
-					prompt,
-					activeProfile,
-					activeFiles: this.collectActiveFilePaths(requestAttachments),
-					attachments: requestAttachments,
-					explicitSkillIds: options?.explicitSkillIds,
-					outputStyleId: session.outputStyleId,
-				},
-			);
-			const steeringContext = ctx.systemContext;
-			appliedSteering = ctx.appliedSteering;
-			// Same Workspace Trust gate as Steering above — a cloned repo's .tarot/specs/** must not
-			// auto-inject content before the user has trusted the workspace.
-			const specContext = (vscode.workspace.isTrusted && !isTarotSafeModeActive())
-				? await this.resolveActiveSpecContext(workspaceRoot)
+			// Auto-summarization near context limit or after configured idle period (M6.30)
+			const compactionCfg = vscode.workspace.getConfiguration('tarot.compaction');
+			const autoDecision = shouldAutoSummarizeSession({
+				enabled: compactionCfg.get<boolean>('autoEnabled', true),
+				messages: session.messages,
+				attachments: this.attachments,
+				autoThreshold: compactionCfg.get<number>('autoThreshold', 0.8),
+				excludeMessages: compactionCfg.get<number>('excludeMessages', 4),
+				idleMinutes: compactionCfg.get<number>('idleMinutes', 30),
+			});
+			if (autoDecision.shouldTrigger) {
+				await this.compactActiveSession(false, undefined, autoDecision.reason);
+			}
+
+			const workspaceHooks = vscode.workspace.isTrusted ? await this.hookEngine.discover(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath, true) : [];
+			let effectivePrompt = prompt;
+			if (workspaceHooks.length > 0) {
+				const promptSubmit = await runHooksForTrigger(
+					workspaceHooks,
+					'PromptSubmit',
+					{ cwd, session_id: session.id, user_prompt: prompt },
+					{ matchInput: prompt, inlineAgentPrompts: true, runCommand: this.runGatedHookCommand },
+				);
+				if (promptSubmit.blocked) {
+					this.postMessage({ type: 'streamError', content: vscode.l10n.t('Blocked by hook "{0}": {1}', promptSubmit.blockedBy?.name ?? '?', promptSubmit.blockReason ?? '') });
+					return false;
+				}
+				if (promptSubmit.contextAppend.length > 0) {
+					effectivePrompt = `${prompt}\n\n${promptSubmit.contextAppend.join('\n\n')}`;
+				}
+				this.logHookWarnings(promptSubmit.warnings);
+			}
+
+			const historySnapshot = [...session.messages];
+			const requestAttachments = [...this.attachments];
+			const activeSnap = this.captureActiveFileSnapshot();
+			if (activeSnap && this.autoContextDismissedForPath !== activeSnap.fsPath) {
+				const autoAtt = buildAutoActiveFileAttachment(activeSnap, requestAttachments);
+				if (autoAtt) {
+					requestAttachments.unshift(autoAtt);
+				}
+			}
+			this.attachments = [];
+			this.autoContextDismissedForPath = undefined;
+
+			await this.sessionStore.appendMessage(session, {
+				role: 'user',
+				mode: this.mode,
+				content: options?.displayPrompt ?? prompt,
+				attachments: requestAttachments,
+			});
+
+			const checkpointId = vscode.workspace.workspaceFolders?.[0]
+				? await this.checkpointService.createCheckpoint(cwd, session.id)
 				: undefined;
+			if (options?.onCheckpointCreated) {
+				await options.onCheckpointCreated(checkpointId, session.id);
+			}
 
-			this.outputChannel.appendLine(
-				`[AgentPanel] Running ${adapter.id} (${this.mode}/${this.autonomy}) in ${cwd}` +
-				(appliedSteering.length > 0 ? ` | steering: ${appliedSteering.join(', ')}` : '')
-			);
+			const startedAt = Date.now();
+			const turnCts = new vscode.CancellationTokenSource();
+			this.runningSessions.set(session.id, turnCts);
+			this.postState();
+			this.postMessage({ type: 'streamStart', agentId, agentName: adapter.displayName, sessionId: session.id });
 
-			await adapter.run(
-				{
-					prompt: effectivePrompt,
-					mode: this.mode,
-					autonomy: this.autonomy,
-					model: this.selectedModel,
-					effort: this.selectedEffort,
-					cwd,
-					systemContext: steeringContext,
-					specContext,
-					attachments: requestAttachments,
-					conversationHistory: historySnapshot,
-					timeoutMs: getTarotConfig().timeoutMs,
-				},
-				event => {
-					if (event.type === 'text' && event.content) {
-						accumulatedText += event.content;
-						this.postMessage({ type: 'streamChunk', content: event.content });
-					} else if (event.type === 'thought' && event.content) {
-						accumulatedThought += event.content;
-						this.postMessage({ type: 'streamThought', content: event.content });
-					} else if (event.type === 'tool_start' && event.toolName) {
-						usedTools.push(event.toolName);
-						const startedAtMs = Date.now() - startedAt;
-						const idx = toolTimeline.push({ name: event.toolName, startedAtMs }) - 1;
-						const stack = openToolStarts.get(event.toolName) ?? [];
-						stack.push(idx);
-						openToolStarts.set(event.toolName, stack);
-						this.postMessage({ type: 'streamTool', toolName: event.toolName });
-						if (workspaceHooks.length > 0) {
-							void this.runPreToolUseHook(workspaceHooks, event.toolName, cwd, session.id, turnCts);
-						}
-					} else if (event.type === 'tool_end' && event.toolName) {
-						const stack = openToolStarts.get(event.toolName);
-						const idx = stack?.pop();
-						if (typeof idx === 'number' && toolTimeline[idx]) {
-							toolTimeline[idx].durationMs = Date.now() - startedAt - toolTimeline[idx].startedAtMs;
-						}
-						if (workspaceHooks.length > 0) {
-							void this.runPostToolUseHook(workspaceHooks, event.toolName, cwd, session.id);
-						}
-					} else if (event.type === 'status') {
-						const legacyUsage = event.metadata?.usage as { total_tokens?: number } | undefined;
-						if (legacyUsage && typeof legacyUsage.total_tokens === 'number' && legacyUsage.total_tokens > 0) {
-							totalTokens = legacyUsage.total_tokens;
-						}
-						const reportedUsage = event.metadata?.turnUsage as TurnUsageTelemetry | undefined;
-						if (reportedUsage) {
-							turnUsage = reportedUsage;
-							if (typeof reportedUsage.totalTokens === 'number') {
-								totalTokens = reportedUsage.totalTokens;
+			const activeProfile = this.agentProfiles.find(p => p.id === this.activeProfileId);
+			let appliedSteering: readonly string[] = [];
+			let accumulatedText = '';
+			let accumulatedThought = '';
+			let hadError = false;
+			let totalTokens: number | undefined;
+			let turnUsage: TurnUsageTelemetry | undefined;
+			const usedTools: string[] = [];
+			// `M6.23` — per-tool start/duration relative to this turn's own start; `openToolStarts`
+			// tracks open (not-yet-ended) calls per tool name as a stack, FIFO per name.
+			const toolTimeline: { name: string; startedAtMs: number; durationMs?: number }[] = [];
+			const openToolStarts = new Map<string, number[]>();
+			let runSucceeded = false;
+
+			try {
+				const ctx = await assembleTurnSystemContext(
+					{
+						steeringService: this.steeringService,
+						powersService: this.powersService,
+						skillsService: this.skillsService,
+						mcpConfigService: this.mcpConfigService,
+						mcpOAuthManager: this.mcpOAuthManager,
+						discoveryCache: this.turnDiscoveryCache,
+					},
+					{
+						workspaceRoot,
+						prompt,
+						activeProfile,
+						activeFiles: this.collectActiveFilePaths(requestAttachments),
+						attachments: requestAttachments,
+						explicitSkillIds: options?.explicitSkillIds,
+						outputStyleId: session.outputStyleId,
+					},
+				);
+				const steeringContext = ctx.systemContext;
+				appliedSteering = ctx.appliedSteering;
+				// Same Workspace Trust gate as Steering above — a cloned repo's .tarot/specs/** must not
+				// auto-inject content before the user has trusted the workspace.
+				const specContext = (vscode.workspace.isTrusted && !isTarotSafeModeActive())
+					? await this.resolveActiveSpecContext(workspaceRoot)
+					: undefined;
+
+				this.outputChannel.appendLine(
+					`[AgentPanel] Running ${adapter.id} (${this.mode}/${this.autonomy}) in ${cwd}` +
+					(appliedSteering.length > 0 ? ` | steering: ${appliedSteering.join(', ')}` : '')
+				);
+
+				await adapter.run(
+					{
+						prompt: effectivePrompt,
+						mode: this.mode,
+						autonomy: this.autonomy,
+						model: this.selectedModel,
+						effort: this.selectedEffort,
+						cwd,
+						systemContext: steeringContext,
+						specContext,
+						attachments: requestAttachments,
+						conversationHistory: historySnapshot,
+						timeoutMs: getTarotConfig().timeoutMs,
+					},
+					event => {
+						if (event.type === 'text' && event.content) {
+							accumulatedText += event.content;
+							this.postMessage({ type: 'streamChunk', content: event.content });
+						} else if (event.type === 'thought' && event.content) {
+							accumulatedThought += event.content;
+							this.postMessage({ type: 'streamThought', content: event.content });
+						} else if (event.type === 'tool_start' && event.toolName) {
+							usedTools.push(event.toolName);
+							const startedAtMs = Date.now() - startedAt;
+							const idx = toolTimeline.push({ name: event.toolName, startedAtMs }) - 1;
+							const stack = openToolStarts.get(event.toolName) ?? [];
+							stack.push(idx);
+							openToolStarts.set(event.toolName, stack);
+							this.postMessage({ type: 'streamTool', toolName: event.toolName });
+							if (workspaceHooks.length > 0) {
+								void this.runPreToolUseHook(workspaceHooks, event.toolName, cwd, session.id, turnCts);
 							}
+						} else if (event.type === 'tool_end' && event.toolName) {
+							const stack = openToolStarts.get(event.toolName);
+							const idx = stack?.pop();
+							if (typeof idx === 'number' && toolTimeline[idx]) {
+								toolTimeline[idx].durationMs = Date.now() - startedAt - toolTimeline[idx].startedAtMs;
+							}
+							if (workspaceHooks.length > 0) {
+								void this.runPostToolUseHook(workspaceHooks, event.toolName, cwd, session.id);
+							}
+						} else if (event.type === 'status') {
+							const legacyUsage = event.metadata?.usage as { total_tokens?: number } | undefined;
+							if (legacyUsage && typeof legacyUsage.total_tokens === 'number' && legacyUsage.total_tokens > 0) {
+								totalTokens = legacyUsage.total_tokens;
+							}
+							const reportedUsage = event.metadata?.turnUsage as TurnUsageTelemetry | undefined;
+							if (reportedUsage) {
+								turnUsage = reportedUsage;
+								if (typeof reportedUsage.totalTokens === 'number') {
+									totalTokens = reportedUsage.totalTokens;
+								}
+							}
+							if (event.content) {
+								this.postMessage({ type: 'streamStatus', content: event.content });
+							}
+						} else if (event.type === 'error' && event.content) {
+							hadError = true;
+							accumulatedText += (accumulatedText ? '\n\n' : '') + vscode.l10n.t('[Error] {0}', event.content);
+							this.postMessage({ type: 'streamError', content: event.content });
 						}
-						if (event.content) {
-							this.postMessage({ type: 'streamStatus', content: event.content });
-						}
-					} else if (event.type === 'error' && event.content) {
-						hadError = true;
-						accumulatedText += (accumulatedText ? '\n\n' : '') + vscode.l10n.t('[Error] {0}', event.content);
-						this.postMessage({ type: 'streamError', content: event.content });
-					}
-				},
-				turnCts.token,
-			);
-		} finally {
-			const wasCancelled = turnCts.token.isCancellationRequested;
-			runSucceeded = !wasCancelled && !hadError;
-			const elapsedMs = Date.now() - startedAt;
-			this.runningSessions.delete(session.id);
-			turnCts.dispose();
+					},
+					turnCts.token,
+				);
+			} finally {
+				const wasCancelled = turnCts.token.isCancellationRequested;
+				runSucceeded = !wasCancelled && !hadError;
+				const elapsedMs = Date.now() - startedAt;
+				this.runningSessions.delete(session.id);
+				turnCts.dispose();
 
-			let taskProgress: TaskProgressCard | undefined;
-			if (!wasCancelled && !hadError && options?.onCompleted) {
-				try {
-					taskProgress = await options.onCompleted();
-				} catch {
-					// Non-fatal
-				}
-			}
-
-			// Always enforce fs_write policy whenever a checkpoint exists — even if the CLI
-			// errored or was cancelled mid-turn — so denied edits cannot survive on disk (TD-31).
-			const fileWriteReview = checkpointId
-				? await this.reviewFileWritesForTurn(cwd, session.id, checkpointId)
-				: undefined;
-			const fileWriteGate = fileWriteReview?.gate;
-			const inlineDiffs = !wasCancelled && !hadError && fileWriteReview && fileWriteReview.diffEntries.length > 0 && checkpointId && this.reviewSessionService
-				? await this.reviewSessionService.buildInlineDiffCards(cwd, checkpointId, fileWriteReview.diffEntries).catch(() => undefined)
-				: undefined;
-
-			const pendingShellCommands = !wasCancelled && !hadError
-				? extractPendingShellCommands(accumulatedText)
-				: [];
-
-			// `M6.23` — prefer the CLI's own reported cost (Claude); fall back to a local estimate
-			// from token counts when the CLI never reports a dollar figure (Codex) and the active
-			// model is recognized. Never overwrites a real reported value.
-			if (turnUsage && typeof turnUsage.costUsd !== 'number' && this.selectedModel !== 'auto') {
-				const estimatedCostUsd = estimateTurnCostUsd(this.selectedModel, turnUsage);
-				if (typeof estimatedCostUsd === 'number') {
-					turnUsage = { ...turnUsage, costUsd: estimatedCostUsd, costIsEstimated: true };
-				}
-			}
-
-			if (accumulatedText.trim().length > 0 || usedTools.length > 0 || taskProgress || fileWriteGate || (inlineDiffs && inlineDiffs.length > 0)) {
-				await this.sessionStore.appendMessage(session, {
-					role: 'assistant',
-					agentId,
-					mode: this.mode,
-					content: accumulatedText || this.summarizeToolsFallback(usedTools),
-					thought: accumulatedThought || undefined,
-					tools: usedTools.length > 0 ? usedTools : undefined,
-					telemetry: turnUsage,
-					toolTimeline: toolTimeline.length > 0 ? toolTimeline : undefined,
-					appliedSteering: appliedSteering.length > 0 ? appliedSteering : undefined,
-					taskProgress,
-					approvalGate: !wasCancelled && !hadError ? options?.nextApprovalGate : undefined,
-					fileWriteGate,
-					inlineDiffs: inlineDiffs && inlineDiffs.length > 0 ? inlineDiffs : undefined,
-					pendingShellCommands: pendingShellCommands.length > 0 ? pendingShellCommands : undefined,
-					elapsedMs,
-					totalTokens,
-					checkpointId,
-				});
-			}
-
-			this.postMessage({ type: 'streamEnd' });
-
-			// Start Cursor-style Diff Review session (M6.1) for all non-denied edits in this turn.
-			// Auto-opens the Git-style `Before ↔ Agent Edit` diff editor with Accept/Reject controls
-			// in both `supervised` and `acceptFileChanges` modes (only `approveForMe` stays silent).
-			if (fileWriteReview && fileWriteReview.diffEntries.length > 0 && checkpointId) {
-				const autoOpen = Boolean(fileWriteGate) || this.autonomy !== 'approveForMe';
-				if (this.reviewSessionService) {
+				let taskProgress: TaskProgressCard | undefined;
+				if (!wasCancelled && !hadError && options?.onCompleted) {
 					try {
-						await this.reviewSessionService.startReview(cwd, session.id, checkpointId, fileWriteReview.diffEntries, autoOpen);
-					} catch (err) {
-						const detail = err instanceof Error ? err.message : String(err);
-						this.outputChannel.appendLine(`[Review] Failed to start diff review session: ${detail}`);
+						taskProgress = await options.onCompleted();
+					} catch {
+						// Non-fatal
 					}
-				} else if (fileWriteGate && fileWriteGate.files.length > 0) {
-					void this.openEditedFilesForReview(cwd, fileWriteGate.files.slice(0, 3));
 				}
-			}
 
-			await this.refreshChangedFiles();
-			if (this.changedFiles.length === 0 && fileWriteReview && fileWriteReview.changedFiles.length > 0) {
-				this.changedFiles = fileWriteReview.changedFiles;
-				this.postState();
-			}
+				// Always enforce fs_write policy whenever a checkpoint exists — even if the CLI
+				// errored or was cancelled mid-turn — so denied edits cannot survive on disk (TD-31).
+				const fileWriteReview = checkpointId
+					? await this.reviewFileWritesForTurn(cwd, session.id, checkpointId)
+					: undefined;
+				const fileWriteGate = fileWriteReview?.gate;
+				const inlineDiffs = !wasCancelled && !hadError && fileWriteReview && fileWriteReview.diffEntries.length > 0 && checkpointId && this.reviewSessionService
+					? await this.reviewSessionService.buildInlineDiffCards(cwd, checkpointId, fileWriteReview.diffEntries).catch(() => undefined)
+					: undefined;
 
-			if (!wasCancelled && workspaceHooks.length > 0) {
-				void this.runStopHooks(workspaceHooks, cwd, session.id);
-			}
+				const pendingShellCommands = !wasCancelled && !hadError
+					? extractPendingShellCommands(accumulatedText)
+					: [];
 
-			if (!wasCancelled && !hadError) {
-				const nextQueuedSessionId = this.promptQueue.size(session.id) > 0
-					? session.id
-					: this.sessionStore.listSessions().find(s => this.promptQueue.size(s.id) > 0)?.id;
-				if (nextQueuedSessionId) {
-					queueMicrotask(() => {
-						void this.drainPromptQueue(nextQueuedSessionId);
+				// `M6.23` — prefer the CLI's own reported cost (Claude); fall back to a local estimate
+				// from token counts when the CLI never reports a dollar figure (Codex) and the active
+				// model is recognized. Never overwrites a real reported value.
+				if (turnUsage && typeof turnUsage.costUsd !== 'number' && this.selectedModel !== 'auto') {
+					const estimatedCostUsd = estimateTurnCostUsd(this.selectedModel, turnUsage);
+					if (typeof estimatedCostUsd === 'number') {
+						turnUsage = { ...turnUsage, costUsd: estimatedCostUsd, costIsEstimated: true };
+					}
+				}
+
+				if (accumulatedText.trim().length > 0 || usedTools.length > 0 || taskProgress || fileWriteGate || (inlineDiffs && inlineDiffs.length > 0)) {
+					await this.sessionStore.appendMessage(session, {
+						role: 'assistant',
+						agentId,
+						mode: this.mode,
+						content: accumulatedText || this.summarizeToolsFallback(usedTools),
+						thought: accumulatedThought || undefined,
+						tools: usedTools.length > 0 ? usedTools : undefined,
+						telemetry: turnUsage,
+						toolTimeline: toolTimeline.length > 0 ? toolTimeline : undefined,
+						appliedSteering: appliedSteering.length > 0 ? appliedSteering : undefined,
+						taskProgress,
+						approvalGate: !wasCancelled && !hadError ? options?.nextApprovalGate : undefined,
+						fileWriteGate,
+						inlineDiffs: inlineDiffs && inlineDiffs.length > 0 ? inlineDiffs : undefined,
+						pendingShellCommands: pendingShellCommands.length > 0 ? pendingShellCommands : undefined,
+						elapsedMs,
+						totalTokens,
+						checkpointId,
 					});
 				}
-			}
 
-			// Background notification (`M6.21`): the user may have switched to another session
-			// (or closed the panel) while this one kept streaming concurrently.
-			if (!wasCancelled) {
-				const stillActiveId = this.sessionStore.getActiveSession(this.runtimeManager.getActiveAgentId(), this.mode, this.autonomy).id;
-				if (stillActiveId !== session.id) {
-					this.notifyBackgroundSessionFinished(session.id, session.title, hadError, Boolean(fileWriteGate));
+				// Release cross-window execution lease before draining any queued follow-up turns (M6.31).
+				await releaseLeaseOnce();
+
+				this.postMessage({ type: 'streamEnd' });
+
+				// Start Cursor-style Diff Review session (M6.1) for all non-denied edits in this turn.
+				// Auto-opens the Git-style `Before ↔ Agent Edit` diff editor with Accept/Reject controls
+				// in both `supervised` and `acceptFileChanges` modes (only `approveForMe` stays silent).
+				if (fileWriteReview && fileWriteReview.diffEntries.length > 0 && checkpointId) {
+					const autoOpen = Boolean(fileWriteGate) || this.autonomy !== 'approveForMe';
+					if (this.reviewSessionService) {
+						try {
+							await this.reviewSessionService.startReview(cwd, session.id, checkpointId, fileWriteReview.diffEntries, autoOpen);
+						} catch (err) {
+							const detail = err instanceof Error ? err.message : String(err);
+							this.outputChannel.appendLine(`[Review] Failed to start diff review session: ${detail}`);
+						}
+					} else if (fileWriteGate && fileWriteGate.files.length > 0) {
+						void this.openEditedFilesForReview(cwd, fileWriteGate.files.slice(0, 3));
+					}
+				}
+
+				await this.refreshChangedFiles();
+				if (this.changedFiles.length === 0 && fileWriteReview && fileWriteReview.changedFiles.length > 0) {
+					this.changedFiles = fileWriteReview.changedFiles;
+					this.postState();
+				}
+
+				if (!wasCancelled && workspaceHooks.length > 0) {
+					void this.runStopHooks(workspaceHooks, cwd, session.id);
+				}
+
+				if (!wasCancelled && !hadError) {
+					// Reconcile synced prompt queues so items queued from another window drain immediately.
+					await this.sessionStore.reconcileSyncNow();
+					this.promptQueue.replaceAll(this.sessionStore.getSyncedPromptQueues());
+					const nextQueuedSessionId = this.promptQueue.size(session.id) > 0
+						? session.id
+						: this.sessionStore.listSessions().find(s => this.promptQueue.size(s.id) > 0)?.id;
+					if (nextQueuedSessionId) {
+						queueMicrotask(() => {
+							void this.drainPromptQueue(nextQueuedSessionId);
+						});
+					}
+				}
+
+				// Background notification (`M6.21`): the user may have switched to another session
+				// (or closed the panel) while this one kept streaming concurrently.
+				if (!wasCancelled) {
+					const stillActiveId = this.sessionStore.getActiveSession(this.runtimeManager.getActiveAgentId(), this.mode, this.autonomy).id;
+					if (stillActiveId !== session.id) {
+						this.notifyBackgroundSessionFinished(session.id, session.title, hadError, Boolean(fileWriteGate));
+					}
 				}
 			}
-		}
 
-		return runSucceeded;
+			return runSucceeded;
+		} finally {
+			await releaseLeaseOnce();
+		}
 	}
 
 	private async drainPromptQueue(sessionId: string): Promise<void> {
-		if (this.runningSessions.has(sessionId)) {
+		if (this.isSessionRunning(sessionId)) {
 			return;
 		}
 		const target = this.sessionStore.selectSession(sessionId);
 		if (!target) {
 			this.promptQueue.clear(sessionId);
+			await this.sessionStore.syncPromptQueue(sessionId, []);
 			return;
 		}
-		const next = this.promptQueue.shift(sessionId);
+		const next = this.sessionStore.hasActiveMultiWindowSync()
+			? await this.sessionStore.shiftSyncedPrompt(sessionId)
+			: this.promptQueue.shift(sessionId);
+		if (this.sessionStore.hasActiveMultiWindowSync()) {
+			this.promptQueue.replaceAll(this.sessionStore.getSyncedPromptQueues());
+		}
 		if (!next) {
+			this.postState();
 			return;
 		}
 		this.mode = target.mode;
@@ -3396,7 +3475,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			id: s.id,
 			title: s.title,
 			mode: s.mode,
-			isRunning: this.runningSessions.has(s.id),
+			isRunning: this.isSessionRunning(s.id),
 		}));
 
 		const meter = computeContextMeter(activeSession.messages, this.attachments);
@@ -3413,7 +3492,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			autonomy: this.autonomy,
 			permissionEnforcement: { kind: getEnforcementKind(activeAgentId), detail: describeAdvisoryTranslation(activeAgentId) },
 			isFocusMode: this.isFocusMode,
-			isRunning: this.runningSessions.has(activeSession.id),
+			isRunning: this.isSessionRunning(activeSession.id),
 			runningSessionIds: this.getRunningSessionIds(),
 			activeSessionId: activeSession.id,
 			sessions,

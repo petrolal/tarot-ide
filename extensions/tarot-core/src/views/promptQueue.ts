@@ -126,4 +126,30 @@ export class PromptQueueStore {
 	clear(sessionId: string): void {
 		this.queues.delete(sessionId);
 	}
+
+	/** Replaces the queued items for one session (used by M6.31 multi-window sync). */
+	replaceSession(sessionId: string, items: readonly QueuedPromptItem[]): void {
+		if (items.length === 0) {
+			this.queues.delete(sessionId);
+			return;
+		}
+		this.queues.set(
+			sessionId,
+			items.map(item => ({
+				...item,
+				sessionId,
+				attachments: item.attachments.map(a => ({ ...a })),
+			})),
+		);
+	}
+
+	/** Replaces all per-session queues from the synced multi-window snapshot (M6.31). */
+	replaceAll(queues: Readonly<Record<string, readonly QueuedPromptItem[]>>): void {
+		this.queues.clear();
+		for (const [sessionId, items] of Object.entries(queues)) {
+			if (items.length > 0) {
+				this.replaceSession(sessionId, items);
+			}
+		}
+	}
 }

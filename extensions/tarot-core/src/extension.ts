@@ -2329,6 +2329,16 @@ export function activate(context: vscode.ExtensionContext): void {
 		outputChannel?.appendLine(`[Agents] Initial refresh failed: ${err instanceof Error ? err.message : String(err)}`);
 	});
 
+	// M6.31: Multi-window session state synchronization across Tarot windows on the same workspace.
+	sessionStore.startMultiWindowSync(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath);
+	context.subscriptions.push(
+		sessionStore,
+		sessionStore.onDidSyncChange(() => { sessionsProvider.refresh(); }),
+		vscode.workspace.onDidChangeWorkspaceFolders(() => {
+			sessionStore.startMultiWindowSync(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath);
+		}),
+	);
+
 	// M6.28: Non-blocking background hydration & expiration check for OAuth-enabled MCP servers.
 	const hydrateMcpOAuthInBackground = async () => {
 		if (safeModeController.isActive()) {

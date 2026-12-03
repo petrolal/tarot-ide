@@ -273,7 +273,7 @@
 | **M6.28** | **Sign-In OAuth Diferido para MCP (Non-Blocking Auth)** | Kiro | P2 | `mcpConfigService.ts` | ✅ Concluído |
 | **M6.29** | **Memória Persistente por Sub-Agente (Formato Steering)** | Kiro | P1 | `subagentManager.ts`, `steeringService.ts` | ✅ Concluído |
 | **M6.30** | **Resumo Automático de Sessão sem Gatilho Manual** | Claude Code | P0 | `M6.13`, `compactionService.ts` | ✅ Concluído |
-| **M6.31** | **Sincronização de Estado de Sessão entre Múltiplas Janelas** | Kiro | P2 | `sessionStore.ts`, `agentPanelView.ts` | 📋 Planejado |
+| **M6.31** | **Sincronização de Estado de Sessão entre Múltiplas Janelas** | Kiro | P2 | `sessionStore.ts`, `agentPanelView.ts` | ✅ Concluído |
 | **M6.32** | **Output Styles — Personas de Resposta Reutilizáveis** | Claude Code | P1 | `steeringService.ts`, `M6.2` | ✅ Concluído |
 | **M6.33** | **Safe Mode (Boot de Emergência sem AGENTS.md/Hooks/MCP/Skills)** | Claude Code | P1 | `extension.ts`, `permissionsService.ts` | ✅ Concluído |
 | **M6.34** | **Modo Acessibilidade (Plain-Text / Screen Reader) no Painel Agêntico** | Claude Code | P2 | `agentPanelView.ts`, `panel.js` | 📋 Planejado |
@@ -889,7 +889,10 @@ Sincronizar o estado de sessões ativas (histórico, fila de prompts `M6.12`, st
 - `[NEW]` `extensions/tarot-core/src/test/sessionStoreSync.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] Editar/enviar prompt em uma janela reflete em até 1s no estado de qualquer outra janela aberta no mesmo workspace, sem duplicar execução do agente.
+- [x] Editar/enviar prompt em uma janela reflete em até 1s no estado de qualquer outra janela aberta no mesmo workspace, sem duplicar execução do agente.
+  - `agents/sessionSync.ts`: `MultiWindowSessionSync` com escrita atômica via temp+rename (`atomicWriteJson`), lockfile exclusivo com recuperação de lock obsoleto (`withFileLock`), watcher `fs.watch` com debounce (`100ms`) + fallback de polling (`450ms`), validação estrita contra path traversal (`isValidSessionId`) e leases de execução com heartbeat (`tryAcquireRunLease`/`releaseRunLease`/`isRunningRemotely`) em `.tarot/sessions/.sync-state.json`.
+  - `agents/sessionStore.ts` & `views/promptQueue.ts`: integra `MultiWindowSessionSync` com `onDidSyncChange`, mesclagem de sessões atualizadas/deletadas em tempo real, fila de prompts sincronizada (`enqueueSyncedPrompt`/`shiftSyncedPrompt` atômicos) e `listPersistedSessions` ignorando dotfiles.
+  - `views/agentPanelView.ts` & `extension.ts`: `isSessionRunning`/`getRunningSessionIds` unificam execuções locais e remotas; envio enquanto outra janela detém o lease enfileira na fila compartilhada em vez de duplicar o agente; race na aquisição do lease cai automaticamente para a fila compartilhada; `drainPromptQueue` faz `shiftSyncedPrompt` atômico. Coberto por `sessionStoreSync.test.ts` (359/359 testes verdes).
 
 ---
 

@@ -8,11 +8,172 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { forkSessionMessages } from '../context/compactionService';
+import { QueuedPromptItem } from '../views/promptQueue';
+import {
+	atomicWriteJson,
+	isValidSessionId,
+	MultiWindowSessionSync,
+	MultiWindowSyncState,
+	RunLeaseAcquireResult,
+	SessionFilesDiff,
+} from './sessionSync';
 import { AgentId, AgentMode, AgentSession, AutonomyMode, SessionMessage } from './types';
 
-export class TarotSessionStore {
+export interface SessionSyncChangeEvent {
+	readonly reason: 'sessions' | 'state';
+	readonly updatedSessionIds?: readonly string[];
+	readonly deletedSessionIds?: readonly string[];
+}
+
+export class TarotSessionStore implements vscode.Disposable {
 	private readonly sessions: AgentSession[] = [];
 	private activeSessionId: string | undefined;
+	private sync: MultiWindowSessionSync | undefined;
+	private syncRoot: string | undefined;
+	private readonly _onDidSyncChange = new vscode.EventEmitter<SessionSyncChangeEvent>();
+	readonly onDidSyncChange = this._onDidSyncChange.event;
+
+	getWindowId(): string {
+		return this.sync?.windowId ?? `win-${process.pid}`;
+	}
+
+	hasActiveMultiWindowSync(): boolean {
+		return Boolean(this.sync);
+	}
+
+	/** Starts (or restarts for a new workspace root) multi-window session state synchronization (`M6.31`). */
+	startMultiWindowSync(workspaceRoot?: string): void {
+		const root = workspaceRoot ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+		if (!root) {
+			this.stopMultiWindowSync();
+			return;
+		}
+		if (this.sync && this.syncRoot === root) {
+			return;
+		}
+		this.stopMultiWindowSync();
+		this.syncRoot = root;
+		const sync = new MultiWindowSessionSync(root);
+		for (const s of this.sessions) {
+			sync.seedKnownSession(s);
+		}
+		sync.onSessionsChanged(diff => {
+			if (this.applyExternalSessionsDiff(diff)) {
+				this._onDidSyncChange.fire({
+					reason: 'sessions',
+					updatedSessionIds: diff.updated.map(s => s.id),
+					deletedSessionIds: diff.deletedIds,
+				});
+			}
+		});
+		sync.onSyncStateChanged((_state: MultiWindowSyncState) => {
+			this._onDidSyncChange.fire({ reason: 'state' });
+		});
+		this.sync = sync;
+		sync.start();
+	}
+
+	private stopMultiWindowSync(): void {
+		if (this.sync) {
+			this.sync.dispose();
+			this.sync = undefined;
+		}
+		this.syncRoot = undefined;
+	}
+
+	/** Merges externally updated or deleted session files into the in-memory tab list (`M6.31`). */
+	private applyExternalSessionsDiff(diff: SessionFilesDiff): boolean {
+		let changed = false;
+		for (const incoming of diff.updated) {
+			const existing = this.sessions.find(s => s.id === incoming.id);
+			if (existing) {
+				existing.title = incoming.title;
+				existing.updatedAt = incoming.updatedAt;
+				existing.activeAgentId = incoming.activeAgentId;
+				existing.mode = incoming.mode;
+				existing.autonomy = incoming.autonomy;
+				existing.repoRoot = incoming.repoRoot;
+				existing.worktreePath = incoming.worktreePath;
+				existing.worktreeBranch = incoming.worktreeBranch;
+				existing.outputStyleId = incoming.outputStyleId;
+				existing.parkedApprovals = incoming.parkedApprovals;
+				existing.messages = incoming.messages;
+				changed = true;
+			} else if (incoming.messages.length > 0) {
+				// Surface active sessions created/used in another window on the same workspace.
+				this.sessions.push(incoming);
+				changed = true;
+			}
+		}
+
+		for (const deletedId of diff.deletedIds) {
+			const idx = this.sessions.findIndex(s => s.id === deletedId);
+			if (idx !== -1) {
+				this.sessions.splice(idx, 1);
+				if (this.activeSessionId === deletedId) {
+					this.activeSessionId = this.sessions[Math.max(0, Math.min(idx, this.sessions.length - 1))]?.id;
+				}
+				changed = true;
+			}
+		}
+		return changed;
+	}
+
+	async tryAcquireRunLease(sessionId: string): Promise<RunLeaseAcquireResult> {
+		if (!this.sync) {
+			return { acquired: true, ownerWindowId: this.getWindowId() };
+		}
+		return this.sync.tryAcquireRunLease(sessionId);
+	}
+
+	async releaseRunLease(sessionId: string): Promise<void> {
+		if (this.sync) {
+			await this.sync.releaseRunLease(sessionId);
+		}
+	}
+
+	isRunningRemotely(sessionId: string): boolean {
+		return this.sync?.isRunningRemotely(sessionId) ?? false;
+	}
+
+	getRemoteRunningSessionIds(): string[] {
+		return this.sync?.getRemoteRunningSessionIds() ?? [];
+	}
+
+	async syncPromptQueue(sessionId: string, items: readonly QueuedPromptItem[]): Promise<void> {
+		if (this.sync) {
+			await this.sync.updatePromptQueue(sessionId, items).catch(() => undefined);
+		}
+	}
+
+	async enqueueSyncedPrompt(sessionId: string, item: QueuedPromptItem): Promise<QueuedPromptItem[] | undefined> {
+		if (!this.sync) {
+			return undefined;
+		}
+		return this.sync.enqueueSyncedPrompt(sessionId, item).catch(() => undefined);
+	}
+
+	async shiftSyncedPrompt(sessionId: string): Promise<QueuedPromptItem | undefined> {
+		if (!this.sync) {
+			return undefined;
+		}
+		return this.sync.shiftSyncedPrompt(sessionId).catch(() => undefined);
+	}
+
+	getSyncedPromptQueues(): Readonly<Record<string, readonly QueuedPromptItem[]>> {
+		return this.sync?.getAllPromptQueues() ?? {};
+	}
+
+	async reconcileSyncNow(): Promise<void> {
+		if (this.sync) {
+			await this.sync.reconcileNow().catch(() => undefined);
+		}
+	}
+
+	dispose(): void {
+		this.stopMultiWindowSync();
+		this._onDidSyncChange.dispose();
+	}
 
 	listSessions(): readonly AgentSession[] {
 		return this.sessions;
@@ -146,12 +307,12 @@ export class TarotSessionStore {
 		}
 		const loaded: AgentSession[] = [];
 		for (const entry of entries) {
-			if (!entry.isFile() || !entry.name.endsWith('.json')) {
+			if (!entry.isFile() || entry.name.startsWith('.') || !entry.name.endsWith('.json')) {
 				continue;
 			}
 			try {
 				const parsed = JSON.parse(await fs.readFile(path.join(dir, entry.name), 'utf8')) as AgentSession;
-				if (parsed && typeof parsed.id === 'string' && Array.isArray(parsed.messages)) {
+				if (parsed && typeof parsed.id === 'string' && Array.isArray(parsed.messages) && isValidSessionId(parsed.id)) {
 					loaded.push(parsed);
 				}
 			} catch {
@@ -170,6 +331,7 @@ export class TarotSessionStore {
 		const toOpen = persisted.slice(0, maxTabs);
 		for (const s of toOpen) {
 			this.sessions.push(s);
+			this.sync?.seedKnownSession(s);
 		}
 		if (toOpen.length > 0) {
 			this.activeSessionId = toOpen[0].id;
@@ -185,12 +347,20 @@ export class TarotSessionStore {
 			return existing;
 		}
 		this.sessions.push(session);
+		this.sync?.seedKnownSession(session);
 		this.activeSessionId = session.id;
 		return session;
 	}
 
 	/** Deletes a persisted session file from `.tarot/sessions/`. */
 	async deletePersistedSession(sessionId: string, workspaceRoot?: string): Promise<void> {
+		if (!isValidSessionId(sessionId)) {
+			return;
+		}
+		if (this.sync && (!workspaceRoot || workspaceRoot === this.syncRoot)) {
+			await this.sync.deleteSessionFile(sessionId);
+			return;
+		}
 		const root = workspaceRoot ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 		if (!root) {
 			return;
@@ -199,15 +369,20 @@ export class TarotSessionStore {
 	}
 
 	private async persist(session: AgentSession): Promise<void> {
-		const folder = vscode.workspace.workspaceFolders?.[0];
-		if (!folder) {
+		if (!isValidSessionId(session.id)) {
 			return;
 		}
 		try {
-			const dir = path.join(folder.uri.fsPath, '.tarot', 'sessions');
-			await fs.mkdir(dir, { recursive: true });
-			const filePath = path.join(dir, `${session.id}.json`);
-			await fs.writeFile(filePath, JSON.stringify(session, null, 2), 'utf8');
+			if (this.sync) {
+				await this.sync.writeSessionAtomic(session);
+				return;
+			}
+			const folder = vscode.workspace.workspaceFolders?.[0];
+			if (!folder) {
+				return;
+			}
+			const filePath = path.join(folder.uri.fsPath, '.tarot', 'sessions', `${session.id}.json`);
+			await atomicWriteJson(filePath, session, this.getWindowId());
 		} catch {
 			// Best-effort persistence
 		}
