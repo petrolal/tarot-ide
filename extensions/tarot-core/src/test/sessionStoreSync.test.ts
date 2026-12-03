@@ -243,7 +243,7 @@ describe('M6.31 MultiWindowSessionSync', () => {
 			assert.equal(reclaimed.acquired, true);
 			assert.equal(reclaimed.ownerWindowId, 'win-B');
 		} finally {
-			winA.dispose();
+			winA.abortForTest();
 			await winB.disposeAsync();
 			await fs.rm(tmpDir, { recursive: true, force: true });
 		}

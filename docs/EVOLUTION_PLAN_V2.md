@@ -276,7 +276,7 @@
 | **M6.31** | **Sincronização de Estado de Sessão entre Múltiplas Janelas** | Kiro | P2 | `sessionStore.ts`, `agentPanelView.ts` | ✅ Concluído |
 | **M6.32** | **Output Styles — Personas de Resposta Reutilizáveis** | Claude Code | P1 | `steeringService.ts`, `M6.2` | ✅ Concluído |
 | **M6.33** | **Safe Mode (Boot de Emergência sem AGENTS.md/Hooks/MCP/Skills)** | Claude Code | P1 | `extension.ts`, `permissionsService.ts` | ✅ Concluído |
-| **M6.34** | **Modo Acessibilidade (Plain-Text / Screen Reader) no Painel Agêntico** | Claude Code | P2 | `agentPanelView.ts`, `panel.js` | 📋 Planejado |
+| **M6.34** | **Modo Acessibilidade (Plain-Text / Screen Reader) no Painel Agêntico** | Claude Code | P2 | `agentPanelView.ts`, `panel.js` | ✅ Concluído |
 
 ---
 
@@ -945,8 +945,12 @@ Oferecer um modo de renderização opt-in do Painel Agêntico e Focus Mode otimi
 - `[NEW]` `extensions/tarot-core/src/test/accessibilityMode.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] Toggle `tarot.accessibility.plainTextMode` (default `false`) renderiza mensagens/diffs em texto plano com `aria-live="polite"` nas atualizações de streaming.
-- [ ] Navegação completa por teclado (sem mouse) entre mensagens, diffs e ações do chat quando o modo está ativo.
+- [x] Toggle `tarot.accessibility.plainTextMode` (default `false`) renderiza mensagens/diffs em texto plano com `aria-live="polite"` nas atualizações de streaming.
+  - `package.json` / `package.nls.json` / `extension.ts`: setting `tarot.accessibility.plainTextMode` (`default: false`) e comando `tarot.accessibility.togglePlainTextMode`; `agentPanelView.ts` e `focusModeView.ts` propagam `plainTextMode` ao vivo via `onDidChangeConfiguration`.
+  - `views/accessibilityFormatter.ts`: lógica pura testada (`stripVisualMarkdownToPlainText`, `formatPlainTextDiffCard`, `formatPlainTextMessage`, `computeNextAccessibleFocusIndex`).
+  - `media/webview/{panel.js,panel.css,focusMode.js,focusMode.css}`: renderiza mensagens (`<article data-a11y-item="message">`) e diffs (`<section/details data-a11y-item="diff">`) em texto plano estruturado com prefixos explícitos `ADD:`/`DEL:`/`CTX:` e contagens textuais (independente de cor/CSS), `role="log"`, `aria-live="polite"` e região dedicada `#sr-live-announcer` para anúncios de streaming (início, chunks em lotes, tool calls, erros e conclusão).
+- [x] Navegação completa por teclado (sem mouse) entre mensagens, diffs e ações do chat quando o modo está ativo.
+  - Navegação por teclado sem mouse em ambos o Painel Agêntico e Focus Mode: `ArrowDown`/`ArrowUp`/`Home`/`End` dentro do transcript (`[data-a11y-item]`), atalhos globais `Alt+M` (última mensagem), `Alt+D` (ciclar diffs), `Alt+I` (voltar ao composer) e `Alt+ArrowUp`/`Alt+ArrowDown`, com indicadores de foco de alto contraste (`outline: 2px solid var(--vscode-focusBorder)`). Coberto por `accessibilityMode.test.ts` (364/364 testes verdes).
 
 ---
 

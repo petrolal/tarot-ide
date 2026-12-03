@@ -436,9 +436,22 @@
 			return;
 		}
 
+		const plainMode = isFocusPlainTextMode();
+		let msgNum = 0;
 		for (const msg of messages) {
+			msgNum += 1;
 			const item = document.createElement('article');
-			item.className = `msg-item ${msg.role}`;
+			item.className = `msg-item ${msg.role}${plainMode ? ' plain-text-msg' : ''}`;
+			item.setAttribute('data-a11y-item', 'message');
+			const roleName = msg.role === 'user' ? 'User' : msg.role === 'assistant' ? 'Tarot Assistant' : 'System';
+			item.setAttribute('aria-label', `Message ${msgNum}, ${roleName}`);
+			if (plainMode) {
+				item.tabIndex = 0;
+				const hdr = document.createElement('div');
+				hdr.className = 'plain-text-msg-header';
+				hdr.textContent = `[Message ${msgNum} · ${roleName}]`;
+				item.appendChild(hdr);
+			}
 
 			if (msg.thought) {
 				const d = document.createElement('details');
@@ -472,12 +485,40 @@
 
 			const body = document.createElement('div');
 			body.className = 'msg-content';
-			if (msg.role === 'assistant' && window.TarotSafeMarkdown) {
+			if (plainMode) {
+				const pre = document.createElement('pre');
+				pre.className = 'plain-text-body';
+				pre.textContent = toFocusPlainText(msg.content || '');
+				body.appendChild(pre);
+			} else if (msg.role === 'assistant' && window.TarotSafeMarkdown) {
 				window.TarotSafeMarkdown.render(body, msg.content || '');
 			} else {
 				body.textContent = msg.content || '';
 			}
 			item.appendChild(body);
+
+			if (plainMode && Array.isArray(msg.inlineDiffs) && msg.inlineDiffs.length > 0) {
+				for (const card of msg.inlineDiffs) {
+					const diffSec = document.createElement('section');
+					diffSec.className = 'inline-diff-card plain-text-diff';
+					diffSec.tabIndex = 0;
+					diffSec.setAttribute('data-a11y-item', 'diff');
+					diffSec.setAttribute('aria-label', `Diff for ${card.relativePath} (${card.status}, +${card.added} additions, -${card.removed} deletions)`);
+					const pre = document.createElement('pre');
+					pre.className = 'plain-text-diff-body';
+					const lines = [`Diff: ${card.relativePath} (${card.status}, +${card.added} additions, -${card.removed} deletions)`];
+					for (const hunk of card.hunks || []) {
+						if (hunk.header) { lines.push(`Hunk: ${hunk.header}`); }
+						for (const dl of hunk.lines || []) {
+							const pfx = dl.kind === 'add' ? 'ADD:' : dl.kind === 'del' ? 'DEL:' : 'CTX:';
+							lines.push(`  ${pfx} ${dl.text}`);
+						}
+					}
+					pre.textContent = lines.join('\n');
+					diffSec.appendChild(pre);
+					item.appendChild(diffSec);
+				}
+			}
 
 			if (msg.role === 'assistant' && (msg.elapsedMs || msg.totalTokens)) {
 				const footer = document.createElement('div');
@@ -508,7 +549,12 @@
 		const changed = (state && Array.isArray(state.changedFiles)) ? state.changedFiles : [];
 		if (changed.length > 0) {
 			const diffDetails = document.createElement('details');
-			diffDetails.className = 'inline-diff-card';
+			diffDetails.className = `inline-diff-card${plainMode ? ' plain-text-diff' : ''}`;
+			diffDetails.setAttribute('data-a11y-item', 'diff');
+			diffDetails.setAttribute('aria-label', `Changed Files (${changed.length})`);
+			if (plainMode) {
+				diffDetails.tabIndex = 0;
+			}
 			diffDetails.open = true;
 			const summary = document.createElement('summary');
 			summary.textContent = `Changed Files (${changed.length})`;
@@ -525,8 +571,11 @@
 				row.appendChild(pathSpan);
 				const statSpan = document.createElement('span');
 				statSpan.className = 'inline-diff-stats';
-				statSpan.textContent = `+${f.added || 0} / -${f.removed || 0}`;
+				statSpan.textContent = plainMode
+					? `+${f.added || 0} additions, -${f.removed || 0} deletions`
+					: `+${f.added || 0} / -${f.removed || 0}`;
 				row.appendChild(statSpan);
+				row.setAttribute('aria-label', `Open diff for ${f.relativePath}, status ${f.status}, +${f.added || 0} additions, -${f.removed || 0} deletions`);
 				row.addEventListener('click', () => vscode.postMessage({ type: 'openDiff', relativePath: f.relativePath }));
 				list.appendChild(row);
 			}
@@ -985,6 +1034,54 @@
 				}
 			}, 60);
 		}
+
+		// M6.34 — Full keyboard navigation in Plain-Text Accessibility Mode
+		if (isFocusPlainTextMode()) {
+			const lowerKey = String(e.key || '').toLowerCase();
+			if (e.altKey && !e.ctrlKey && !e.metaKey && lowerKey === 'i') {
+				e.preventDefault();
+				promptInput.focus();
+				return;
+			}
+			if (e.altKey && !e.ctrlKey && !e.metaKey && lowerKey === 'm') {
+				e.preventDefault();
+				focusAccessibleTranscriptItem('last');
+				return;
+			}
+			if (e.altKey && !e.ctrlKey && !e.metaKey && lowerKey === 'd') {
+				e.preventDefault();
+				const diffs = Array.from(transcriptEl.querySelectorAll('[data-a11y-item="diff"]'));
+				if (diffs.length > 0) {
+					const cur = document.activeElement && document.activeElement.closest('[data-a11y-item="diff"]');
+					const nextIdx = cur ? (diffs.indexOf(cur) + 1) % diffs.length : 0;
+					diffs[nextIdx].focus();
+					diffs[nextIdx].scrollIntoView({ block: 'nearest' });
+				}
+				return;
+			}
+			if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+				e.preventDefault();
+				focusAccessibleTranscriptItem(e.key === 'ArrowDown' ? 1 : -1);
+				return;
+			}
+			const inTranscript = document.activeElement && transcriptEl.contains(document.activeElement);
+			const isTextInput = document.activeElement && (document.activeElement.tagName === 'TEXTAREA' || document.activeElement.tagName === 'INPUT');
+			if (inTranscript && !isTextInput && !e.altKey && !e.ctrlKey && !e.metaKey) {
+				if (e.key === 'ArrowDown') {
+					e.preventDefault();
+					focusAccessibleTranscriptItem(1);
+				} else if (e.key === 'ArrowUp') {
+					e.preventDefault();
+					focusAccessibleTranscriptItem(-1);
+				} else if (e.key === 'Home') {
+					e.preventDefault();
+					focusAccessibleTranscriptItem('first');
+				} else if (e.key === 'End') {
+					e.preventDefault();
+					focusAccessibleTranscriptItem('last');
+				}
+			}
+		}
 	});
 	function extractFocusDroppedUris(dt) {
 		if (!dt) { return []; }
@@ -1436,6 +1533,106 @@
 	let liveRenderRaf = 0;
 	let liveSessionId = null;
 	let renderedSessionId = null;
+	let renderedPlainTextMode = false;
+	let focusSrAnnouncerEl = null;
+	let focusSrPendingText = '';
+	let focusSrTimer = 0;
+
+	function isFocusPlainTextMode() {
+		return Boolean(state && state.plainTextMode);
+	}
+
+	function ensureFocusSrAnnouncer() {
+		if (focusSrAnnouncerEl && focusSrAnnouncerEl.isConnected) {
+			return focusSrAnnouncerEl;
+		}
+		const el = document.createElement('div');
+		el.id = 'focus-sr-live-announcer';
+		el.className = 'sr-only';
+		el.setAttribute('role', 'status');
+		el.setAttribute('aria-live', 'polite');
+		el.setAttribute('aria-atomic', 'false');
+		document.body.appendChild(el);
+		focusSrAnnouncerEl = el;
+		return el;
+	}
+
+	function announceFocusPolite(text) {
+		const trimmed = String(text || '').trim();
+		if (!trimmed) { return; }
+		const el = ensureFocusSrAnnouncer();
+		el.textContent = '';
+		window.setTimeout(() => {
+			if (el.isConnected) { el.textContent = trimmed; }
+		}, 16);
+	}
+
+	function toFocusPlainText(markdown) {
+		const normalized = String(markdown || '').replace(/\r\n/g, '\n');
+		if (!normalized.trim()) { return ''; }
+		const lines = normalized.split('\n');
+		const out = [];
+		let inFence = false;
+		for (const line of lines) {
+			const fenceMatch = line.match(/^```([a-zA-Z0-9_+-]*)\s*$/);
+			if (fenceMatch) {
+				if (!inFence) {
+					inFence = true;
+					out.push(fenceMatch[1] ? `--- Code (${fenceMatch[1]}) ---` : '--- Code ---');
+				} else {
+					inFence = false;
+					out.push('--- End Code ---');
+				}
+				continue;
+			}
+			if (inFence) { out.push(line); continue; }
+			let text = line;
+			const hm = text.match(/^#{1,6}\s+(.*)$/);
+			if (hm) { text = `${hm[1].trim()}:`; }
+			text = text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)');
+			text = text.replace(/`([^`]+)`/g, '$1');
+			text = text.replace(/\*\*([^*]+)\*\*/g, '$1');
+			text = text.replace(/__([^_]+)__/g, '$1');
+			out.push(text);
+		}
+		if (inFence) { out.push('--- End Code ---'); }
+		return out.join('\n').trim();
+	}
+
+	function focusAccessibleTranscriptItem(delta) {
+		const items = Array.from(transcriptEl.querySelectorAll('[data-a11y-item]'));
+		if (items.length === 0) { return false; }
+		const active = document.activeElement;
+		let idx = items.indexOf(active);
+		if (idx === -1 && active) {
+			const parentItem = active.closest('[data-a11y-item]');
+			idx = parentItem ? items.indexOf(parentItem) : -1;
+		}
+		let nextIdx;
+		if (delta === 'first') { nextIdx = 0; }
+		else if (delta === 'last') { nextIdx = items.length - 1; }
+		else if (idx === -1) { nextIdx = delta > 0 ? 0 : items.length - 1; }
+		else { nextIdx = Math.max(0, Math.min(items.length - 1, idx + delta)); }
+		const target = items[nextIdx];
+		if (target) {
+			target.focus();
+			target.scrollIntoView({ block: 'nearest' });
+			return true;
+		}
+		return false;
+	}
+
+	function applyFocusAccessibilityChrome() {
+		const plain = isFocusPlainTextMode();
+		document.body.classList.toggle('tarot-plain-text-mode', plain);
+		transcriptEl.setAttribute('role', 'log');
+		transcriptEl.setAttribute('aria-live', 'polite');
+		transcriptEl.setAttribute('aria-relevant', 'additions text');
+		transcriptEl.setAttribute('aria-label', 'Tarot conversation transcript');
+		if (plain) {
+			ensureFocusSrAnnouncer();
+		}
+	}
 
 	function isNearBottom(el) {
 		return el.scrollHeight - el.scrollTop - el.clientHeight <= 80;
@@ -1446,7 +1643,13 @@
 		if (!liveBodyEl) { return; }
 		if (liveSessionId && state && state.activeSessionId && liveSessionId !== state.activeSessionId) { return; }
 		const stickBottom = isNearBottom(transcriptEl);
-		if (window.TarotSafeMarkdown) {
+		if (isFocusPlainTextMode()) {
+			liveBodyEl.textContent = '';
+			const pre = document.createElement('pre');
+			pre.className = 'plain-text-body';
+			pre.textContent = toFocusPlainText(liveBuffer);
+			liveBodyEl.appendChild(pre);
+		} else if (window.TarotSafeMarkdown) {
 			window.TarotSafeMarkdown.render(liveBodyEl, liveBuffer);
 		} else {
 			liveBodyEl.textContent = liveBuffer;
@@ -1463,13 +1666,30 @@
 	}
 
 	function attachLiveBubble() {
+		const plain = isFocusPlainTextMode();
 		liveArticle = document.createElement('article');
-		liveArticle.className = 'msg-item assistant streaming';
+		liveArticle.className = `msg-item assistant streaming${plain ? ' plain-text-msg' : ''}`;
+		liveArticle.setAttribute('data-a11y-item', 'message');
+		liveArticle.setAttribute('aria-live', 'polite');
+		liveArticle.setAttribute('aria-label', 'Tarot Assistant streaming response');
+		if (plain) {
+			liveArticle.tabIndex = 0;
+			const hdr = document.createElement('div');
+			hdr.className = 'plain-text-msg-header';
+			hdr.textContent = '[Tarot Assistant · Streaming]';
+			liveArticle.appendChild(hdr);
+		}
 		liveToolsEl = document.createElement('div');
 		liveToolsEl.className = 'live-tools-strip';
 		liveBodyEl = document.createElement('div');
 		liveBodyEl.className = 'msg-content';
-		if (liveBuffer && window.TarotSafeMarkdown) {
+		liveBodyEl.setAttribute('aria-live', 'polite');
+		if (plain) {
+			const pre = document.createElement('pre');
+			pre.className = 'plain-text-body';
+			pre.textContent = toFocusPlainText(liveBuffer || '…');
+			liveBodyEl.appendChild(pre);
+		} else if (liveBuffer && window.TarotSafeMarkdown) {
 			window.TarotSafeMarkdown.render(liveBodyEl, liveBuffer);
 		} else {
 			liveBodyEl.textContent = liveBuffer || '…';
@@ -1489,6 +1709,9 @@
 			sendBtn.textContent = t('stop');
 			if (!liveSessionId || !state || liveSessionId === state.activeSessionId) {
 				attachLiveBubble();
+				if (isFocusPlainTextMode()) {
+					announceFocusPolite('Tarot started responding.');
+				}
 			} else {
 				liveArticle = null;
 				liveBodyEl = null;
@@ -1498,6 +1721,17 @@
 			liveBuffer += String(payload.content);
 			if (liveBodyEl && (!liveSessionId || !state || liveSessionId === state.activeSessionId)) {
 				scheduleLiveRender();
+				if (isFocusPlainTextMode()) {
+					focusSrPendingText += String(payload.content);
+					if (!focusSrTimer) {
+						focusSrTimer = window.setTimeout(() => {
+							focusSrTimer = 0;
+							const batch = toFocusPlainText(focusSrPendingText);
+							focusSrPendingText = '';
+							if (batch) { announceFocusPolite(batch); }
+						}, 450);
+					}
+				}
 			}
 		} else if (payload.type === 'streamTool' && liveToolsEl && payload.toolName) {
 			if (!liveSessionId || !state || liveSessionId === state.activeSessionId) {
@@ -1506,12 +1740,21 @@
 				pill.className = 'meta-badge running-badge';
 				pill.textContent = `⚙ ${payload.toolName}`;
 				liveToolsEl.appendChild(pill);
+				if (isFocusPlainTextMode()) {
+					announceFocusPolite(`Tool called: ${payload.toolName}`);
+				}
 				if (stickBottom) {
 					transcriptEl.scrollTop = transcriptEl.scrollHeight;
 				}
 			}
 		} else if (payload.type === 'streamEnd') {
 			if (liveRenderRaf) { cancelAnimationFrame(liveRenderRaf); liveRenderRaf = 0; }
+			if (focusSrTimer) { window.clearTimeout(focusSrTimer); focusSrTimer = 0; }
+			const tail = toFocusPlainText(focusSrPendingText);
+			focusSrPendingText = '';
+			if (isFocusPlainTextMode()) {
+				announceFocusPolite([tail, 'Tarot finished responding.'].filter(Boolean).join('. '));
+			}
 			liveArticle = null;
 			liveBodyEl = null;
 			liveToolsEl = null;
@@ -1525,6 +1768,7 @@
 		if (!msg || typeof msg !== 'object') { return; }
 		if (msg.type === 'state') {
 			state = msg;
+			applyFocusAccessibilityChrome();
 			if (!layoutInitialized && msg.layout && typeof msg.layout === 'object') {
 				layoutState.leftWidth = typeof msg.layout.leftWidth === 'number' ? msg.layout.leftWidth : 280;
 				layoutState.rightWidth = typeof msg.layout.rightWidth === 'number' ? msg.layout.rightWidth : 270;
@@ -1534,16 +1778,18 @@
 				applyLayout();
 			}
 			const sessionSwitched = msg.activeSessionId !== renderedSessionId;
+			const plainModeChanged = isFocusPlainTextMode() !== renderedPlainTextMode;
 			renderSessions();
 			renderStripSessions();
-			// Always re-render when the user switches to a different session; only preserve
-			// the live streaming bubble when staying on the same running session.
-			if (sessionSwitched || !liveArticle || liveSessionId !== msg.activeSessionId) {
+			// Always re-render when the user switches to a different session or toggles plainTextMode;
+			// only preserve the live streaming bubble when staying on the same running session.
+			if (sessionSwitched || plainModeChanged || !liveArticle || liveSessionId !== msg.activeSessionId) {
 				liveArticle = null;
 				liveBodyEl = null;
 				liveToolsEl = null;
 				renderTranscript();
 				renderedSessionId = msg.activeSessionId;
+				renderedPlainTextMode = isFocusPlainTextMode();
 				if (msg.isRunning && liveSessionId && liveSessionId === msg.activeSessionId) {
 					attachLiveBubble();
 				}

@@ -2422,4 +2422,60 @@ body.vscode-high-contrast-light textarea:focus-visible {
 	border-top: 1px solid rgba(196, 165, 247, 0.18);
 }
 
+/* M6.34 — Accessibility Mode (Plain-Text / Screen Reader) */
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
+}
+
+body.tarot-plain-text-mode .msg.plain-text-msg {
+	background: transparent;
+	border: 1px solid var(--vscode-editorWidget-border, #555);
+	border-radius: 4px;
+	padding: 8px 10px;
+}
+
+body.tarot-plain-text-mode .plain-text-msg-header {
+	font-weight: 700;
+	font-size: 12px;
+	margin-bottom: 4px;
+	color: var(--vscode-foreground);
+}
+
+body.tarot-plain-text-mode .plain-text-body,
+body.tarot-plain-text-mode .plain-text-diff-body {
+	margin: 0;
+	font-family: var(--vscode-editor-font-family, monospace);
+	font-size: 12px;
+	line-height: 1.5;
+	white-space: pre-wrap;
+	word-break: break-word;
+	color: var(--vscode-foreground);
+	background: transparent;
+	padding: 0;
+}
+
+body.tarot-plain-text-mode .inline-diff-card.plain-text-diff {
+	border: 1px solid var(--vscode-editorWidget-border, #555);
+	background: transparent;
+	padding: 6px 8px;
+}
+
+body.tarot-plain-text-mode [data-a11y-item]:focus,
+body.tarot-plain-text-mode [data-a11y-item]:focus-visible,
+body.tarot-plain-text-mode button:focus-visible,
+body.tarot-plain-text-mode summary:focus-visible,
+body.tarot-plain-text-mode textarea:focus-visible {
+	outline: 2px solid var(--vscode-focusBorder, #007fd4);
+	outline-offset: 2px;
+}
+
+
 

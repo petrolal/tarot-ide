@@ -223,6 +223,11 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			vscode.workspace.onDidChangeWorkspaceFolders(() => {
 				this.turnDiscoveryCache.invalidate();
 			}),
+			vscode.workspace.onDidChangeConfiguration(e => {
+				if (e.affectsConfiguration('tarot.accessibility.plainTextMode')) {
+					this.postState();
+				}
+			}),
 			this.runtimeManager.onDidChangeAgents(() => { void this.refreshAvailableModels().then(() => this.postState()); }),
 			this.runtimeManager.onDidChangeActiveAgent(() => { void this.refreshAvailableModels().then(() => this.postState()); }),
 			vscode.workspace.onDidGrantWorkspaceTrust(() => {
@@ -3492,6 +3497,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			autonomy: this.autonomy,
 			permissionEnforcement: { kind: getEnforcementKind(activeAgentId), detail: describeAdvisoryTranslation(activeAgentId) },
 			isFocusMode: this.isFocusMode,
+			plainTextMode: vscode.workspace.getConfiguration('tarot.accessibility').get<boolean>('plainTextMode', false),
 			isRunning: this.isSessionRunning(activeSession.id),
 			runningSessionIds: this.getRunningSessionIds(),
 			activeSessionId: activeSession.id,

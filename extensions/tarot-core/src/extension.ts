@@ -496,6 +496,16 @@ export function activate(context: vscode.ExtensionContext): void {
 		const cfg = vscode.workspace.getConfiguration('tarot.autocomplete');
 		await cfg.update('enabled', !getAutocompleteConfig().enabled, vscode.ConfigurationTarget.Global);
 	});
+	const accessibilityPlainTextToggleCommand = vscode.commands.registerCommand('tarot.accessibility.togglePlainTextMode', async () => {
+		const cfg = vscode.workspace.getConfiguration('tarot.accessibility');
+		const next = !cfg.get<boolean>('plainTextMode', false);
+		await cfg.update('plainTextMode', next, vscode.ConfigurationTarget.Global);
+		vscode.window.showInformationMessage(
+			next
+				? vscode.l10n.t('Tarot Plain-Text Accessibility Mode enabled.')
+				: vscode.l10n.t('Tarot Plain-Text Accessibility Mode disabled.'),
+		);
+	});
 	const devServerService = new TarotDevServerService();
 	const devServerTerminals = new Map<string, vscode.Terminal>();
 	const terminalCloseSub = vscode.window.onDidCloseTerminal(term => {
@@ -664,6 +674,7 @@ export function activate(context: vscode.ExtensionContext): void {
 		autocompleteStatusBar,
 		autocompleteConfigSub,
 		autocompleteToggleCommand,
+		accessibilityPlainTextToggleCommand,
 		...(terminalQuickFixRegistration ? [terminalQuickFixRegistration] : []),
 		registerNlToShellCommand({ runtimeManager, permissionsService, outputChannel }),
 		subagentsDagPanel,

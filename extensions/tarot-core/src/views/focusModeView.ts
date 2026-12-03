@@ -81,7 +81,15 @@ export class TarotFocusModeManager implements vscode.Disposable {
 		private readonly workflowRunStore: TarotWorkflowRunStore,
 		private readonly actions: FocusModeActions,
 		private readonly globalState?: vscode.Memento,
-	) { }
+	) {
+		this.disposables.push(
+			vscode.workspace.onDidChangeConfiguration(e => {
+				if (e.affectsConfiguration('tarot.accessibility.plainTextMode')) {
+					this.schedulePostState(0);
+				}
+			}),
+		);
+	}
 
 	private getLayoutState(): FocusModeLayoutState {
 		return sanitizeFocusModeLayout(this.globalState?.get(FOCUS_LAYOUT_STORAGE_KEY));
@@ -250,6 +258,7 @@ export class TarotFocusModeManager implements vscode.Disposable {
 				workflowRuns: workflowRuns.map(r => ({ id: r.id, recipeName: r.recipeName, status: r.status, pauseReason: r.pauseReason })),
 				slashCommands: this.actions.getSlashCommands(),
 				attachments: this.actions.getAttachments(),
+				plainTextMode: vscode.workspace.getConfiguration('tarot.accessibility').get<boolean>('plainTextMode', false),
 				layout: this.getLayoutState(),
 			});
 		} finally {

@@ -725,6 +725,11 @@
           "default": true,
           "description": "%config.ui.openAgentPanelOnStartup.description%"
         },
+        "tarot.accessibility.plainTextMode": {
+          "type": "boolean",
+          "default": false,
+          "description": "%config.accessibility.plainTextMode.description%"
+        },
         "tarot.safeMode": {
           "type": "boolean",
           "default": false,
@@ -1206,6 +1211,12 @@
         "title": "%command.safeMode.disable.title%",
         "category": "Tarot IDE",
         "icon": "$(shield)"
+      },
+      {
+        "command": "tarot.accessibility.togglePlainTextMode",
+        "title": "%command.accessibility.togglePlainTextMode.title%",
+        "category": "Tarot IDE",
+        "icon": "$(accessibility)"
       },
       {
         "command": "tarot.skills.import",

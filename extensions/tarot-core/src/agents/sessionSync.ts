@@ -707,21 +707,7 @@ export class MultiWindowSessionSync {
 		return { sessionsChanged, stateChanged, diff, state: nextState };
 	}
 
-	async disposeAsync(): Promise<void> {
-		this.dispose();
-		if (this.ownedLeases.size > 0) {
-			const toRelease = Array.from(this.ownedLeases);
-			for (const id of toRelease) {
-				await this.releaseRunLease(id);
-			}
-		}
-	}
-
-	dispose(): void {
-		if (this.disposed) {
-			return;
-		}
-		this.disposed = true;
+	private stopTimersAndWatchers(): void {
 		if (this.debounceTimer) {
 			clearTimeout(this.debounceTimer);
 			this.debounceTimer = undefined;
@@ -737,6 +723,45 @@ export class MultiWindowSessionSync {
 		}
 		this.sessionListeners.clear();
 		this.stateListeners.clear();
+	}
+
+	/** Stops timers/watchers without releasing leases (simulates an abrupt window crash in tests). */
+	abortForTest(): void {
+		this.disposed = true;
+		this.ownedLeases.clear();
+		this.stopTimersAndWatchers();
+	}
+
+	async disposeAsync(): Promise<void> {
+		if (this.disposed) {
+			return;
+		}
+		this.disposed = true;
+		this.stopTimersAndWatchers();
+		if (this.reconciling) {
+			await this.reconciling.catch(() => undefined);
+		}
+		if (this.ownedLeases.size > 0) {
+			const remaining = Array.from(this.ownedLeases);
+			this.ownedLeases.clear();
+			await this.mutateSyncState(state => {
+				const activeRuns = { ...state.activeRuns };
+				for (const id of remaining) {
+					if (activeRuns[id]?.ownerWindowId === this.windowId) {
+						delete activeRuns[id];
+					}
+				}
+				return { ...state, activeRuns };
+			}).catch(() => undefined);
+		}
+	}
+
+	dispose(): void {
+		if (this.disposed) {
+			return;
+		}
+		this.disposed = true;
+		this.stopTimersAndWatchers();
 		// Best-effort synchronous-friendly cleanup trigger for any leases held when window closes.
 		if (this.ownedLeases.size > 0) {
 			const remaining = Array.from(this.ownedLeases);

@@ -202,5 +202,7 @@
 	"command.editor.refactorSelection.title": "Refactor Selection with Tarot",
 	"command.hooks.createNaturalLanguage.title": "Ask Tarot to Create Hook...",
 	"command.schedule.createNaturalLanguage.title": "Ask Tarot to Create Schedule...",
-	"command.terminal.nlToShell.title": "Natural Language to Shell (Terminal)"
+	"command.terminal.nlToShell.title": "Natural Language to Shell (Terminal)",
+	"config.accessibility.plainTextMode.description": "Render Tarot Agent Panel and Focus Mode messages and diffs as structured plain text optimized for screen readers with aria-live streaming announcements and full keyboard navigation.",
+	"command.accessibility.togglePlainTextMode.title": "Toggle Plain-Text Accessibility Mode"
 }

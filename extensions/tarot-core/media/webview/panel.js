@@ -89,6 +89,182 @@
 	let liveRenderRaf = 0;
 	let liveSessionId = null;
 	let renderedSessionId = null;
+	let renderedPlainTextMode = false;
+	let srAnnouncerEl = null;
+	let srPendingStreamText = '';
+	let srStreamTimer = 0;
+
+	function isPlainTextMode() {
+		return Boolean(state && state.plainTextMode);
+	}
+
+	function ensureSrAnnouncer() {
+		if (srAnnouncerEl && srAnnouncerEl.isConnected) {
+			return srAnnouncerEl;
+		}
+		const el = document.createElement('div');
+		el.id = 'sr-live-announcer';
+		el.className = 'sr-only';
+		el.setAttribute('role', 'status');
+		el.setAttribute('aria-live', 'polite');
+		el.setAttribute('aria-atomic', 'false');
+		document.body.appendChild(el);
+		srAnnouncerEl = el;
+		return el;
+	}
+
+	function announcePolite(text) {
+		const trimmed = String(text || '').trim();
+		if (!trimmed) {
+			return;
+		}
+		const el = ensureSrAnnouncer();
+		// Clear before reassigning so repeated identical announcements are read by screen readers.
+		el.textContent = '';
+		window.setTimeout(() => {
+			if (el.isConnected) {
+				el.textContent = trimmed;
+			}
+		}, 16);
+	}
+
+	function queueStreamingAnnouncement(chunk) {
+		if (!isPlainTextMode() || !chunk) {
+			return;
+		}
+		srPendingStreamText += String(chunk);
+		if (srStreamTimer) {
+			return;
+		}
+		srStreamTimer = window.setTimeout(() => {
+			srStreamTimer = 0;
+			const batch = toAccessiblePlainText(srPendingStreamText);
+			srPendingStreamText = '';
+			if (batch) {
+				announcePolite(batch);
+			}
+		}, 450);
+	}
+
+	function flushStreamingAnnouncement(finalNotice) {
+		if (srStreamTimer) {
+			window.clearTimeout(srStreamTimer);
+			srStreamTimer = 0;
+		}
+		const tail = toAccessiblePlainText(srPendingStreamText);
+		srPendingStreamText = '';
+		if (isPlainTextMode()) {
+			const combined = [tail, finalNotice].filter(Boolean).join('. ');
+			if (combined) {
+				announcePolite(combined);
+			}
+		}
+	}
+
+	function toAccessiblePlainText(markdown) {
+		const normalized = String(markdown || '').replace(/\r\n/g, '\n');
+		if (!normalized.trim()) {
+			return '';
+		}
+		const lines = normalized.split('\n');
+		const out = [];
+		let inFence = false;
+		for (const line of lines) {
+			const fenceMatch = line.match(/^```([a-zA-Z0-9_+-]*)\s*$/);
+			if (fenceMatch) {
+				if (!inFence) {
+					inFence = true;
+					out.push(fenceMatch[1] ? `--- Code (${fenceMatch[1]}) ---` : '--- Code ---');
+				} else {
+					inFence = false;
+					out.push('--- End Code ---');
+				}
+				continue;
+			}
+			if (inFence) {
+				out.push(line);
+				continue;
+			}
+			if (/^\s*([-*_])\1{2,}\s*$/.test(line)) {
+				out.push('---');
+				continue;
+			}
+			let text = line;
+			const headingMatch = text.match(/^#{1,6}\s+(.*)$/);
+			if (headingMatch) {
+				text = `${headingMatch[1].trim()}:`;
+			} else {
+				text = text.replace(/^\s*>\s?/, 'Quote: ');
+				text = text.replace(/^\s*[-*+]\s+/, '- ');
+			}
+			text = text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)');
+			text = text.replace(/`([^`]+)`/g, '$1');
+			text = text.replace(/\*\*([^*]+)\*\*/g, '$1');
+			text = text.replace(/__([^_]+)__/g, '$1');
+			text = text.replace(/~~([^~]+)~~/g, '$1');
+			text = text.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1$2');
+			text = text.replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,!?:;]|$)/g, '$1$2');
+			out.push(text);
+		}
+		if (inFence) {
+			out.push('--- End Code ---');
+		}
+		return out.join('\n').trim();
+	}
+
+	function renderPlainTextContent(container, text) {
+		container.textContent = '';
+		const pre = document.createElement('pre');
+		pre.className = 'plain-text-body';
+		pre.textContent = toAccessiblePlainText(text);
+		container.appendChild(pre);
+	}
+
+	function applyAccessibilityModeChrome() {
+		const plain = isPlainTextMode();
+		document.body.classList.toggle('tarot-plain-text-mode', plain);
+		messagesEl.setAttribute('role', 'log');
+		messagesEl.setAttribute('aria-live', 'polite');
+		messagesEl.setAttribute('aria-relevant', 'additions text');
+		messagesEl.setAttribute('aria-label', 'Tarot conversation transcript');
+		if (plain) {
+			ensureSrAnnouncer();
+		}
+	}
+
+	function getAccessibleNavItems() {
+		return Array.from(messagesEl.querySelectorAll('[data-a11y-item]'));
+	}
+
+	function focusAccessibleItemByOffset(delta) {
+		const items = getAccessibleNavItems();
+		if (items.length === 0) {
+			return false;
+		}
+		const active = document.activeElement;
+		let idx = items.indexOf(active);
+		if (idx === -1 && active) {
+			const parentItem = active.closest('[data-a11y-item]');
+			idx = parentItem ? items.indexOf(parentItem) : -1;
+		}
+		let nextIdx;
+		if (delta === 'first') {
+			nextIdx = 0;
+		} else if (delta === 'last') {
+			nextIdx = items.length - 1;
+		} else if (idx === -1) {
+			nextIdx = delta > 0 ? 0 : items.length - 1;
+		} else {
+			nextIdx = Math.max(0, Math.min(items.length - 1, idx + delta));
+		}
+		const target = items[nextIdx];
+		if (target) {
+			target.focus();
+			target.scrollIntoView({ block: 'nearest' });
+			return true;
+		}
+		return false;
+	}
 
 	function scheduleLiveRender() {
 		if (liveRenderRaf) {
@@ -97,7 +273,11 @@
 		liveRenderRaf = window.requestAnimationFrame(() => {
 			liveRenderRaf = 0;
 			if (liveBodyEl && (!liveSessionId || !state || liveSessionId === state.activeSessionId)) {
-				renderFormattedContent(liveBodyEl, liveRawText);
+				if (isPlainTextMode()) {
+					renderPlainTextContent(liveBodyEl, liveRawText);
+				} else {
+					renderFormattedContent(liveBodyEl, liveRawText);
+				}
 				messagesEl.scrollTop = messagesEl.scrollHeight;
 			}
 		});
@@ -840,22 +1020,38 @@
 			return;
 		}
 
+		const plainMode = isPlainTextMode();
+		let msgIndex = 0;
 		for (const msg of msgs) {
-			const wrapper = document.createElement('div');
-			wrapper.className = `msg ${msg.role}`;
+			msgIndex += 1;
+			const wrapper = document.createElement('article');
+			wrapper.className = `msg ${msg.role}${plainMode ? ' plain-text-msg' : ''}`;
+			wrapper.setAttribute('data-a11y-item', 'message');
+			const roleName = msg.role === 'user' ? 'User' : msg.role === 'assistant' ? 'Tarot Assistant' : 'System';
+			wrapper.setAttribute('aria-label', `Message ${msgIndex}, ${roleName}`);
+			if (plainMode) {
+				wrapper.tabIndex = 0;
+				const plainHeader = document.createElement('div');
+				plainHeader.className = 'plain-text-msg-header';
+				plainHeader.textContent = `[Message ${msgIndex} · ${roleName}]`;
+				wrapper.appendChild(plainHeader);
+			}
 
 			if (msg.role === 'assistant') {
-				const authorRow = document.createElement('div');
-				authorRow.className = 'assistant-header';
-				const avatar = document.createElement('span');
-				avatar.className = 'assistant-avatar';
-				avatar.textContent = '✦';
-				const nameEl = document.createElement('span');
-				nameEl.className = 'assistant-name';
-				nameEl.textContent = 'Tarot';
-				authorRow.appendChild(avatar);
-				authorRow.appendChild(nameEl);
-				wrapper.appendChild(authorRow);
+				if (!plainMode) {
+					const authorRow = document.createElement('div');
+					authorRow.className = 'assistant-header';
+					const avatar = document.createElement('span');
+					avatar.className = 'assistant-avatar';
+					avatar.setAttribute('aria-hidden', 'true');
+					avatar.textContent = '✦';
+					const nameEl = document.createElement('span');
+					nameEl.className = 'assistant-name';
+					nameEl.textContent = 'Tarot';
+					authorRow.appendChild(avatar);
+					authorRow.appendChild(nameEl);
+					wrapper.appendChild(authorRow);
+				}
 
 				if (Array.isArray(msg.appliedSteering) && msg.appliedSteering.length > 0) {
 					const sLabel = msg.appliedSteering.length === 1
@@ -876,6 +1072,9 @@
 				const cs = msg.compactionSummary;
 				const card = document.createElement('details');
 				card.className = 'compaction-summary-card';
+				if (plainMode) {
+					card.open = true;
+				}
 
 				const summaryEl = document.createElement('summary');
 				summaryEl.className = 'compaction-summary-header';
@@ -901,7 +1100,11 @@
 
 				const body = document.createElement('div');
 				body.className = 'msg-body compaction-summary-body';
-				renderFormattedContent(body, msg.content || '');
+				if (plainMode) {
+					renderPlainTextContent(body, msg.content || '');
+				} else {
+					renderFormattedContent(body, msg.content || '');
+				}
 				card.appendChild(body);
 
 				wrapper.appendChild(card);
@@ -911,7 +1114,11 @@
 
 			const body = document.createElement('div');
 			body.className = 'msg-body';
-			renderFormattedContent(body, msg.content || '');
+			if (plainMode) {
+				renderPlainTextContent(body, msg.content || '');
+			} else {
+				renderFormattedContent(body, msg.content || '');
+			}
 			wrapper.appendChild(body);
 
 			if (msg.role === 'assistant' && msg.content) {
@@ -1050,8 +1257,15 @@
 
 				for (const card of msg.inlineDiffs) {
 					const details = document.createElement('details');
-					details.className = 'inline-diff-card';
-					details.open = msg.inlineDiffs.length <= 2;
+					details.className = `inline-diff-card${plainMode ? ' plain-text-diff' : ''}`;
+					details.setAttribute('data-a11y-item', 'diff');
+					details.setAttribute('aria-label', `Diff for ${card.relativePath} (${card.status}, +${card.added} additions, -${card.removed} deletions)`);
+					if (plainMode) {
+						details.tabIndex = 0;
+						details.open = true;
+					} else {
+						details.open = msg.inlineDiffs.length <= 2;
+					}
 
 					const summary = document.createElement('summary');
 					summary.className = 'inline-diff-header';
@@ -1060,7 +1274,8 @@
 					fileBtn.type = 'button';
 					fileBtn.className = 'inline-diff-file-btn';
 					fileBtn.title = t('openDiff', card.relativePath);
-					fileBtn.textContent = card.relativePath;
+					fileBtn.setAttribute('aria-label', t('openDiff', card.relativePath));
+					fileBtn.textContent = plainMode ? `Open diff: ${card.relativePath}` : card.relativePath;
 					fileBtn.addEventListener('click', ev => {
 						ev.preventDefault();
 						ev.stopPropagation();
@@ -1071,17 +1286,21 @@
 
 					const statsWrap = document.createElement('span');
 					statsWrap.className = 'inline-diff-stats';
-					if (card.added > 0) {
-						const addSpan = document.createElement('span');
-						addSpan.className = 'inline-diff-stat-add';
-						addSpan.textContent = `+${card.added}`;
-						statsWrap.appendChild(addSpan);
-					}
-					if (card.removed > 0) {
-						const delSpan = document.createElement('span');
-						delSpan.className = 'inline-diff-stat-del';
-						delSpan.textContent = `-${card.removed}`;
-						statsWrap.appendChild(delSpan);
+					if (plainMode) {
+						statsWrap.textContent = `(${card.status}, +${card.added} additions, -${card.removed} deletions)`;
+					} else {
+						if (card.added > 0) {
+							const addSpan = document.createElement('span');
+							addSpan.className = 'inline-diff-stat-add';
+							addSpan.textContent = `+${card.added}`;
+							statsWrap.appendChild(addSpan);
+						}
+						if (card.removed > 0) {
+							const delSpan = document.createElement('span');
+							delSpan.className = 'inline-diff-stat-del';
+							delSpan.textContent = `-${card.removed}`;
+							statsWrap.appendChild(delSpan);
+						}
 					}
 					summary.appendChild(statsWrap);
 
@@ -1093,7 +1312,8 @@
 						rejectBtn.type = 'button';
 						rejectBtn.className = 'review-revert-btn';
 						rejectBtn.title = t('reviewRejectFile', card.relativePath);
-						rejectBtn.textContent = '✕';
+						rejectBtn.setAttribute('aria-label', t('reviewRejectFile', card.relativePath));
+						rejectBtn.textContent = plainMode ? 'Reject' : '✕';
 						rejectBtn.addEventListener('click', ev => {
 							ev.preventDefault();
 							ev.stopPropagation();
@@ -1104,7 +1324,8 @@
 						acceptBtn.type = 'button';
 						acceptBtn.className = 'review-accept-btn';
 						acceptBtn.title = t('reviewAcceptFile', card.relativePath);
-						acceptBtn.textContent = '✓';
+						acceptBtn.setAttribute('aria-label', t('reviewAcceptFile', card.relativePath));
+						acceptBtn.textContent = plainMode ? 'Accept' : '✓';
 						acceptBtn.addEventListener('click', ev => {
 							ev.preventDefault();
 							ev.stopPropagation();
@@ -1118,18 +1339,35 @@
 
 					details.appendChild(summary);
 
-					const body = document.createElement('div');
-					body.className = 'inline-diff-body';
-					for (const hunk of card.hunks || []) {
-						for (const line of hunk.lines || []) {
-							const lineEl = document.createElement('div');
-							lineEl.className = `inline-diff-line ${line.kind}`;
-							const prefix = line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ' ';
-							lineEl.textContent = `${prefix} ${line.text}`;
-							body.appendChild(lineEl);
+					if (plainMode) {
+						const pre = document.createElement('pre');
+						pre.className = 'inline-diff-body plain-text-diff-body';
+						const plainLines = [];
+						for (const hunk of card.hunks || []) {
+							if (hunk.header) {
+								plainLines.push(`Hunk: ${hunk.header}`);
+							}
+							for (const line of hunk.lines || []) {
+								const prefix = line.kind === 'add' ? 'ADD:' : line.kind === 'del' ? 'DEL:' : 'CTX:';
+								plainLines.push(`  ${prefix} ${line.text}`);
+							}
 						}
+						pre.textContent = plainLines.join('\n');
+						details.appendChild(pre);
+					} else {
+						const body = document.createElement('div');
+						body.className = 'inline-diff-body';
+						for (const hunk of card.hunks || []) {
+							for (const line of hunk.lines || []) {
+								const lineEl = document.createElement('div');
+								lineEl.className = `inline-diff-line ${line.kind}`;
+								const prefix = line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ' ';
+								lineEl.textContent = `${prefix} ${line.text}`;
+								body.appendChild(lineEl);
+							}
+						}
+						details.appendChild(body);
 					}
-					details.appendChild(body);
 					diffsWrap.appendChild(details);
 				}
 
@@ -1950,6 +2188,54 @@
 				}
 			}, 60);
 		}
+
+		// M6.34 — Full keyboard navigation (no mouse) in Plain-Text Accessibility Mode
+		if (isPlainTextMode()) {
+			const lowerKey = String(e.key || '').toLowerCase();
+			if (e.altKey && !e.ctrlKey && !e.metaKey && lowerKey === 'i') {
+				e.preventDefault();
+				promptInput.focus();
+				return;
+			}
+			if (e.altKey && !e.ctrlKey && !e.metaKey && lowerKey === 'm') {
+				e.preventDefault();
+				focusAccessibleItemByOffset('last');
+				return;
+			}
+			if (e.altKey && !e.ctrlKey && !e.metaKey && lowerKey === 'd') {
+				e.preventDefault();
+				const diffs = Array.from(messagesEl.querySelectorAll('[data-a11y-item="diff"]'));
+				if (diffs.length > 0) {
+					const current = document.activeElement && document.activeElement.closest('[data-a11y-item="diff"]');
+					const nextIdx = current ? (diffs.indexOf(current) + 1) % diffs.length : 0;
+					diffs[nextIdx].focus();
+					diffs[nextIdx].scrollIntoView({ block: 'nearest' });
+				}
+				return;
+			}
+			if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+				e.preventDefault();
+				focusAccessibleItemByOffset(e.key === 'ArrowDown' ? 1 : -1);
+				return;
+			}
+			const inMessages = document.activeElement && messagesEl.contains(document.activeElement);
+			const isTextInput = document.activeElement && (document.activeElement.tagName === 'TEXTAREA' || document.activeElement.tagName === 'INPUT');
+			if (inMessages && !isTextInput && !e.altKey && !e.ctrlKey && !e.metaKey) {
+				if (e.key === 'ArrowDown') {
+					e.preventDefault();
+					focusAccessibleItemByOffset(1);
+				} else if (e.key === 'ArrowUp') {
+					e.preventDefault();
+					focusAccessibleItemByOffset(-1);
+				} else if (e.key === 'Home') {
+					e.preventDefault();
+					focusAccessibleItemByOffset('first');
+				} else if (e.key === 'End') {
+					e.preventDefault();
+					focusAccessibleItemByOffset('last');
+				}
+			}
+		}
 	});
 
 	function extractDroppedUris(dt) {
@@ -2307,6 +2593,7 @@
 		switch (msg.type) {
 			case 'state':
 				state = msg;
+				applyAccessibilityModeChrome();
 				focusModeBtn.classList.toggle('active-focus', !!state.isFocusMode);
 				renderSessionTabs();
 				renderModelAndModePickers();
@@ -2321,14 +2608,20 @@
 					statusEl.textContent = '';
 				}
 				const sessionSwitched = state.activeSessionId !== renderedSessionId;
+				const plainModeChanged = isPlainTextMode() !== renderedPlainTextMode;
 				const viewingLiveSession = Boolean(liveBubbleEl && (!liveSessionId || liveSessionId === state.activeSessionId));
-				if (!viewingLiveSession || sessionSwitched) {
+				if (!viewingLiveSession || sessionSwitched || plainModeChanged) {
 					renderMessages();
 					renderedSessionId = state.activeSessionId || null;
+					renderedPlainTextMode = isPlainTextMode();
 					if (viewingLiveSession && liveBubbleEl && !liveBubbleEl.isConnected) {
 						messagesEl.appendChild(liveBubbleEl);
 						if (liveRawText && liveBodyEl) {
-							renderFormattedContent(liveBodyEl, liveRawText);
+							if (isPlainTextMode()) {
+								renderPlainTextContent(liveBodyEl, liveRawText);
+							} else {
+								renderFormattedContent(liveBodyEl, liveRawText);
+							}
 						}
 						messagesEl.scrollTop = messagesEl.scrollHeight;
 					}
@@ -2346,8 +2639,19 @@
 				liveRawText = '';
 				liveToolsCount = 0;
 				liveSessionId = msg.sessionId || (state && state.activeSessionId) || null;
-				const wrapper = document.createElement('div');
-				wrapper.className = 'msg assistant';
+				const plain = isPlainTextMode();
+				const wrapper = document.createElement('article');
+				wrapper.className = `msg assistant${plain ? ' plain-text-msg' : ''}`;
+				wrapper.setAttribute('data-a11y-item', 'message');
+				wrapper.setAttribute('aria-live', 'polite');
+				wrapper.setAttribute('aria-label', 'Tarot Assistant streaming response');
+				if (plain) {
+					wrapper.tabIndex = 0;
+					const hdr = document.createElement('div');
+					hdr.className = 'plain-text-msg-header';
+					hdr.textContent = '[Tarot Assistant · Streaming]';
+					wrapper.appendChild(hdr);
+				}
 
 				const disc = createDisclosure(t('zeroToolCalls'), []);
 				disc.details.classList.add('hidden');
@@ -2358,6 +2662,7 @@
 
 				const body = document.createElement('div');
 				body.className = 'msg-body';
+				body.setAttribute('aria-live', 'polite');
 				wrapper.appendChild(body);
 
 				liveBubbleEl = wrapper;
@@ -2365,6 +2670,9 @@
 				if (!liveSessionId || !state || liveSessionId === state.activeSessionId) {
 					messagesEl.appendChild(wrapper);
 					messagesEl.scrollTop = messagesEl.scrollHeight;
+					if (plain) {
+						announcePolite('Tarot started responding.');
+					}
 				}
 				break;
 			}
@@ -2373,6 +2681,7 @@
 					liveRawText += msg.content || '';
 					if (!liveSessionId || !state || liveSessionId === state.activeSessionId) {
 						scheduleLiveRender();
+						queueStreamingAnnouncement(msg.content || '');
 					}
 				}
 				break;
@@ -2382,6 +2691,9 @@
 					liveToolsDetails.classList.remove('hidden');
 					liveToolsSummary.textContent = liveToolsCount === 1 ? t('toolCall') : t('toolCalls', liveToolsCount);
 					liveToolsBody.appendChild(createToolCallCard(msg.toolName));
+					if (isPlainTextMode()) {
+						announcePolite(`Tool called: ${msg.toolName}`);
+					}
 				}
 				break;
 			case 'streamThought':
@@ -2400,8 +2712,12 @@
 				if (liveBubbleEl) {
 					const errEl = document.createElement('div');
 					errEl.className = 'msg-error';
+					errEl.setAttribute('role', 'alert');
 					errEl.textContent = msg.content || t('runAgentError');
 					liveBubbleEl.appendChild(errEl);
+				}
+				if (isPlainTextMode()) {
+					announcePolite(`Error: ${msg.content || t('runAgentError')}`);
 				}
 				break;
 			case 'streamEnd':
@@ -2409,6 +2725,7 @@
 					window.cancelAnimationFrame(liveRenderRaf);
 					liveRenderRaf = 0;
 				}
+				flushStreamingAnnouncement('Tarot finished responding.');
 				liveBubbleEl = null;
 				liveBodyEl = null;
 				liveToolsDetails = null;
