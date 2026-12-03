@@ -516,6 +516,18 @@ export class TarotFocusModeManager implements vscode.Disposable {
 			quickOpenFiles: vscode.l10n.t('Quick Open file (Ctrl+P)'),
 			resizeSessions: vscode.l10n.t('Resize sessions panel (double-click to reset)'),
 			resizeInspector: vscode.l10n.t('Resize inspector panel (double-click to reset)'),
+			elapsedTime: vscode.l10n.t('Elapsed time: {0}'),
+			tokensUnit: vscode.l10n.t('tokens'),
+			turnUsageTitle: vscode.l10n.t('Turn breakdown (local only)'),
+			turnUsageLatency: vscode.l10n.t('Latency: {0}'),
+			turnUsageInputTokens: vscode.l10n.t('Input tokens: {0}'),
+			turnUsageOutputTokens: vscode.l10n.t('Output tokens: {0}'),
+			turnUsageCacheReadTokens: vscode.l10n.t('Cache read tokens: {0}'),
+			turnUsageCacheWriteTokens: vscode.l10n.t('Cache write tokens: {0}'),
+			turnUsageCost: vscode.l10n.t('Cost: {0}'),
+			turnUsageCostEstimated: vscode.l10n.t('Estimated cost: ~{0}'),
+			turnUsageToolTimeline: vscode.l10n.t('Tool timeline:'),
+			turnUsageChangedFiles: vscode.l10n.t('Changed files: {0}'),
 		};
 		const s = Object.fromEntries(
 			Object.entries(rawL10n).map(([k, v]) => [k, escapeHtml(v)]),

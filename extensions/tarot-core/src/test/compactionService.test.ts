@@ -9,9 +9,13 @@ import { AgentSession, SessionMessage } from '../agents/types';
 import {
 	compactConversationMessages,
 	computeContextMeter,
+	estimateTurnCostUsd,
+	formatToolTimelineLines,
 	forkSessionMessages,
 	formatSessionExportBundle,
 	formatSessionExportMarkdown,
+	normalizeClaudeTurnUsage,
+	normalizeCodexTurnUsage,
 	shouldAutoSummarizeSession,
 } from '../context/compactionService';
 
@@ -212,5 +216,65 @@ describe('M6.30 auto-summarization trigger & transparent summary card', () => {
 			nowMs,
 		});
 		assert.equal(disabledDecision.shouldTrigger, false);
+	});
+});
+
+describe('compactionService — local session telemetry (M6.23)', () => {
+	it('normalizes a Claude `result` event into TurnUsageTelemetry, including the CLI-reported cost', () => {
+		const telemetry = normalizeClaudeTurnUsage({
+			usage: { input_tokens: 500, output_tokens: 80, cache_creation_input_tokens: 0, cache_read_input_tokens: 1200 },
+			total_cost_usd: 0.0123,
+			duration_ms: 4200,
+		});
+		assert.ok(telemetry);
+		assert.equal(telemetry!.inputTokens, 500);
+		assert.equal(telemetry!.outputTokens, 80);
+		assert.equal(telemetry!.cacheReadTokens, 1200);
+		assert.equal(telemetry!.totalTokens, 500 + 80 + 0 + 1200);
+		assert.equal(telemetry!.costUsd, 0.0123);
+		assert.equal(telemetry!.reportedDurationMs, 4200);
+	});
+
+	it('returns undefined for a Claude result with no usage at all (e.g. an early error)', () => {
+		assert.equal(normalizeClaudeTurnUsage({}), undefined);
+		assert.equal(normalizeClaudeTurnUsage({ usage: { input_tokens: 0, output_tokens: 0 } }), undefined);
+	});
+
+	it('normalizes a Codex `turn.completed` usage block, never inventing a dollar cost', () => {
+		const telemetry = normalizeCodexTurnUsage({ input_tokens: 300, cached_input_tokens: 50, output_tokens: 120 });
+		assert.ok(telemetry);
+		assert.equal(telemetry!.inputTokens, 300);
+		assert.equal(telemetry!.cacheReadTokens, 50);
+		assert.equal(telemetry!.outputTokens, 120);
+		assert.equal(telemetry!.totalTokens, 300 + 50 + 120);
+		assert.equal(telemetry!.costUsd, undefined);
+
+		assert.equal(normalizeCodexTurnUsage(undefined), undefined);
+		assert.equal(normalizeCodexTurnUsage({}), undefined);
+	});
+
+	it('estimates cost from token counts for a recognized model, preferring real pricing per family', () => {
+		const sonnetCost = estimateTurnCostUsd('claude-sonnet-4-5', { inputTokens: 1_000_000, outputTokens: 1_000_000 });
+		assert.equal(sonnetCost, 3 + 15);
+
+		const opusCost = estimateTurnCostUsd('claude-opus-4', { inputTokens: 1_000_000, outputTokens: 0 });
+		assert.equal(opusCost, 15);
+
+		const withCache = estimateTurnCostUsd('claude-sonnet-4-5', { inputTokens: 0, outputTokens: 0, cacheReadTokens: 1_000_000 });
+		assert.equal(withCache, 0.3);
+	});
+
+	it('never estimates a cost for an unrecognized model or an all-zero usage', () => {
+		assert.equal(estimateTurnCostUsd('some-unknown-local-model', { inputTokens: 1000, outputTokens: 1000 }), undefined);
+		assert.equal(estimateTurnCostUsd(undefined, { inputTokens: 1000 }), undefined);
+		assert.equal(estimateTurnCostUsd('claude-sonnet-4-5', { inputTokens: 0, outputTokens: 0 }), undefined);
+	});
+
+	it('formats a tool-call timeline as stable, locale-free lines', () => {
+		const lines = formatToolTimelineLines([
+			{ name: 'Read', startedAtMs: 120, durationMs: 45 },
+			{ name: 'Bash', startedAtMs: 300 },
+		]);
+		assert.deepEqual(lines, ['Read (+120ms, 45ms)', 'Bash (+300ms, …)']);
 	});
 });

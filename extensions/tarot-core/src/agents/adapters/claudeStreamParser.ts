@@ -3,6 +3,7 @@
  *  Licensed under the GNU General Public License v3.0 (GPL-3.0). See LICENSE and NOTICE.md.
  *--------------------------------------------------------------------------------------------*/
 
+import { normalizeClaudeTurnUsage, RawClaudeResultPayload } from '../../context/compactionService';
 import { AgentEvent } from '../types';
 
 /**
@@ -65,6 +66,10 @@ export function parseClaudeStreamJsonLine(
 		}
 
 		if (type === 'result') {
+			const turnUsage = normalizeClaudeTurnUsage(payload as RawClaudeResultPayload);
+			if (turnUsage) {
+				onEvent({ type: 'status', metadata: { turnUsage } });
+			}
 			const resultText = typeof payload.result === 'string' ? payload.result : '';
 			if (payload.is_error && resultText) {
 				onEvent({ type: 'error', content: resultText });

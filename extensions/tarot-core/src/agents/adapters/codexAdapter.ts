@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
+import { normalizeCodexTurnUsage, RawCodexTurnUsage } from '../../context/compactionService';
 import { resolveBinaryPath, spawnStreaming } from '../processRunner';
 import { detectAdapterBinary } from './detectBinary';
 import { buildEffectivePrompt } from '../promptBuilder';
@@ -153,6 +154,16 @@ export class CodexAdapter implements AgentAdapter {
 			if (type === 'error' && typeof payload.message === 'string') {
 				onEvent({ type: 'error', content: payload.message });
 				return true;
+			}
+
+			// Documented `codex exec --json` event (developers.openai.com/codex/noninteractive) —
+			// not live-verified against the CLI in this environment, same caveat as the sandbox/
+			// reasoning-effort flags above; never reports a dollar cost itself.
+			if (type === 'turn.completed') {
+				const turnUsage = normalizeCodexTurnUsage(payload.usage as RawCodexTurnUsage | undefined);
+				if (turnUsage) {
+					onEvent({ type: 'status', metadata: { turnUsage } });
+				}
 			}
 
 			return false;

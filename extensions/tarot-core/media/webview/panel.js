@@ -113,6 +113,40 @@
 		return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
 	}
 
+	function formatUsd(n) {
+		return `$${n < 0.01 ? n.toFixed(4) : n.toFixed(2)}`;
+	}
+
+	// `M6.23` — local-only per-turn breakdown shown as a hover tooltip on the message footer.
+	function buildTurnUsageTooltip(msg) {
+		const lines = [t('turnUsageTitle')];
+		if (msg.elapsedMs) {
+			lines.push(t('turnUsageLatency', formatElapsed(msg.elapsedMs)));
+		}
+		const tel = msg.telemetry;
+		if (tel) {
+			if (typeof tel.inputTokens === 'number') { lines.push(t('turnUsageInputTokens', tel.inputTokens)); }
+			if (typeof tel.outputTokens === 'number') { lines.push(t('turnUsageOutputTokens', tel.outputTokens)); }
+			if (typeof tel.cacheReadTokens === 'number' && tel.cacheReadTokens > 0) { lines.push(t('turnUsageCacheReadTokens', tel.cacheReadTokens)); }
+			if (typeof tel.cacheCreationTokens === 'number' && tel.cacheCreationTokens > 0) { lines.push(t('turnUsageCacheWriteTokens', tel.cacheCreationTokens)); }
+			if (typeof tel.costUsd === 'number') {
+				lines.push(tel.costIsEstimated ? t('turnUsageCostEstimated', formatUsd(tel.costUsd)) : t('turnUsageCost', formatUsd(tel.costUsd)));
+			}
+		}
+		if (Array.isArray(msg.toolTimeline) && msg.toolTimeline.length > 0) {
+			lines.push(t('turnUsageToolTimeline'));
+			for (const call of msg.toolTimeline) {
+				const duration = typeof call.durationMs === 'number' ? `${call.durationMs}ms` : '…';
+				lines.push(`  ${call.name} (+${call.startedAtMs}ms, ${duration})`);
+			}
+		}
+		const changedCount = msg.fileWriteGate ? msg.fileWriteGate.files.length : (Array.isArray(msg.inlineDiffs) ? msg.inlineDiffs.length : 0);
+		if (changedCount > 0) {
+			lines.push(t('turnUsageChangedFiles', changedCount));
+		}
+		return lines.join('\n');
+	}
+
 	function autoResizeInput() {
 		promptInput.style.height = 'auto';
 		const next = Math.min(promptInput.scrollHeight, 180);
@@ -1234,7 +1268,12 @@
 						: `${msg.totalTokens} ${t('tokensUnit')}`;
 					parts.push(fmtTokens);
 				}
+				if (msg.telemetry && typeof msg.telemetry.costUsd === 'number') {
+					const fmtCost = formatUsd(msg.telemetry.costUsd);
+					parts.push(msg.telemetry.costIsEstimated ? `~${fmtCost}` : fmtCost);
+				}
 				elapsed.textContent = parts.join(' · ');
+				elapsed.title = buildTurnUsageTooltip(msg);
 				footer.appendChild(elapsed);
 
 				if (msg.checkpointId) {

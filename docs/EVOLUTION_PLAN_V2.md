@@ -265,7 +265,7 @@
 | **M6.20** | **Compatibilidade Nativa com Regras Externas (`CLAUDE.md`, `.cursor/rules/*.mdc`, `.windsurfrules`)** | Cursor + Windsurf + Claude | P0 | `steeringService.ts` | ✅ Concluído |
 | **M6.21** | **Execução Paralela Real em Background (Multi-Sessão Concorrente em Worktrees)** | Cursor + Zed | P1 | `agentPanelView.ts`, `worktreeManager.ts` | ✅ Concluído |
 | **M6.22** | **Tab Autocomplete Inline (Ghost-Text FIM Opt-in via Ollama / Endpoint Local)** | Cursor + Zed | P1 | `extension.ts`, `tarotConfig.ts` | ✅ Concluído |
-| **M6.23** | **Telemetria Local de Sessão (Tokens, Custo por Turno e Timeline de Ferramentas)** | Claude Code + Cursor | P1 | `sessionStore.ts`, `compactionService.ts`, `panel.js` | 📋 Planejado |
+| **M6.23** | **Telemetria Local de Sessão (Tokens, Custo por Turno e Timeline de Ferramentas)** | Claude Code + Cursor | P1 | `sessionStore.ts`, `compactionService.ts`, `panel.js` | ✅ Concluído |
 | **M6.24** | **Bugbot-Style PR Review Agent (Autofix via Background Agent)** | Cursor | P1 | `M6.1`, `gitReviewService.ts`, `M6.16b` | 📋 Planejado |
 | **M6.25** | **Background Agents via Gatilho Externo (`@tarot` em GitHub/Slack/Linear)** | Cursor | P1 | `M6.21`, `permissionsService.ts` | 📋 Planejado |
 | **M6.26** | **Automations por Evento de Git/PR (`on: push, pull_request`)** | Cursor | P1 | `M6.5`, `hookEngine.ts` | 📋 Planejado |
@@ -727,7 +727,13 @@ Persistir e exibir no painel/inspector do chat o detalhamento local de cada turn
 - `[MODIFY]` `extensions/tarot-core/src/test/compactionService.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] Tooltip/popover no anel de contexto exibe breakdown por turno (tokens, custo estimado, latência e arquivos alterados), 100% local.
+- [x] Tooltip/popover no anel de contexto exibe breakdown por turno (tokens, custo estimado, latência e arquivos alterados), 100% local.
+  - `agents/types.ts`: `SessionMessage.telemetry?: TurnUsageTelemetry` (input/output/cache tokens, `costUsd`, `costIsEstimated`, `reportedDurationMs`) e `SessionMessage.toolTimeline?: readonly TurnToolCallTelemetry[]` (nome, `startedAtMs` relativo ao turno, `durationMs`).
+  - **Captura real na origem** (gap anterior: `agentPanelView.ts` já lia `event.metadata?.usage.total_tokens`, mas nenhum adapter jamais preenchia esse campo — `totalTokens`/custo eram sempre `undefined` na prática): `claudeStreamParser.ts` agora extrai `usage`/`total_cost_usd`/`duration_ms` do evento `result` real do Claude Code CLI (`compactionService.ts::normalizeClaudeTurnUsage`); `codexAdapter.ts` extrai `usage` do evento `turn.completed` do `codex exec --json` (`normalizeCodexTurnUsage` — Codex nunca reporta custo em dólar, só tokens).
+  - `compactionService.ts::estimateTurnCostUsd(model, usage)`: estimativa pura local a partir de contagem de tokens e tabela de preços públicos por família de modelo (Claude Opus/Sonnet/Haiku, GPT-5-Codex, o3, o4-mini); usada como *fallback* em `agentPanelView.ts::runPrompt` apenas quando o CLI não reportou `costUsd` (ex.: Codex) — nunca sobrescreve um valor real reportado pelo CLI, e marca `costIsEstimated: true` quando aplicada.
+  - Timeline de tool calls capturada em `runPrompt` (pilha FIFO por nome de ferramenta entre `tool_start`/`tool_end`, relativa ao início do turno) — zero telemetria externa, nada sai do processo local.
+  - UI: `panel.js` e `focusMode.js` (+ `panel.css`/`focusMode.css`) mostram custo (`~$0.0123` quando estimado) na legenda compacta de cada turno e um tooltip nativo (`title`, sem `innerHTML`) com o breakdown completo (latência, tokens de entrada/saída/cache, custo, timeline de ferramentas e arquivos alterados) — strings localizadas via `panelStrings.ts`/catálogo inline de `focusModeView.ts`.
+  - Testes (`compactionService.test.ts`): normalização Claude/Codex (incl. ausência total de uso), estimativa de custo por família de modelo e por tipo de token (incl. cache), rejeição de modelo desconhecido/uso zerado, e formatação da timeline.
 
 ---
 

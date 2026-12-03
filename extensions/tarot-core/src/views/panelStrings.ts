@@ -111,6 +111,16 @@ export interface TarotPanelStrings {
 	readonly updatedTaskList: string;
 	readonly approved: string;
 	readonly elapsedTime: string;
+	readonly turnUsageTitle: string;
+	readonly turnUsageLatency: string;
+	readonly turnUsageInputTokens: string;
+	readonly turnUsageOutputTokens: string;
+	readonly turnUsageCacheReadTokens: string;
+	readonly turnUsageCacheWriteTokens: string;
+	readonly turnUsageCost: string;
+	readonly turnUsageCostEstimated: string;
+	readonly turnUsageToolTimeline: string;
+	readonly turnUsageChangedFiles: string;
 	readonly restoreCheckpoint: string;
 	readonly fileWriteGateTitle: string;
 	readonly fileWriteGateKeep: string;
@@ -246,6 +256,16 @@ export function getPanelStrings(): TarotPanelStrings {
 		updatedTaskList: vscode.l10n.t('Updated task list'),
 		approved: vscode.l10n.t('✓ Approved · {0}'),
 		elapsedTime: vscode.l10n.t('Elapsed time: {0}'),
+		turnUsageTitle: vscode.l10n.t('Turn breakdown (local only)'),
+		turnUsageLatency: vscode.l10n.t('Latency: {0}'),
+		turnUsageInputTokens: vscode.l10n.t('Input tokens: {0}'),
+		turnUsageOutputTokens: vscode.l10n.t('Output tokens: {0}'),
+		turnUsageCacheReadTokens: vscode.l10n.t('Cache read tokens: {0}'),
+		turnUsageCacheWriteTokens: vscode.l10n.t('Cache write tokens: {0}'),
+		turnUsageCost: vscode.l10n.t('Cost: {0}'),
+		turnUsageCostEstimated: vscode.l10n.t('Estimated cost: ~{0}'),
+		turnUsageToolTimeline: vscode.l10n.t('Tool timeline:'),
+		turnUsageChangedFiles: vscode.l10n.t('Changed files: {0}'),
 		restoreCheckpoint: vscode.l10n.t('↺ Restore Checkpoint'),
 		fileWriteGateTitle: vscode.l10n.t('This turn wrote to files your permissions policy asks about:'),
 		fileWriteGateKeep: vscode.l10n.t('Keep Changes'),

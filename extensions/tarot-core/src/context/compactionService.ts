@@ -3,7 +3,7 @@
  *  Licensed under the GNU General Public License v3.0 (GPL-3.0). See LICENSE and NOTICE.md.
  *--------------------------------------------------------------------------------------------*/
 
-import { AgentSession, AttachedContext, SessionMessage } from '../agents/types';
+import { AgentSession, AttachedContext, SessionMessage, TurnToolCallTelemetry, TurnUsageTelemetry } from '../agents/types';
 
 export interface ContextMeterSnapshot {
 	readonly usedTokens: number;
@@ -371,4 +371,138 @@ export function formatSessionExportBundle(session: AgentSession): { sessionJson:
 		sessionJson: JSON.stringify({ ...meta, messageCount: messages.length }, null, 2) + '\n',
 		messagesJsonl: messages.map(m => JSON.stringify(m)).join('\n') + (messages.length > 0 ? '\n' : ''),
 	};
+}
+
+// --- M6.23 — Local Session Telemetry: per-turn usage normalization & cost estimation --------
+
+/** Raw shape of Claude Code CLI's `--output-format stream-json` final `result` event. */
+export interface RawClaudeResultPayload {
+	readonly usage?: {
+		readonly input_tokens?: number;
+		readonly output_tokens?: number;
+		readonly cache_creation_input_tokens?: number;
+		readonly cache_read_input_tokens?: number;
+	};
+	readonly total_cost_usd?: number;
+	readonly duration_ms?: number;
+}
+
+/**
+ * Normalizes Claude Code's `result` event into `TurnUsageTelemetry`. Returns `undefined` when
+ * the payload has no usage data at all (e.g. an error result before any tokens were spent).
+ */
+export function normalizeClaudeTurnUsage(payload: RawClaudeResultPayload): TurnUsageTelemetry | undefined {
+	const usage = payload.usage;
+	const inputTokens = usage?.input_tokens;
+	const outputTokens = usage?.output_tokens;
+	const cacheCreationTokens = usage?.cache_creation_input_tokens;
+	const cacheReadTokens = usage?.cache_read_input_tokens;
+	const hasAnyTokens = [inputTokens, outputTokens, cacheCreationTokens, cacheReadTokens].some(n => typeof n === 'number' && n > 0);
+	if (!hasAnyTokens) {
+		return undefined;
+	}
+	const totalTokens = (inputTokens ?? 0) + (outputTokens ?? 0) + (cacheCreationTokens ?? 0) + (cacheReadTokens ?? 0);
+	return {
+		inputTokens,
+		outputTokens,
+		cacheCreationTokens,
+		cacheReadTokens,
+		totalTokens,
+		costUsd: typeof payload.total_cost_usd === 'number' ? payload.total_cost_usd : undefined,
+		reportedDurationMs: typeof payload.duration_ms === 'number' ? payload.duration_ms : undefined,
+	};
+}
+
+/** Raw shape of the OpenAI Codex CLI's `exec --json` `turn.completed` event usage block. */
+export interface RawCodexTurnUsage {
+	readonly input_tokens?: number;
+	readonly cached_input_tokens?: number;
+	readonly output_tokens?: number;
+}
+
+/** Normalizes Codex CLI's `turn.completed` usage block into `TurnUsageTelemetry` (never reports a dollar cost itself). */
+export function normalizeCodexTurnUsage(usage: RawCodexTurnUsage | undefined): TurnUsageTelemetry | undefined {
+	if (!usage) {
+		return undefined;
+	}
+	const inputTokens = usage.input_tokens;
+	const cacheReadTokens = usage.cached_input_tokens;
+	const outputTokens = usage.output_tokens;
+	const hasAnyTokens = [inputTokens, cacheReadTokens, outputTokens].some(n => typeof n === 'number' && n > 0);
+	if (!hasAnyTokens) {
+		return undefined;
+	}
+	return {
+		inputTokens,
+		outputTokens,
+		cacheReadTokens,
+		totalTokens: (inputTokens ?? 0) + (outputTokens ?? 0) + (cacheReadTokens ?? 0),
+	};
+}
+
+interface ModelPricing {
+	readonly inputPerMillionUsd: number;
+	readonly outputPerMillionUsd: number;
+	readonly cacheReadPerMillionUsd?: number;
+	readonly cacheWritePerMillionUsd?: number;
+}
+
+/**
+ * Approximate public per-token pricing for models Tarot's BYOA CLIs commonly run (checked
+ * against each provider's published pricing page, Dec/2026) — used only as a **local estimate**
+ * when the CLI itself does not report a dollar figure (Codex never does; Claude usually does and
+ * that reported value always wins over this table in `estimateTurnCostUsd`'s caller).
+ */
+const KNOWN_MODEL_PRICING: ReadonlyArray<readonly [string, ModelPricing]> = [
+	['claude-opus', { inputPerMillionUsd: 15, outputPerMillionUsd: 75, cacheReadPerMillionUsd: 1.5, cacheWritePerMillionUsd: 18.75 }],
+	['claude-sonnet', { inputPerMillionUsd: 3, outputPerMillionUsd: 15, cacheReadPerMillionUsd: 0.3, cacheWritePerMillionUsd: 3.75 }],
+	['claude-haiku', { inputPerMillionUsd: 0.8, outputPerMillionUsd: 4, cacheReadPerMillionUsd: 0.08, cacheWritePerMillionUsd: 1 }],
+	['gpt-5-codex', { inputPerMillionUsd: 1.25, outputPerMillionUsd: 10 }],
+	['o4-mini', { inputPerMillionUsd: 1.1, outputPerMillionUsd: 4.4 }],
+	['o3', { inputPerMillionUsd: 2, outputPerMillionUsd: 8 }],
+];
+
+/**
+ * Estimates a turn's cost in USD from token counts alone, for models Tarot recognizes by name
+ * substring. Returns `undefined` for an unrecognized model or when there are no tokens to price
+ * — callers should prefer a CLI-reported `costUsd` over this estimate whenever one is available.
+ */
+export function estimateTurnCostUsd(
+	model: string | undefined,
+	usage: Pick<TurnUsageTelemetry, 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheCreationTokens'>,
+): number | undefined {
+	if (!model) {
+		return undefined;
+	}
+	const lower = model.toLowerCase();
+	const match = KNOWN_MODEL_PRICING.find(([key]) => lower.includes(key));
+	if (!match) {
+		return undefined;
+	}
+	const pricing = match[1];
+	const inputTokens = usage.inputTokens ?? 0;
+	const outputTokens = usage.outputTokens ?? 0;
+	const cacheReadTokens = usage.cacheReadTokens ?? 0;
+	const cacheCreationTokens = usage.cacheCreationTokens ?? 0;
+	if (inputTokens + outputTokens + cacheReadTokens + cacheCreationTokens === 0) {
+		return undefined;
+	}
+	const cost =
+		(inputTokens / 1_000_000) * pricing.inputPerMillionUsd +
+		(outputTokens / 1_000_000) * pricing.outputPerMillionUsd +
+		(cacheReadTokens / 1_000_000) * (pricing.cacheReadPerMillionUsd ?? pricing.inputPerMillionUsd) +
+		(cacheCreationTokens / 1_000_000) * (pricing.cacheWritePerMillionUsd ?? pricing.inputPerMillionUsd);
+	return Math.round(cost * 10_000) / 10_000;
+}
+
+/**
+ * Formats a turn's tool-call timeline as short plain-text lines (`name (+startMs, durationMs)`)
+ * for the host-assembled portion of the hover breakdown; the webview still localizes labels via
+ * `t()`, this only renders the numeric timeline itself in a locale-free, stable shape.
+ */
+export function formatToolTimelineLines(timeline: readonly TurnToolCallTelemetry[]): string[] {
+	return timeline.map(entry => {
+		const duration = typeof entry.durationMs === 'number' ? `${entry.durationMs}ms` : '…';
+		return `${entry.name} (+${entry.startedAtMs}ms, ${duration})`;
+	});
 }

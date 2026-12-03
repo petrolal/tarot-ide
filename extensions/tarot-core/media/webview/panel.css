@@ -752,6 +752,11 @@ body.vscode-light .transcript-link:hover {
 	color: #7A7090;
 }
 
+/* M6.23 — the elapsed/tokens/cost caption carries a `title` tooltip with the full local-only breakdown. */
+.msg-footer span[title] {
+	cursor: help;
+}
+
 .checkpoint-btn {
 	background: transparent;
 	border: 1px solid #312054;

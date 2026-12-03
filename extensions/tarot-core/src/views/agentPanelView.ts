@@ -21,6 +21,7 @@ import {
 	ReasoningEffort,
 	SpecApprovalGate,
 	TaskProgressCard,
+	TurnUsageTelemetry,
 } from '../agents/types';
 import { CheckpointDiffEntry, TarotCheckpointService } from '../checkpoints/checkpointService';
 import { reviewFileWritesForTurn } from '../review/fileWriteReviewGate';
@@ -41,6 +42,7 @@ import {
 import {
 	compactConversationMessages,
 	computeContextMeter,
+	estimateTurnCostUsd,
 	formatSessionExportBundle,
 	formatSessionExportMarkdown,
 	shouldAutoSummarizeSession,
@@ -2647,7 +2649,12 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		let accumulatedThought = '';
 		let hadError = false;
 		let totalTokens: number | undefined;
+		let turnUsage: TurnUsageTelemetry | undefined;
 		const usedTools: string[] = [];
+		// `M6.23` — per-tool start/duration relative to this turn's own start; `openToolStarts`
+		// tracks open (not-yet-ended) calls per tool name as a stack, FIFO per name.
+		const toolTimeline: { name: string; startedAtMs: number; durationMs?: number }[] = [];
+		const openToolStarts = new Map<string, number[]>();
 		let runSucceeded = false;
 
 		try {
@@ -2702,16 +2709,35 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 						this.postMessage({ type: 'streamThought', content: event.content });
 					} else if (event.type === 'tool_start' && event.toolName) {
 						usedTools.push(event.toolName);
+						const startedAtMs = Date.now() - startedAt;
+						const idx = toolTimeline.push({ name: event.toolName, startedAtMs }) - 1;
+						const stack = openToolStarts.get(event.toolName) ?? [];
+						stack.push(idx);
+						openToolStarts.set(event.toolName, stack);
 						this.postMessage({ type: 'streamTool', toolName: event.toolName });
 						if (workspaceHooks.length > 0) {
 							void this.runPreToolUseHook(workspaceHooks, event.toolName, cwd, session.id, turnCts);
 						}
-					} else if (event.type === 'tool_end' && event.toolName && workspaceHooks.length > 0) {
-						void this.runPostToolUseHook(workspaceHooks, event.toolName, cwd, session.id);
+					} else if (event.type === 'tool_end' && event.toolName) {
+						const stack = openToolStarts.get(event.toolName);
+						const idx = stack?.pop();
+						if (typeof idx === 'number' && toolTimeline[idx]) {
+							toolTimeline[idx].durationMs = Date.now() - startedAt - toolTimeline[idx].startedAtMs;
+						}
+						if (workspaceHooks.length > 0) {
+							void this.runPostToolUseHook(workspaceHooks, event.toolName, cwd, session.id);
+						}
 					} else if (event.type === 'status') {
-						const usage = event.metadata?.usage as { total_tokens?: number } | undefined;
-						if (usage && typeof usage.total_tokens === 'number' && usage.total_tokens > 0) {
-							totalTokens = usage.total_tokens;
+						const legacyUsage = event.metadata?.usage as { total_tokens?: number } | undefined;
+						if (legacyUsage && typeof legacyUsage.total_tokens === 'number' && legacyUsage.total_tokens > 0) {
+							totalTokens = legacyUsage.total_tokens;
+						}
+						const reportedUsage = event.metadata?.turnUsage as TurnUsageTelemetry | undefined;
+						if (reportedUsage) {
+							turnUsage = reportedUsage;
+							if (typeof reportedUsage.totalTokens === 'number') {
+								totalTokens = reportedUsage.totalTokens;
+							}
 						}
 						if (event.content) {
 							this.postMessage({ type: 'streamStatus', content: event.content });
@@ -2754,6 +2780,16 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				? extractPendingShellCommands(accumulatedText)
 				: [];
 
+			// `M6.23` — prefer the CLI's own reported cost (Claude); fall back to a local estimate
+			// from token counts when the CLI never reports a dollar figure (Codex) and the active
+			// model is recognized. Never overwrites a real reported value.
+			if (turnUsage && typeof turnUsage.costUsd !== 'number' && this.selectedModel !== 'auto') {
+				const estimatedCostUsd = estimateTurnCostUsd(this.selectedModel, turnUsage);
+				if (typeof estimatedCostUsd === 'number') {
+					turnUsage = { ...turnUsage, costUsd: estimatedCostUsd, costIsEstimated: true };
+				}
+			}
+
 			if (accumulatedText.trim().length > 0 || usedTools.length > 0 || taskProgress || fileWriteGate || (inlineDiffs && inlineDiffs.length > 0)) {
 				await this.sessionStore.appendMessage(session, {
 					role: 'assistant',
@@ -2762,6 +2798,8 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 					content: accumulatedText || this.summarizeToolsFallback(usedTools),
 					thought: accumulatedThought || undefined,
 					tools: usedTools.length > 0 ? usedTools : undefined,
+					telemetry: turnUsage,
+					toolTimeline: toolTimeline.length > 0 ? toolTimeline : undefined,
 					appliedSteering: appliedSteering.length > 0 ? appliedSteering : undefined,
 					taskProgress,
 					approvalGate: !wasCancelled && !hadError ? options?.nextApprovalGate : undefined,

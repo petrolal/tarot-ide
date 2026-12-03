@@ -165,6 +165,34 @@ export interface CompactionSummaryCard {
 	readonly guidedFocus?: string;
 }
 
+/**
+ * Local-only per-turn usage/cost breakdown (`M6.23`), populated when the headless CLI's own
+ * stream reports it (`claudeStreamParser.ts`'s `result` event, `codexAdapter.ts`'s
+ * `turn.completed` event). `costUsd` is the CLI-reported dollar figure when present (Claude);
+ * `costIsEstimated` marks a value computed locally from token counts via
+ * `compactionService.ts::estimateTurnCostUsd` instead (e.g. codex, which reports tokens but
+ * never a dollar figure). Never sent anywhere outside this workspace.
+ */
+export interface TurnUsageTelemetry {
+	readonly inputTokens?: number;
+	readonly outputTokens?: number;
+	readonly cacheReadTokens?: number;
+	readonly cacheCreationTokens?: number;
+	readonly totalTokens?: number;
+	readonly costUsd?: number;
+	readonly costIsEstimated?: boolean;
+	/** CLI-reported wall-clock duration for the turn, when available — distinct from `elapsedMs`, which Tarot always measures itself. */
+	readonly reportedDurationMs?: number;
+}
+
+/** One tool call's position/duration within a turn, relative to the turn's own start (`M6.23`). */
+export interface TurnToolCallTelemetry {
+	readonly name: string;
+	readonly startedAtMs: number;
+	/** `undefined` when the turn was cancelled or ended before a matching `tool_end` arrived. */
+	readonly durationMs?: number;
+}
+
 export interface SessionMessage {
 	readonly id: string;
 	readonly role: 'user' | 'assistant' | 'system';
@@ -183,6 +211,8 @@ export interface SessionMessage {
 	readonly compactionSummary?: CompactionSummaryCard;
 	readonly elapsedMs?: number;
 	readonly totalTokens?: number;
+	readonly telemetry?: TurnUsageTelemetry;
+	readonly toolTimeline?: readonly TurnToolCallTelemetry[];
 	readonly checkpointId?: string;
 	readonly timestamp: string;
 }

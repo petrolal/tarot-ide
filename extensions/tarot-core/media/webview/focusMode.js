@@ -7,6 +7,50 @@
 		return tpl.replace(/\{(\d+)\}/g, (m, idx) => (args[Number(idx)] === undefined ? m : String(args[Number(idx)])));
 	}
 
+	function formatElapsed(ms) {
+		if (!ms || ms < 1000) {
+			return `${Math.max(1, Math.round((ms || 0) / 100) / 10)}s`;
+		}
+		const totalSec = Math.round(ms / 1000);
+		const mins = Math.floor(totalSec / 60);
+		const secs = totalSec % 60;
+		return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+	}
+
+	function formatUsd(n) {
+		return `$${n < 0.01 ? n.toFixed(4) : n.toFixed(2)}`;
+	}
+
+	// `M6.23` — local-only per-turn breakdown shown as a hover tooltip on the message footer.
+	function buildTurnUsageTooltip(msg) {
+		const lines = [t('turnUsageTitle')];
+		if (msg.elapsedMs) {
+			lines.push(t('turnUsageLatency', formatElapsed(msg.elapsedMs)));
+		}
+		const tel = msg.telemetry;
+		if (tel) {
+			if (typeof tel.inputTokens === 'number') { lines.push(t('turnUsageInputTokens', tel.inputTokens)); }
+			if (typeof tel.outputTokens === 'number') { lines.push(t('turnUsageOutputTokens', tel.outputTokens)); }
+			if (typeof tel.cacheReadTokens === 'number' && tel.cacheReadTokens > 0) { lines.push(t('turnUsageCacheReadTokens', tel.cacheReadTokens)); }
+			if (typeof tel.cacheCreationTokens === 'number' && tel.cacheCreationTokens > 0) { lines.push(t('turnUsageCacheWriteTokens', tel.cacheCreationTokens)); }
+			if (typeof tel.costUsd === 'number') {
+				lines.push(tel.costIsEstimated ? t('turnUsageCostEstimated', formatUsd(tel.costUsd)) : t('turnUsageCost', formatUsd(tel.costUsd)));
+			}
+		}
+		if (Array.isArray(msg.toolTimeline) && msg.toolTimeline.length > 0) {
+			lines.push(t('turnUsageToolTimeline'));
+			for (const call of msg.toolTimeline) {
+				const duration = typeof call.durationMs === 'number' ? `${call.durationMs}ms` : '…';
+				lines.push(`  ${call.name} (+${call.startedAtMs}ms, ${duration})`);
+			}
+		}
+		const changedCount = msg.fileWriteGate ? msg.fileWriteGate.files.length : (Array.isArray(msg.inlineDiffs) ? msg.inlineDiffs.length : 0);
+		if (changedCount > 0) {
+			lines.push(t('turnUsageChangedFiles', changedCount));
+		}
+		return lines.join('\n');
+	}
+
 	const leftPane = document.getElementById('pane-sessions');
 	const rightPane = document.getElementById('pane-inspector');
 	const sessionsFullEl = document.getElementById('sessions-full');
@@ -434,6 +478,29 @@
 				body.textContent = msg.content || '';
 			}
 			item.appendChild(body);
+
+			if (msg.role === 'assistant' && (msg.elapsedMs || msg.totalTokens)) {
+				const footer = document.createElement('div');
+				footer.className = 'msg-footer';
+				const parts = [];
+				if (msg.elapsedMs) {
+					parts.push(t('elapsedTime', formatElapsed(msg.elapsedMs)));
+				}
+				if (typeof msg.totalTokens === 'number' && msg.totalTokens > 0) {
+					const fmtTokens = msg.totalTokens >= 1000
+						? `${(msg.totalTokens / 1000).toFixed(1)}k ${t('tokensUnit')}`
+						: `${msg.totalTokens} ${t('tokensUnit')}`;
+					parts.push(fmtTokens);
+				}
+				if (msg.telemetry && typeof msg.telemetry.costUsd === 'number') {
+					const fmtCost = formatUsd(msg.telemetry.costUsd);
+					parts.push(msg.telemetry.costIsEstimated ? `~${fmtCost}` : fmtCost);
+				}
+				footer.textContent = parts.join(' · ');
+				footer.title = buildTurnUsageTooltip(msg);
+				item.appendChild(footer);
+			}
+
 			transcriptEl.appendChild(item);
 		}
 

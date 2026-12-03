@@ -231,7 +231,7 @@ extensions/tarot-core/
     │   ├── agentCatalog.ts             # M3.8b — Catálogo declarativo de CLIs ACP (agy-acp, kiro-cli, opencode, goose)
     │   ├── customAgentService.ts       # M3.8b — Descoberta e parse de Custom Agents (.tarot/agents/*.{md,json}, ~/.tarot/agents/, suporte a subpastas team/planner) + perfis Built-in
     │   ├── subagentManager.ts          # M3.8b + TD-22 + M6.14b — Herança estrita de permissões (evaluateSubagentCapability), validação de DAG imutável/review loops estruturados e execução paralela por onda (runSubagentDag com callback onSubagentStop)
-    │   └── adapters/                   # claudeAdapter (+ claudeStreamParser), agyAdapter (--mode auto/accept-edits/plan + agyStreamParser), codexAdapter, customAdapter, acpAdapter + acpParser (JSON-RPC 2.0 sobre stdio), detectBinary.ts (TD-19)
+    │   └── adapters/                   # claudeAdapter (+ claudeStreamParser — M6.23: extrai usage/custo real do evento `result`), agyAdapter (--mode auto/accept-edits/plan + agyStreamParser), codexAdapter (M6.23: extrai usage do evento `turn.completed`), customAdapter, acpAdapter + acpParser (JSON-RPC 2.0 sobre stdio), detectBinary.ts (TD-19)
     ├── skills/
     │   └── skillsService.ts            # M3.8b + Activity Bar — Agent Skills (SKILL.md), progressive disclosure (/nome, $nome, match por tópico), criação de scaffold e importação por pasta local ou URL GitHub/GitLab
     ├── powers/
@@ -251,7 +251,7 @@ extensions/tarot-core/
     │   ├── inlineMentionService.ts     # M6.11 — Autocomplete inline de `@`/`#` (arquivos, pastas, specs e símbolos do workspace)
     │   ├── contextProviders.ts         # Provedores # completos (#File, #Folder, #Problems, #Git Diff, #Terminal, #Codebase, #Steering, #Spec, #MCP, #Current, #Code, #URL, #Repository, #Docs)
     │   ├── urlSafety.ts                # Validação pura anti-SSRF para #URL (exige https://, bloqueia loopback/RFC1918/link-local/metadata)
-    │   ├── compactionService.ts        # M3.8c + M6.13 + M6.30 — Medidor real de tokens (computeContextMeter), compaction estruturada, Auto-Summary, Guided Compaction (`/compact <diretriz>`), forkSessionMessages e export Markdown/JSONL
+    │   ├── compactionService.ts        # M3.8c + M6.13 + M6.23 + M6.30 — Medidor real de tokens (computeContextMeter), compaction estruturada, Auto-Summary, Guided Compaction (`/compact <diretriz>`), forkSessionMessages, export Markdown/JSONL e Telemetria Local de Sessão (normalizeClaudeTurnUsage/normalizeCodexTurnUsage, estimateTurnCostUsd por família de modelo, formatToolTimelineLines)
     │   └── zipExporter.ts              # M6.10 — Escritor PKZIP 2.0 puro em Node (`zlib.deflateRawSync` + CRC-32 + proteção Zip Slip) para exportação portátil `.zip` de sessões (transcrição, JSON/JSONL, diffs, anexos e manifest)
     ├── checkpoints/
     │   ├── pathGuard.ts                # TD-05 — Guarda pura de fronteira de workspace (`isPathInsideRoot`)
