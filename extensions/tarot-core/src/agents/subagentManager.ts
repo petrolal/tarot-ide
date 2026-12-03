@@ -5,6 +5,7 @@
 
 import { Capability, PermissionRule, PermissionScope } from '../permissions/permissionTypes';
 import { evaluateCapability, EvaluationOptions, PermissionDecision } from '../permissions/policyEngine';
+import { TarotSteeringService } from '../steering/steeringService';
 
 export type BuiltInSubagentKind = 'context-gathering' | 'general-purpose' | 'validation';
 
@@ -24,6 +25,13 @@ export interface SubagentNode {
 	readonly dependsOn?: readonly string[];
 	readonly permissions?: readonly PermissionRule[];
 	readonly reviewLoop?: SubagentReviewLoop;
+	/**
+	 * Optional profile key used to read/persist Steering memory under
+	 * `.tarot/steering/subagents/<profile>.md` (M6.29). Defaults to `kind`.
+	 */
+	readonly memoryProfile?: string;
+	/** Set `false` to opt a specific node out of reading/updating persistent sub-agent memory. */
+	readonly persistMemory?: boolean;
 }
 
 export interface SubagentDagValidation {
@@ -51,6 +59,13 @@ export interface SubagentStopHookDecision {
 	readonly blockReason?: string;
 }
 
+export interface SubagentMemoryHooks {
+	/** Loads the persistent Steering memory exclusively for `profile`. Must respect Workspace Trust. */
+	readonly loadMemory: (profile: string) => Promise<string | undefined> | string | undefined;
+	/** Persists newly learned notes exclusively to `profile`'s Steering memory file. */
+	readonly saveMemory: (profile: string, notes: readonly string[]) => Promise<void> | void;
+}
+
 export interface RunSubagentDagOptions {
 	/**
 	 * Invoked after each sub-agent finishes (before returning to parent/dependents), enabling
@@ -60,6 +75,99 @@ export interface RunSubagentDagOptions {
 		node: SubagentNode,
 		result: SubagentNodeResult,
 	) => Promise<SubagentStopHookDecision | void> | SubagentStopHookDecision | void;
+	/**
+	 * Optional per-profile persistent Steering memory hooks (M6.29). Memory is loaded only for
+	 * the executing node's own profile (`node.memoryProfile ?? node.kind`) and never shared with
+	 * other profiles unless explicitly requested.
+	 */
+	readonly memory?: SubagentMemoryHooks;
+}
+
+/** Resolves the isolated memory profile name for a sub-agent node (M6.29). */
+export function resolveSubagentMemoryProfile(node: Pick<SubagentNode, 'kind' | 'memoryProfile'>): string {
+	const explicit = typeof node.memoryProfile === 'string' ? node.memoryProfile.trim() : '';
+	return explicit || node.kind.trim();
+}
+
+/**
+ * Formats a PT-BR memory context block & update protocol exclusively for `profile` (M6.29, AGENTS.md §2e).
+ */
+export function formatSubagentMemoryPromptSection(profile: string, existingMemoryBody?: string): string {
+	const parts: string[] = [];
+	if (existingMemoryBody?.trim()) {
+		parts.push(
+			`## Memória Persistente do Sub-Agente (${profile})`,
+			existingMemoryBody.trim(),
+		);
+	}
+	parts.push(
+		`Se descobrir decisões arquiteturais, convenções ou armadilhas duradouras relevantes para o papel "${profile}", registre cada aprendizado em uma linha dedicada no formato: [SUBAGENT_MEMORY] <aprendizado objetivo>.`,
+	);
+	return parts.join('\n\n');
+}
+
+/**
+ * Extracts structured `[SUBAGENT_MEMORY] ...` lines and `<subagent_memory>...</subagent_memory>`
+ * notes from a sub-agent's output for persistence in `.tarot/steering/subagents/<profile>.md` (M6.29).
+ */
+export function extractSubagentMemoryNotes(output: string): string[] {
+	if (!output) {
+		return [];
+	}
+	const notes: string[] = [];
+	const seen = new Set<string>();
+	const addNote = (raw: string) => {
+		const cleaned = raw.replace(/\s+/g, ' ').trim();
+		const key = cleaned.toLowerCase();
+		if (cleaned && !seen.has(key)) {
+			seen.add(key);
+			notes.push(cleaned);
+		}
+	};
+
+	const lineRe = /^\s*\[SUBAGENT_MEMORY\]\s*(.+)$/gim;
+	for (const m of output.matchAll(lineRe)) {
+		if (m[1]) {
+			addNote(m[1]);
+		}
+	}
+
+	const xmlRe = /<subagent_memory>([\s\S]*?)<\/subagent_memory>/gi;
+	for (const m of output.matchAll(xmlRe)) {
+		const block = m[1] ?? '';
+		for (const line of block.split(/\r?\n/)) {
+			const stripped = line.replace(/^\s*[-*]\s+/, '').trim();
+			if (stripped) {
+				addNote(stripped);
+			}
+		}
+	}
+
+	return notes;
+}
+
+/**
+ * Creates Steering-backed `SubagentMemoryHooks` bound to `.tarot/steering/subagents/<profile>.md`,
+ * strictly gated on `trusted === true` (M6.29, AGENTS.md §2d).
+ */
+export function createSteeringSubagentMemoryHooks(
+	steeringService: TarotSteeringService,
+	workspaceRoot: string | undefined,
+	trusted: boolean,
+	onSaved?: (profile: string, filePath: string, noteCount: number) => void,
+): SubagentMemoryHooks {
+	return {
+		loadMemory: async profile => {
+			const doc = await steeringService.loadSubagentMemory(workspaceRoot, profile, trusted);
+			return doc?.body;
+		},
+		saveMemory: async (profile, notes) => {
+			const filePath = await steeringService.updateSubagentMemory(workspaceRoot, profile, notes, trusted);
+			if (filePath) {
+				onSaved?.(profile, filePath, notes.length);
+			}
+		},
+	};
 }
 
 /**
@@ -290,6 +398,42 @@ export async function runSubagentDag(
 	const byId = new Map(nodes.map(n => [n.id, n]));
 	const resultsById = new Map<string, SubagentNodeResult>();
 	const outputs = new Map<string, string>();
+	// Serialize writes per profile so parallel nodes sharing a profile never clobber each other's file.
+	const memoryWriteChains = new Map<string, Promise<void>>();
+
+	const prepareNodeWithMemory = async (node: SubagentNode): Promise<SubagentNode> => {
+		if (!options?.memory || node.persistMemory === false) {
+			return node;
+		}
+		const profile = resolveSubagentMemoryProfile(node);
+		if (!profile) {
+			return node;
+		}
+		const existingBody = await options.memory.loadMemory(profile);
+		const section = formatSubagentMemoryPromptSection(profile, existingBody);
+		return {
+			...node,
+			prompt: `${node.prompt}\n\n${section}`,
+		};
+	};
+
+	const persistNodeMemory = async (node: SubagentNode, output: string): Promise<void> => {
+		if (!options?.memory || node.persistMemory === false) {
+			return;
+		}
+		const profile = resolveSubagentMemoryProfile(node);
+		if (!profile) {
+			return;
+		}
+		const notes = extractSubagentMemoryNotes(output);
+		if (notes.length === 0) {
+			return;
+		}
+		const prev = memoryWriteChains.get(profile) ?? Promise.resolve();
+		const next = prev.catch(() => undefined).then(() => Promise.resolve(options.memory!.saveMemory(profile, notes)));
+		memoryWriteChains.set(profile, next);
+		await next;
+	};
 
 	for (const wave of validation.waves) {
 		await Promise.all(wave.map(async node => {
@@ -305,7 +449,8 @@ export async function runSubagentDag(
 
 			while (true) {
 				iterations++;
-				const res = await executor(node, outputs);
+				const effectiveNode = await prepareNodeWithMemory(node);
+				const res = await executor(effectiveNode, outputs);
 				lastOk = res.ok;
 				lastOutput = res.output;
 				outputs.set(node.id, lastOutput);
@@ -323,7 +468,8 @@ export async function runSubagentDag(
 				if (!targetNode) {
 					break;
 				}
-				const rerun = await executor(targetNode, outputs);
+				const effectiveTarget = await prepareNodeWithMemory(targetNode);
+				const rerun = await executor(effectiveTarget, outputs);
 				outputs.set(targetNode.id, rerun.output);
 				const prevTarget = resultsById.get(targetNode.id);
 				resultsById.set(targetNode.id, {
@@ -332,6 +478,9 @@ export async function runSubagentDag(
 					output: rerun.output,
 					iterations: (prevTarget?.iterations ?? 1) + 1,
 				});
+				if (rerun.ok) {
+					await persistNodeMemory(targetNode, rerun.output);
+				}
 				if (!rerun.ok) {
 					break;
 				}
@@ -360,6 +509,10 @@ export async function runSubagentDag(
 					};
 				}
 				outputs.set(node.id, finalResult.output);
+			}
+
+			if (finalResult.status === 'succeeded') {
+				await persistNodeMemory(node, finalResult.output);
 			}
 
 			resultsById.set(node.id, finalResult);

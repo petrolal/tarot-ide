@@ -313,6 +313,24 @@ function tokenize(text: string): Set<string> {
 	return new Set(tokens);
 }
 
+/**
+ * Sanitizes a sub-agent profile name into a safe file stem for
+ * `.tarot/steering/subagents/<profile>.md` (M6.29). Strips path separators, traversal segments,
+ * and unsafe characters so the resolved file can never escape the subagents memory directory.
+ */
+export function sanitizeSubagentProfileSlug(profile: string): string {
+	return profile
+		.trim()
+		.toLowerCase()
+		.replace(/[\\/]+/g, '-')
+		.replace(/[^a-z0-9_-]+/g, '-')
+		.replace(/-+/g, '-')
+		.replace(/^-+|-+$/g, '');
+}
+
+const MAX_SUBAGENT_MEMORY_ENTRIES = 40;
+const MAX_SUBAGENT_MEMORY_NOTE_CHARS = 500;
+
 export class TarotSteeringService {
 	getGlobalSteeringDir(): string {
 		return path.join(os.homedir(), '.tarot', 'steering');
@@ -320,6 +338,186 @@ export class TarotSteeringService {
 
 	getWorkspaceSteeringDir(workspaceRoot: string): string {
 		return path.join(workspaceRoot, '.tarot', 'steering');
+	}
+
+	/** Directory holding per-sub-agent persistent Steering memory files (`.tarot/steering/subagents/`). */
+	getSubagentMemoryDir(workspaceRoot: string): string {
+		return path.join(this.getWorkspaceSteeringDir(workspaceRoot), 'subagents');
+	}
+
+	/**
+	 * Resolves `.tarot/steering/subagents/<profile>.md` with strict path confinement.
+	 * Returns `undefined` when `profile` sanitizes to empty or escapes the target directory.
+	 */
+	getSubagentMemoryPath(workspaceRoot: string, profile: string): string | undefined {
+		const slug = sanitizeSubagentProfileSlug(profile);
+		if (!slug) {
+			return undefined;
+		}
+		const dir = path.resolve(this.getSubagentMemoryDir(workspaceRoot));
+		const target = path.resolve(dir, `${slug}.md`);
+		if (!target.startsWith(dir + path.sep)) {
+			return undefined;
+		}
+		return target;
+	}
+
+	/**
+	 * Loads a single sub-agent profile's persistent memory from `.tarot/steering/subagents/<profile>.md`
+	 * using the exact same `parseSteeringFrontmatter` + `expandLiveFileReferences` pipeline as normal
+	 * Steering documents (M6.29). Never loaded by `discover()` / `resolveForTurn()`, so a profile's
+	 * memory cannot leak into regular sessions or other sub-agent profiles.
+	 */
+	async loadSubagentMemory(
+		workspaceRoot: string | undefined,
+		profile: string,
+		trusted: boolean,
+	): Promise<SteeringDocument | undefined> {
+		if (!workspaceRoot || !trusted) {
+			return undefined;
+		}
+		const filePath = this.getSubagentMemoryPath(workspaceRoot, profile);
+		if (!filePath) {
+			return undefined;
+		}
+		try {
+			const raw = await fs.readFile(filePath, 'utf8');
+			if (!raw.trim()) {
+				return undefined;
+			}
+			const parsed = parseSteeringFrontmatter(raw);
+			const expandedBody = await expandLiveFileReferences(parsed.body, workspaceRoot);
+			const slug = sanitizeSubagentProfileSlug(profile);
+			return {
+				id: `subagent:${slug}`,
+				name: parsed.name ?? `subagent-memory-${slug}`,
+				fileName: `subagents/${slug}.md`,
+				filePath,
+				scope: 'workspace',
+				inclusion: 'manual',
+				fileMatchPattern: parsed.fileMatchPattern,
+				description: parsed.description ?? `Memória persistente do sub-agente ${profile}`,
+				body: expandedBody,
+				raw,
+			};
+		} catch {
+			return undefined;
+		}
+	}
+
+	/**
+	 * Persists new learning/decision notes to `.tarot/steering/subagents/<profile>.md` in valid
+	 * Steering Markdown format (PT-BR template per AGENTS.md §2e), deduplicating existing notes
+	 * and respecting Workspace Trust (`trusted === true` required).
+	 */
+	async updateSubagentMemory(
+		workspaceRoot: string | undefined,
+		profile: string,
+		notes: readonly string[],
+		trusted: boolean,
+		options?: { readonly maxEntries?: number; readonly now?: () => Date },
+	): Promise<string | undefined> {
+		if (!workspaceRoot || !trusted) {
+			return undefined;
+		}
+		const cleanedNotes = notes
+			.map(n => n.replace(/[\r\n]+/g, ' ').trim().slice(0, MAX_SUBAGENT_MEMORY_NOTE_CHARS))
+			.filter(Boolean);
+		if (cleanedNotes.length === 0) {
+			return undefined;
+		}
+		const filePath = this.getSubagentMemoryPath(workspaceRoot, profile);
+		if (!filePath) {
+			return undefined;
+		}
+		const slug = sanitizeSubagentProfileSlug(profile);
+		const safeLabel = profile.replace(/[\r\n]+/g, ' ').trim() || slug;
+		const maxEntries = Math.max(1, options?.maxEntries ?? MAX_SUBAGENT_MEMORY_ENTRIES);
+		const stamp = (options?.now ? options.now() : new Date()).toISOString().slice(0, 10);
+
+		let existingRaw = '';
+		try {
+			existingRaw = await fs.readFile(filePath, 'utf8');
+		} catch {
+			// File does not exist yet
+		}
+
+		let headerLines: string[] = [];
+		const bulletLines: string[] = [];
+		const seenNormalized = new Set<string>();
+
+		const normalizeForDedupe = (line: string): string =>
+			line.replace(/^-\s*(?:\[\d{4}-\d{2}-\d{2}\]\s*)?/, '').trim().toLowerCase();
+
+		if (existingRaw.trim()) {
+			const parsed = parseSteeringFrontmatter(existingRaw);
+			for (const line of parsed.body.split(/\r?\n/)) {
+				const trimmed = line.trim();
+				if (/^-\s+/.test(trimmed)) {
+					const norm = normalizeForDedupe(trimmed);
+					if (norm && !seenNormalized.has(norm)) {
+						seenNormalized.add(norm);
+						bulletLines.push(trimmed);
+					}
+				} else if (trimmed.length > 0) {
+					headerLines.push(line);
+				}
+			}
+		}
+
+		if (headerLines.length === 0) {
+			headerLines = [`# Memória do Sub-Agente — ${safeLabel}`];
+		}
+
+		let added = 0;
+		for (const note of cleanedNotes) {
+			const norm = normalizeForDedupe(note);
+			if (!norm || seenNormalized.has(norm)) {
+				continue;
+			}
+			seenNormalized.add(norm);
+			bulletLines.push(`- [${stamp}] ${note}`);
+			added++;
+		}
+
+		if (added === 0 && existingRaw.trim()) {
+			return filePath;
+		}
+
+		const boundedBullets = bulletLines.slice(-maxEntries);
+		const safeYamlDesc = JSON.stringify(`Memória persistente exclusiva do sub-agente ${safeLabel}`);
+		const content = [
+			'---',
+			'inclusion: manual',
+			`name: subagent-memory-${slug}`,
+			`description: ${safeYamlDesc}`,
+			'---',
+			'',
+			...headerLines,
+			'',
+			...boundedBullets,
+			'',
+		].join('\n');
+
+		await fs.mkdir(path.dirname(filePath), { recursive: true });
+		await fs.writeFile(filePath, content, 'utf8');
+		return filePath;
+	}
+
+	/** Lists profile slugs currently stored under `.tarot/steering/subagents/`. */
+	async listSubagentMemoryProfiles(workspaceRoot: string | undefined, trusted: boolean): Promise<string[]> {
+		if (!workspaceRoot || !trusted) {
+			return [];
+		}
+		try {
+			const entries = await fs.readdir(this.getSubagentMemoryDir(workspaceRoot), { withFileTypes: true });
+			return entries
+				.filter(e => e.isFile() && e.name.endsWith('.md'))
+				.map(e => e.name.replace(/\.md$/i, ''))
+				.sort((a, b) => a.localeCompare(b));
+		} catch {
+			return [];
+		}
 	}
 
 	async discover(workspaceRoot?: string, options?: DiscoverSteeringOptions): Promise<SteeringDocument[]> {

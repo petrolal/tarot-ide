@@ -395,7 +395,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	focusModeStatusBar.command = 'tarot.agent.toggleFocusMode';
 	focusModeStatusBar.show();
 
-	const subagentsDagPanel = new TarotSubagentsDagPanel(runtimeManager, outputChannel, checkpointService, permissionsService, hookEngine);
+	const subagentsDagPanel = new TarotSubagentsDagPanel(runtimeManager, outputChannel, checkpointService, permissionsService, hookEngine, steeringService);
 	const recipePreviewPanel = new TarotRecipePreviewPanel(() => recipesProvider.refresh());
 	const hookVisualEditor = new TarotHookVisualEditorPanel(() => hooksProvider.refresh());
 	const scheduleVisualEditor = new TarotScheduleVisualEditorPanel(scheduleService, () => crewSchedulesProvider.refresh());

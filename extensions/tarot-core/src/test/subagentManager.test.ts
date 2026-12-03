@@ -4,9 +4,21 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as assert from 'node:assert/strict';
+import * as fs from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { describe, it } from 'node:test';
-import { evaluateSubagentCapability, matchesReviewLoopTrigger, runSubagentDag, SubagentNode, validateSubagentDag } from '../agents/subagentManager';
+import {
+	createSteeringSubagentMemoryHooks,
+	evaluateSubagentCapability,
+	extractSubagentMemoryNotes,
+	matchesReviewLoopTrigger,
+	runSubagentDag,
+	SubagentNode,
+	validateSubagentDag,
+} from '../agents/subagentManager';
 import { PermissionScope } from '../permissions/permissionTypes';
+import { parseSteeringFrontmatter, sanitizeSubagentProfileSlug, TarotSteeringService } from '../steering/steeringService';
 
 describe('subagentManager.evaluateSubagentCapability', () => {
 	it('ensures stricter parent policy always wins and sub-agent allow never exceeds parent', () => {
@@ -150,5 +162,136 @@ describe('subagentManager DAG validation and execution', () => {
 		assert.equal(implRes?.status, 'failed');
 		assert.match(implRes?.output ?? '', /Missing unit tests/);
 		assert.equal(validateRes?.status, 'skipped');
+	});
+});
+
+describe('subagentManager M6.29 (persistent Steering memory per sub-agent profile)', () => {
+	it('extracts deduplicated [SUBAGENT_MEMORY] lines and <subagent_memory> blocks', () => {
+		const notes = extractSubagentMemoryNotes([
+			'Analysis done.',
+			'[SUBAGENT_MEMORY] Always run pnpm exec gulp compile-extension:tarot-core before tests.',
+			'[SUBAGENT_MEMORY] always run pnpm exec gulp compile-extension:tarot-core before tests.',
+			'<subagent_memory>',
+			'- Keep src/vs diffs minimal.',
+			'- Always use textContent in webviews.',
+			'</subagent_memory>',
+		].join('\n'));
+		assert.deepEqual(notes, [
+			'Always run pnpm exec gulp compile-extension:tarot-core before tests.',
+			'Keep src/vs diffs minimal.',
+			'Always use textContent in webviews.',
+		]);
+	});
+
+	it('persists and reloads memory in .tarot/steering/subagents/<profile>.md across runs without leaking to other profiles or regular steering', async () => {
+		const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-subagent-mem-'));
+		const steering = new TarotSteeringService();
+		try {
+			// Also create a referenced workspace file to verify `#[[file:...]]` expansion works through steeringService
+			await fs.writeFile(path.join(tmp, 'notes.txt'), 'REF_MARKER_42', 'utf8');
+
+			const memoryHooks = createSteeringSubagentMemoryHooks(steering, tmp, true);
+
+			// Run 1: `validation` learns a note; `context-gathering` runs alongside it.
+			const nodes: SubagentNode[] = [
+				{ id: 'gather', kind: 'context-gathering', prompt: 'Inspecione o repo.' },
+				{ id: 'check', kind: 'validation', prompt: 'Valide a entrega.' },
+			];
+			await runSubagentDag(
+				nodes,
+				async node => {
+					if (node.id === 'check') {
+						return {
+							ok: true,
+							output: 'Tudo ok.\n[SUBAGENT_MEMORY] Validar CSP com nonce e #[[file:notes.txt]] em todas as webviews.',
+						};
+					}
+					return { ok: true, output: 'Contexto coletado.' };
+				},
+				{ memory: memoryHooks },
+			);
+
+			// Memory file exists in valid Steering format under `.tarot/steering/subagents/validation.md`
+			const memFile = path.join(tmp, '.tarot', 'steering', 'subagents', 'validation.md');
+			const rawFile = await fs.readFile(memFile, 'utf8');
+			const parsed = parseSteeringFrontmatter(rawFile);
+			assert.equal(parsed.inclusion, 'manual');
+			assert.equal(parsed.name, 'subagent-memory-validation');
+			assert.match(parsed.body, /Validar CSP com nonce/);
+
+			// Sub-agent memory MUST NOT appear in regular workspace steering discovery or resolveForTurn
+			const regularDocs = await steering.discover(tmp, { trusted: true, includeExternal: false });
+			assert.equal(regularDocs.some(d => d.filePath === memFile), false);
+			const regularTurn = await steering.resolveForTurn({
+				workspaceRoot: tmp,
+				prompt: 'Revise as webviews e CSP',
+				activeFiles: [],
+				attachments: [],
+				trusted: true,
+			});
+			assert.equal(regularTurn.applied.some(a => a.doc.filePath === memFile), false);
+
+			// Run 2: `validation` sees its own memory (including expanded `#[[file:notes.txt]]`),
+			// while `context-gathering` NEVER receives `validation`'s memory.
+			const seenPrompts = new Map<string, string>();
+			await runSubagentDag(
+				nodes,
+				async node => {
+					seenPrompts.set(node.id, node.prompt);
+					return { ok: true, output: 'ok' };
+				},
+				{ memory: memoryHooks },
+			);
+
+			assert.match(seenPrompts.get('check') ?? '', /Validar CSP com nonce/);
+			assert.match(seenPrompts.get('check') ?? '', /REF_MARKER_42/);
+			assert.doesNotMatch(seenPrompts.get('gather') ?? '', /Validar CSP com nonce/);
+			assert.doesNotMatch(seenPrompts.get('gather') ?? '', /REF_MARKER_42/);
+		} finally {
+			await fs.rm(tmp, { recursive: true, force: true });
+		}
+	});
+
+	it('respects Workspace Trust, sanitizes traversal profiles, and does not save memory from blocked/opted-out nodes', async () => {
+		const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-subagent-trust-'));
+		const steering = new TarotSteeringService();
+		try {
+			// Untrusted workspace: never writes and never reads
+			const untrustedHooks = createSteeringSubagentMemoryHooks(steering, tmp, false);
+			await runSubagentDag(
+				[{ id: 'v', kind: 'validation', prompt: 'Check' }],
+				async () => ({ ok: true, output: '[SUBAGENT_MEMORY] Should not be written' }),
+				{ memory: untrustedHooks },
+			);
+			assert.deepEqual(await steering.listSubagentMemoryProfiles(tmp, true), []);
+
+			// Seed a trusted file and verify untrusted read returns undefined
+			await steering.updateSubagentMemory(tmp, 'validation', ['Trusted rule'], true);
+			assert.equal(await steering.loadSubagentMemory(tmp, 'validation', false), undefined);
+			assert.ok(await steering.loadSubagentMemory(tmp, 'validation', true));
+
+			// Path traversal profile stays strictly inside `.tarot/steering/subagents/`
+			assert.equal(sanitizeSubagentProfileSlug('../../etc/passwd'), 'etc-passwd');
+			const safePath = steering.getSubagentMemoryPath(tmp, '../../etc/passwd');
+			assert.ok(safePath?.startsWith(path.join(tmp, '.tarot', 'steering', 'subagents') + path.sep));
+
+			// Blocked node & `persistMemory: false` node must NOT persist memory
+			const trustedHooks = createSteeringSubagentMemoryHooks(steering, tmp, true);
+			await runSubagentDag(
+				[
+					{ id: 'blocked-node', kind: 'custom-blocked', prompt: 'Run' },
+					{ id: 'optout-node', kind: 'custom-optout', prompt: 'Run', persistMemory: false },
+				],
+				async () => ({ ok: true, output: '[SUBAGENT_MEMORY] Secret learning' }),
+				{
+					memory: trustedHooks,
+					onSubagentStop: node => (node.id === 'blocked-node' ? { blocked: true, blockReason: 'failed gate' } : undefined),
+				},
+			);
+			assert.equal(await steering.loadSubagentMemory(tmp, 'custom-blocked', true), undefined);
+			assert.equal(await steering.loadSubagentMemory(tmp, 'custom-optout', true), undefined);
+		} finally {
+			await fs.rm(tmp, { recursive: true, force: true });
+		}
 	});
 });

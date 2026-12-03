@@ -271,7 +271,7 @@
 | **M6.26** | **Automations por Evento de Git/PR (`on: push, pull_request`)** | Cursor | P1 | `M6.5`, `hookEngine.ts` | ✅ Concluído |
 | **M6.27** | **MCP Marketplace Interno de Workspace/Time** | Cursor | P2 | `mcpConfigService.ts` | 📋 Planejado |
 | **M6.28** | **Sign-In OAuth Diferido para MCP (Non-Blocking Auth)** | Kiro | P2 | `mcpConfigService.ts` | 📋 Planejado |
-| **M6.29** | **Memória Persistente por Sub-Agente (Formato Steering)** | Kiro | P1 | `subagentManager.ts`, `steeringService.ts` | 📋 Planejado |
+| **M6.29** | **Memória Persistente por Sub-Agente (Formato Steering)** | Kiro | P1 | `subagentManager.ts`, `steeringService.ts` | ✅ Concluído |
 | **M6.30** | **Resumo Automático de Sessão sem Gatilho Manual** | Claude Code | P0 | `M6.13`, `compactionService.ts` | ✅ Concluído |
 | **M6.31** | **Sincronização de Estado de Sessão entre Múltiplas Janelas** | Kiro | P2 | `sessionStore.ts`, `agentPanelView.ts` | 📋 Planejado |
 | **M6.32** | **Output Styles — Personas de Resposta Reutilizáveis** | Claude Code | P1 | `steeringService.ts`, `M6.2` | 📋 Planejado |
@@ -848,8 +848,11 @@ Permitir que cada perfil de sub-agente (`subagentManager.ts`) mantenha memória 
 - `[MODIFY]` `extensions/tarot-core/src/test/subagentManager.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] Sub-agente lê e atualiza seu arquivo de memória em `.tarot/steering/subagents/<profile>.md` entre execuções, respeitando Workspace Trust e o mesmo pipeline de parsing de `steeringService.ts`.
-- [ ] Memória por sub-agente nunca é injetada em sessões de outro perfil sem solicitação explícita.
+- [x] Sub-agente lê e atualiza seu arquivo de memória em `.tarot/steering/subagents/<profile>.md` entre execuções, respeitando Workspace Trust e o mesmo pipeline de parsing de `steeringService.ts`.
+  - `steering/steeringService.ts`: `sanitizeSubagentProfileSlug`, `getSubagentMemoryDir`, `getSubagentMemoryPath` (confinamento estrito contra path traversal), `loadSubagentMemory` (reaproveita `parseSteeringFrontmatter` + `expandLiveFileReferences` sob `trusted === true`), `updateSubagentMemory` (grava frontmatter Steering `inclusion: manual`, deduplica e limita a 40 entradas recentes) e `listSubagentMemoryProfiles`.
+  - `agents/subagentManager.ts` & `views/subagentsPanel.ts`: `SubagentNode.{memoryProfile,persistMemory}`, `resolveSubagentMemoryProfile`, `formatSubagentMemoryPromptSection` (PT-BR), `extractSubagentMemoryNotes` (`[SUBAGENT_MEMORY]` e `<subagent_memory>`), `createSteeringSubagentMemoryHooks` e serialização de escrita por perfil em `runSubagentDag` (nunca salva notas de nós bloqueados ou com `persistMemory: false`).
+- [x] Memória por sub-agente nunca é injetada em sessões de outro perfil sem solicitação explícita.
+  - `.tarot/steering/subagents/*.md` fica fora de `discover()`/`resolveForTurn()` (que leem apenas `.md` na raiz de `.tarot/steering/`), e cada nó de DAG recebe exclusivamente a memória do seu próprio perfil (`subagentManager.test.ts`, 342/342 testes verdes).
 
 ---
 

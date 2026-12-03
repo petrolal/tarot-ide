@@ -7,6 +7,7 @@ import { createNonce } from '../common/ids';
 import * as vscode from 'vscode';
 import { AgentRuntimeManager } from '../agents/runtimeManager';
 import {
+	createSteeringSubagentMemoryHooks,
 	runSubagentDag,
 	SubagentNode,
 	SubagentNodeResult,
@@ -16,6 +17,7 @@ import { TarotCheckpointService } from '../checkpoints/checkpointService';
 import { runHooksForTrigger, TarotHookEngine } from '../hooks/hookEngine';
 import { TarotPermissionsService } from '../permissions/permissionsService';
 import { reviewFileWritesForTurn } from '../review/fileWriteReviewGate';
+import { TarotSteeringService } from '../steering/steeringService';
 
 const DEFAULT_DAG_NODES: readonly SubagentNode[] = [
 	{
@@ -52,6 +54,7 @@ export class TarotSubagentsDagPanel implements vscode.Disposable {
 		private readonly checkpointService: TarotCheckpointService,
 		private readonly permissionsService: TarotPermissionsService,
 		private readonly hookEngine: TarotHookEngine,
+		private readonly steeringService: TarotSteeringService,
 	) { }
 
 	show(): void {
@@ -207,6 +210,14 @@ export class TarotSubagentsDagPanel implements vscode.Disposable {
 				this.outputChannel.appendLine(`[Subagent DAG] Node "${node.id}" finished (ok=${!hadError}).`);
 				return { ok: !hadError, output: fullText.trim() || '(no output)' };
 			}, {
+				memory: createSteeringSubagentMemoryHooks(
+					this.steeringService,
+					root,
+					vscode.workspace.isTrusted,
+					(profile, filePath, noteCount) => {
+						this.outputChannel.appendLine(`[Subagent Memory] Updated profile "${profile}" (${noteCount} note(s)) -> ${filePath}`);
+					},
+				),
 				onSubagentStop: async (node, result) => {
 					// Workspace Trust gate (AGENTS.md §2d): never discover or execute hooks in untrusted workspaces.
 					if (!vscode.workspace.isTrusted) {
