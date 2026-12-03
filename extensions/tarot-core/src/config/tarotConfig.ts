@@ -22,6 +22,18 @@ export interface TarotConfig {
 	readonly defaultSpecWorkflow: DefaultSpecWorkflow;
 }
 
+/** Local Fill-in-the-Middle backend for Tab Autocomplete (`M6.22`). */
+export type FimProviderKind = 'ollama' | 'openai-compatible';
+
+export interface TarotAutocompleteConfig {
+	readonly enabled: boolean;
+	readonly provider: FimProviderKind;
+	readonly endpoint: string;
+	readonly model: string;
+	readonly debounceMs: number;
+	readonly maxContextChars: number;
+}
+
 export function getTarotConfig(): TarotConfig {
 	const cfg = vscode.workspace.getConfiguration('tarot');
 	const rawPaths = cfg.get<Partial<TarotAgentPathsConfig>>('agents.paths', {});
@@ -37,5 +49,17 @@ export function getTarotConfig(): TarotConfig {
 		timeoutMs: Math.max(10_000, cfg.get<number>('agents.timeoutMs', 300_000)),
 		customAgents: Array.isArray(rawCustom) ? rawCustom.filter(c => Boolean(c && c.id && c.binary)) : [],
 		defaultSpecWorkflow: cfg.get<DefaultSpecWorkflow>('specs.defaultWorkflow', 'ask'),
+	};
+}
+
+export function getAutocompleteConfig(): TarotAutocompleteConfig {
+	const cfg = vscode.workspace.getConfiguration('tarot.autocomplete');
+	return {
+		enabled: cfg.get<boolean>('enabled', false),
+		provider: cfg.get<FimProviderKind>('provider', 'ollama'),
+		endpoint: cfg.get<string>('endpoint', 'http://127.0.0.1:11434').trim(),
+		model: cfg.get<string>('model', 'qwen2.5-coder:7b').trim(),
+		debounceMs: Math.max(100, cfg.get<number>('debounceMs', 400)),
+		maxContextChars: Math.max(200, cfg.get<number>('maxContextChars', 4000)),
 	};
 }

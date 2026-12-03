@@ -264,7 +264,7 @@
 | **M6.19** | **Quick Fix Direto em Erros do Terminal (`registerTerminalQuickFixProvider`)** | Cursor + VS Code | P0 | `extension.ts`, `agentPanelView.ts` | ✅ Concluído |
 | **M6.20** | **Compatibilidade Nativa com Regras Externas (`CLAUDE.md`, `.cursor/rules/*.mdc`, `.windsurfrules`)** | Cursor + Windsurf + Claude | P0 | `steeringService.ts` | ✅ Concluído |
 | **M6.21** | **Execução Paralela Real em Background (Multi-Sessão Concorrente em Worktrees)** | Cursor + Zed | P1 | `agentPanelView.ts`, `worktreeManager.ts` | ✅ Concluído |
-| **M6.22** | **Tab Autocomplete Inline (Ghost-Text FIM Opt-in via Ollama / Endpoint Local)** | Cursor + Zed | P1 | `extension.ts`, `tarotConfig.ts` | 📋 Planejado |
+| **M6.22** | **Tab Autocomplete Inline (Ghost-Text FIM Opt-in via Ollama / Endpoint Local)** | Cursor + Zed | P1 | `extension.ts`, `tarotConfig.ts` | ✅ Concluído |
 | **M6.23** | **Telemetria Local de Sessão (Tokens, Custo por Turno e Timeline de Ferramentas)** | Claude Code + Cursor | P1 | `sessionStore.ts`, `compactionService.ts`, `panel.js` | 📋 Planejado |
 | **M6.24** | **Bugbot-Style PR Review Agent (Autofix via Background Agent)** | Cursor | P1 | `M6.1`, `gitReviewService.ts`, `M6.16b` | 📋 Planejado |
 | **M6.25** | **Background Agents via Gatilho Externo (`@tarot` em GitHub/Slack/Linear)** | Cursor | P1 | `M6.21`, `permissionsService.ts` | 📋 Planejado |
@@ -707,7 +707,12 @@ Registrar `vscode.languages.registerInlineCompletionItemProvider` (desligado por
 - `[NEW]` `extensions/tarot-core/src/test/fimCompletionProvider.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] Opt-in via `tarot.autocomplete.enabled` (default `false`), com `CancellationToken`, debounce e validação anti-SSRF/local-only segura.
+- [x] Opt-in via `tarot.autocomplete.enabled` (default `false`), com `CancellationToken`, debounce e validação anti-SSRF/local-only segura.
+  - `extensions/tarot-core/src/editors/fimCompletionProvider.ts` (lógica pura, sem `vscode`, testada em `fimCompletionProvider.test.ts`): extração de janela prefix/suffix limitada (`extractFimContextWindow`), template de prompt FIM por família de modelo (`buildFimPrompt`: Qwen2.5-Coder/genérico `<|fim_*|>`, DeepSeek-Coder `<｜fim▁*｜>`, CodeLlama `<PRE>/<SUF>/<MID>`), sanitização da conclusão (`sanitizeFimCompletion`: remove tokens especiais ecoados, corta sobreposição com o que já segue o cursor, limita tamanho) e request/response para Ollama `/api/generate` e para servidores OpenAI-compatible locais `/v1/completions` (`suffix`, estilo llama.cpp/vLLM/LM Studio).
+  - `tarot.autocomplete.{enabled,provider,endpoint,model,debounceMs,maxContextChars}` adicionados a `tarotConfig.ts`/`package.json`/`package.nls.json`, todos `"scope": "machine"` (mesma defesa de `tarot.agents.paths.*`: um `.vscode/settings.json` clonado nunca liga o autocomplete nem aponta o endpoint sozinho).
+  - **Validação local-only reaproveitada** (`views/browserPreviewModel.ts::validateLocalPreviewUrl`, já usada pelo Live Browser Preview `M6.15`): exige `http:`/`https:`, sem credenciais embutidas, host restrito a `localhost`/`127.0.0.1`/`[::1]` — o provider nunca chama `fetch` se o endpoint configurado não passar essa checagem, então nenhum valor de configuração consegue redirecionar a requisição para um host remoto (anti-SSRF "invertido": o alvo *tem* que ser local, não o oposto).
+  - `vscode.languages.registerInlineCompletionItemProvider({ pattern: '**' }, ...)` sempre registrado (custo zero quando desligado); provider respeita `CancellationToken` (debounce cancelável + `AbortController` abortando o `fetch` em curso) e exige `vscode.workspace.isTrusted`.
+  - Toggle rápido na Status Bar (`$(sparkle) FIM` / `$(circle-slash) FIM`, comando `tarot.autocomplete.toggle`) que liga/desliga `tarot.autocomplete.enabled` em 1 clique, com tooltip refletindo o estado atual.
 
 ---
 

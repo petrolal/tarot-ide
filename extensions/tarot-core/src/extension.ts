@@ -24,11 +24,22 @@ import { registerPowersAndSkillsCommands } from './commands/powersAndSkillsComma
 import { registerScheduleAndLessonsCommands } from './commands/scheduleAndLessonsCommands';
 import { registerSpecCommands } from './commands/specCommands';
 import { registerWorkflowCommands } from './commands/workflowCommands';
+import { getAutocompleteConfig } from './config/tarotConfig';
 import { TarotAppsAndRemoteService } from './crew/appsAndRemoteService';
 import { TarotCrewService } from './crew/crewService';
 import { TarotDevServerService } from './crew/devServerService';
 import { TarotGatewayService } from './crew/gatewayService';
 import { TarotHeartbeatService } from './crew/heartbeatService';
+import {
+	buildFimPrompt,
+	buildFimRequestUrl,
+	buildOllamaRequestBody,
+	buildOpenAiCompatibleRequestBody,
+	extractFimContextWindow,
+	parseOllamaResponseText,
+	parseOpenAiCompatibleResponseText,
+	sanitizeFimCompletion,
+} from './editors/fimCompletionProvider';
 import { buildSelectionActionPrompt } from './editors/inlineEditHelpers';
 import { TarotInlineEditService } from './editors/inlineEditService';
 import { TarotCodeActionProvider } from './editors/tarotCodeActionProvider';
@@ -60,6 +71,7 @@ import {
 	CrewTasksTreeProvider,
 } from './views/crewView';
 import { TarotFocusModeManager } from './views/focusModeView';
+import { validateLocalPreviewUrl } from './views/browserPreviewModel';
 import { TarotBrowserPreviewManager } from './views/browserPreviewPanel';
 import { AvailablePowersTreeProvider, InstalledPowersTreeProvider } from './views/powersView';
 import { RecipesTreeProvider, TarotRecipePreviewPanel } from './views/recipesView';
@@ -100,6 +112,89 @@ class TarotEmptyContentProvider implements vscode.TextDocumentContentProvider {
 		return '';
 	}
 }
+
+function delayOrCancel(ms: number, token: vscode.CancellationToken): Promise<void> {
+	if (ms <= 0) {
+		return Promise.resolve();
+	}
+	return new Promise(resolve => {
+		const timer = setTimeout(resolve, ms);
+		const sub = token.onCancellationRequested(() => {
+			clearTimeout(timer);
+			sub.dispose();
+			resolve();
+		});
+	});
+}
+
+async function requestOllamaFim(endpoint: string, model: string, prefix: string, suffix: string, signal: AbortSignal): Promise<string> {
+	const res = await fetch(buildFimRequestUrl(endpoint, 'ollama'), {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify(buildOllamaRequestBody(model, buildFimPrompt(prefix, suffix, model))),
+		signal,
+	});
+	return res.ok ? parseOllamaResponseText(await res.json()) : '';
+}
+
+async function requestOpenAiCompatibleFim(endpoint: string, model: string, prefix: string, suffix: string, signal: AbortSignal): Promise<string> {
+	const res = await fetch(buildFimRequestUrl(endpoint, 'openai-compatible'), {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify(buildOpenAiCompatibleRequestBody(model, prefix, suffix)),
+		signal,
+	});
+	return res.ok ? parseOpenAiCompatibleResponseText(await res.json()) : '';
+}
+
+/**
+ * Ghost-text Tab Autocomplete (`M6.22`) — 100% opt-in (`tarot.autocomplete.enabled`, default
+ * `false`) and 100% local: the configured endpoint is validated with the same loopback-only
+ * check as Live Browser Preview (`M6.15`, `validateLocalPreviewUrl`) before every request, so
+ * this can never silently call out to a public model API regardless of what a workspace or
+ * user setting tries to point it at.
+ */
+const tarotFimCompletionProvider: vscode.InlineCompletionItemProvider = {
+	async provideInlineCompletionItems(document, position, _context, token) {
+		const cfg = getAutocompleteConfig();
+		if (!cfg.enabled || !vscode.workspace.isTrusted) {
+			return undefined;
+		}
+
+		const endpointCheck = validateLocalPreviewUrl(cfg.endpoint);
+		if (!endpointCheck.ok) {
+			return undefined;
+		}
+
+		await delayOrCancel(cfg.debounceMs, token);
+		if (token.isCancellationRequested) {
+			return undefined;
+		}
+
+		const offset = document.offsetAt(position);
+		const { prefix, suffix } = extractFimContextWindow(document.getText(), offset, cfg.maxContextChars);
+
+		const controller = new AbortController();
+		const cancelSub = token.onCancellationRequested(() => controller.abort());
+		try {
+			const text = cfg.provider === 'ollama'
+				? await requestOllamaFim(endpointCheck.normalizedUrl, cfg.model, prefix, suffix, controller.signal)
+				: await requestOpenAiCompatibleFim(endpointCheck.normalizedUrl, cfg.model, prefix, suffix, controller.signal);
+			if (token.isCancellationRequested) {
+				return undefined;
+			}
+			const cleaned = sanitizeFimCompletion(text, suffix);
+			if (!cleaned) {
+				return undefined;
+			}
+			return [new vscode.InlineCompletionItem(cleaned, new vscode.Range(position, position))];
+		} catch {
+			return undefined;
+		} finally {
+			cancelSub.dispose();
+		}
+	},
+};
 
 export function activate(context: vscode.ExtensionContext): void {
 	outputChannel = vscode.window.createOutputChannel('Tarot IDE');
@@ -316,6 +411,33 @@ export function activate(context: vscode.ExtensionContext): void {
 			outputChannel.appendLine(`[TerminalQuickFix] Skipping registration: ${err instanceof Error ? err.message : String(err)}`);
 		}
 	}
+
+	// M6.22 — Tab Autocomplete (Ghost-Text FIM): always registered, but 100% opt-in and a no-op
+	// unless `tarot.autocomplete.enabled` is explicitly turned on by the user.
+	const fimCompletionRegistration = vscode.languages.registerInlineCompletionItemProvider(
+		{ pattern: '**' },
+		tarotFimCompletionProvider,
+	);
+	const autocompleteStatusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 94);
+	autocompleteStatusBar.command = 'tarot.autocomplete.toggle';
+	const refreshAutocompleteStatusBar = () => {
+		const enabled = getAutocompleteConfig().enabled;
+		autocompleteStatusBar.text = enabled ? '$(sparkle) FIM' : '$(circle-slash) FIM';
+		autocompleteStatusBar.tooltip = enabled
+			? vscode.l10n.t('Tarot Tab Autocomplete is on (local FIM) — click to turn off')
+			: vscode.l10n.t('Tarot Tab Autocomplete is off (opt-in, local-only) — click to turn on');
+	};
+	refreshAutocompleteStatusBar();
+	autocompleteStatusBar.show();
+	const autocompleteConfigSub = vscode.workspace.onDidChangeConfiguration(e => {
+		if (e.affectsConfiguration('tarot.autocomplete.enabled')) {
+			refreshAutocompleteStatusBar();
+		}
+	});
+	const autocompleteToggleCommand = vscode.commands.registerCommand('tarot.autocomplete.toggle', async () => {
+		const cfg = vscode.workspace.getConfiguration('tarot.autocomplete');
+		await cfg.update('enabled', !getAutocompleteConfig().enabled, vscode.ConfigurationTarget.Global);
+	});
 	const devServerService = new TarotDevServerService();
 	const devServerTerminals = new Map<string, vscode.Terminal>();
 	const terminalCloseSub = vscode.window.onDidCloseTerminal(term => {
@@ -329,6 +451,10 @@ export function activate(context: vscode.ExtensionContext): void {
 	context.subscriptions.push(
 		focusModeStatusBar,
 		codeActionRegistration,
+		fimCompletionRegistration,
+		autocompleteStatusBar,
+		autocompleteConfigSub,
+		autocompleteToggleCommand,
 		...(terminalQuickFixRegistration ? [terminalQuickFixRegistration] : []),
 		registerNlToShellCommand({ runtimeManager, permissionsService, outputChannel }),
 		subagentsDagPanel,
