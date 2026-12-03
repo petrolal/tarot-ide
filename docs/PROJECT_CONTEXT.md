@@ -256,11 +256,12 @@ extensions/tarot-core/
     ├── checkpoints/
     │   ├── pathGuard.ts                # TD-05 — Guarda pura de fronteira de workspace (`isPathInsideRoot`)
     │   └── checkpointService.ts        # Snapshots por turno em .tarot/checkpoints/<session>/<cp>/ (Git e non-Git com backup leve <= 512 KB), rollback 1-clique, classificação Git (`-uall`) e revert seletivo por arquivo (restoreCheckpointFiles)
-    ├── review/                         # M6.1 + M6.7 + M6.18 — Cursor-style Inline Diff Review (Git & non-Git)
+    ├── review/                         # M6.1 + M6.7 + M6.18 + M6.24 — Cursor-style Inline Diff Review (Git & non-Git) + PR Review Agent
     │   ├── diffHunkEngine.ts           # Motor puro de diff por linha/hunk (computeDiffHunks, applyAcceptHunk, applyRejectHunk, buildInlineDiffPreviewHunks, parsePorcelainStatusLine)
     │   ├── fileWriteReviewGate.ts      # TD-02 — Gate compartilhado pós-turno de `fs_write` (Chat, Cron, Crew e Subagent DAG)
     │   ├── reviewSessionModel.ts       # Máquina de estado pura da fila de revisão por arquivo
-    │   └── reviewSessionService.ts     # Sessão de revisão integrada ao overlay nativo Monaco (`_tarot.inlineReview.setState`), Accept/Reject por hunk e arquivo, auto-diagnósticos pós-edição (`M6.18`), cards inline no chat e sincronização bidirecional com o painel
+    │   ├── reviewSessionService.ts     # Sessão de revisão integrada ao overlay nativo Monaco (`_tarot.inlineReview.setState`), Accept/Reject por hunk e arquivo, auto-diagnósticos pós-edição (`M6.18`), cards inline no chat e sincronização bidirecional com o painel
+    │   └── prReviewAgent.ts            # M6.24 — Bugbot-Style PR Review Agent: prompt + parsing tolerante de achados (bug/segurança/qualidade), filtro anti-alucinação de linha contra hunks reais (reaproveita diffHunkEngine), prompt de Autofix e relatório Markdown
     ├── steering/
     │   ├── steeringService.ts          # Descoberta hierárquica (AGENTS.md raiz e subdiretórios, ~/.tarot/steering, .tarot/steering), regras externas M6.20 (`CLAUDE.md`, `.cursor/rules/*.mdc`, `.cursorrules`, `.windsurfrules`, `.github/copilot-instructions.md`), 4 modos de inclusão, referências vivas #[[file:...]] e /<id>
     │   └── lessonsService.ts           # M3.10 — Lições aprendidas editáveis em `.tarot/steering/`, promoção para Skill e Audit / Prune Steering (redundância, workarounds obsoletos, frontmatter)
@@ -291,7 +292,7 @@ extensions/tarot-core/
     │   ├── specSync.ts                 # Merge puro do Sync Files preservando tarefas concluídas via numberLabel + titleSimilarity
     │   ├── specDriftCheck.ts           # M6.10b — Análise pura de Spec-to-Code Drift (requisitos EARS × tasks × arquivos de `design.md`), score de aderência e relatório Markdown
     │   ├── specTaskCheckpoints.ts      # Sidecar `.tarot/specs/<slug>/.task-checkpoints.json` com chave estável `computeTaskCheckpointKey` (numberLabel ou `title:<sha1-10>`)
-    │   └── evidenceSummary.ts          # M6.16b — Evidence Summary Pré-PR: agrega ondas de `taskRunner`, scripts test/lint/build detectados em `package.json` (gated por `permissionsService`), diff (`gitReviewService`) e Spec Drift (`specDriftCheck`) num veredito único `readyForPr`/`blockers`
+    │   └── evidenceSummary.ts          # M6.16b + M6.24 — Evidence Summary Pré-PR: agrega ondas de `taskRunner`, scripts test/lint/build detectados em `package.json` (gated por `permissionsService`), diff (`gitReviewService`), Spec Drift (`specDriftCheck`) e achados de severidade alta do PR Review Agent (`prReviewAgent`) num veredito único `readyForPr`/`blockers`
     ├── workflows/                      # M3.9a — Motor de Workflows & Recipes
     │   ├── workflowTypes.ts            # Schema oficial de recipes, nós (step/sequence/repeat/parallel/watch), runs e agentes bundled
     │   ├── recipeValidator.ts          # `validateWorkflow`: limites (<=50 steps, depth <=8), IDs únicos, jsonPath, stopWhen, ordem de templates, fileCheck no workspace
@@ -305,7 +306,7 @@ extensions/tarot-core/
     ├── test/
     │   └── *.test.ts                   # 84 suítes / 284 testes unitários puros via `node --test` (sem importar `vscode`)
     ├── git/
-    │   ├── gitReviewService.ts         # Review Queue (git status/diff --numstat, HEAD diff, revert) + AI Commit Message (✦)
+    │   ├── gitReviewService.ts         # Review Queue (git status/diff --numstat, HEAD diff, revert) + AI Commit Message (✦) + M6.24: buildLocalReviewContext/getRemotePrDiffText/getFullDiffText para o PR Review Agent
     │   └── worktreeManager.ts          # Worktrees Git isolados com rollback automático se falhar escrita do manifesto, aplicado em Run Task / Run all Tasks e sessões em Focus Mode
     └── views/
         ├── sessionsView.ts             # M3.9c — TreeView `SESSIONS` (busca, filtros, badges repo/worktree/Needs input/parked, Older Sessions e atalhos Schedule/Agent Config/Settings)
@@ -332,7 +333,7 @@ extensions/tarot-core/
         ├── dynamicCatalogResolver.ts   # TD-17 — Resolução de catálogos dinâmicos (perfis, skills, steering, powers)
         ├── turnDiscoveryCache.ts       # TD-21 — Cache por turno de descoberta `.tarot/{powers,skills,mcp}`
         ├── turnContextBuilder.ts       # Montagem de systemContext por turno (Custom Agent + resources, Steering, Powers, Skills, MCP) com gate Workspace Trust
-        └── agentPanelView.ts           # WebviewView Kiro (abas, History, Fork, Restore arquivos+contexto, medidor real + Guided Compaction, links Markdown clicáveis, `@`/`#` autocomplete, drag-and-drop sem Shift de arquivos/pastas/PDFs/imagens + `Ctrl+V` imagens, Prompt Queue, Pre-PR Review) — M6.21: `runningSessions: Map<sessionId, CancellationTokenSource>` (sem lock global único), `checkSessionConcurrency` avaliado contra todas as sessões rodando, `cancelRun`/`cancelAllRuns`, toast de sessão em background via `notifyBackgroundSessionFinished`
+        └── agentPanelView.ts           # WebviewView Kiro (abas, History, Fork, Restore arquivos+contexto, medidor real + Guided Compaction, links Markdown clicáveis, `@`/`#` autocomplete, drag-and-drop sem Shift de arquivos/pastas/PDFs/imagens + `Ctrl+V` imagens, Prompt Queue, Pre-PR Review) — M6.21: `runningSessions: Map<sessionId, CancellationTokenSource>` (sem lock global único), `checkSessionConcurrency` avaliado contra todas as sessões rodando, `cancelRun`/`cancelAllRuns`, toast de sessão em background via `notifyBackgroundSessionFinished`; M6.24: `runPrReview`/`runPrAutofix` (card estruturado de achados + Autofix em sessão nova concorrente)
 ```
 
 > **Contrato Webview ↔ Extension Host**: toda troca de estado e ações do `Tarot Agent` passa pelo protocolo `postMessage` centralizado em `src/views/agentPanelView.ts` (handler `handleMessage` + `postState`) e `media/webview/panel.js` (`window.addEventListener('message', ...)`). O catálogo de strings viaja no HTML inicial em `window.__tarotL10n` (ver §3.5).

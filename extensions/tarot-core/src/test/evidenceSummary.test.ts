@@ -16,6 +16,7 @@ import {
 	formatEvidenceSummaryMarkdown,
 	truncateOutputExcerpt,
 } from '../specs/evidenceSummary';
+import { PrReviewFinding } from '../agents/types';
 import { analyzeSpecDrift } from '../specs/specDriftCheck';
 import { parseTasksMarkdown } from '../specs/taskParser';
 import { runTaskWaves } from '../specs/taskRunner';
@@ -123,7 +124,8 @@ describe('evidenceSummary (M6.16b)', () => {
 		assert.match(markdown, /## 2\. Testes, Lint & Build/);
 		assert.match(markdown, /## 3\. Spec-to-Code Drift/);
 		assert.match(markdown, /## 4\. Arquivos Alterados \(Diff\)/);
-		assert.match(markdown, /## 5\. Pendências para o PR/);
+		assert.match(markdown, /## 5\. Revisão de PR \(M6\.24\)/);
+		assert.match(markdown, /## 6\. Pendências para o PR/);
 		assert.match(markdown, /❌ Bloqueado/);
 		assert.match(markdown, /TS2322: boom/);
 	});
@@ -155,5 +157,40 @@ describe('evidenceSummary (M6.16b)', () => {
 			const detected = await detectEvidenceCommands(dir);
 			assert.deepEqual(detected, []);
 		});
+	});
+
+	it('blocks on high-severity PR Review Agent findings (M6.24) but not on medium/low alone', () => {
+		const makeFinding = (severity: PrReviewFinding['severity']): PrReviewFinding => ({
+			id: `f-${severity}`,
+			category: 'bug',
+			severity,
+			filePath: 'src/a.ts',
+			summary: 'issue',
+		});
+
+		const withHigh: EvidenceSummaryInput = {
+			specSlug: 'x',
+			changedFiles: [],
+			commandRuns: [],
+			prReviewFindings: [makeFinding('high'), makeFinding('medium')],
+		};
+		const highReport = buildEvidenceSummary(withHigh);
+		assert.equal(highReport.readyForPr, false);
+		assert.equal(highReport.prReviewHighCount, 1);
+		assert.equal(highReport.prReviewMediumCount, 1);
+		assert.ok(highReport.blockers.some(b => b.includes('severidade alta')));
+
+		const onlyLow: EvidenceSummaryInput = {
+			specSlug: 'x',
+			changedFiles: [],
+			commandRuns: [],
+			prReviewFindings: [makeFinding('low'), makeFinding('medium')],
+		};
+		const lowReport = buildEvidenceSummary(onlyLow);
+		assert.equal(lowReport.readyForPr, true);
+
+		const markdown = formatEvidenceSummaryMarkdown(highReport, withHigh);
+		assert.match(markdown, /## 5\. Revisão de PR \(M6\.24\)/);
+		assert.match(markdown, /1 alta\(s\) · 1 média\(s\) · 0 baixa\(s\)/);
 	});
 });

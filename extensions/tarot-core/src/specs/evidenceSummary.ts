@@ -5,6 +5,7 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { PrReviewFinding } from '../agents/types';
 import { readJsonSafe } from '../common/fs';
 import { DriftSeverity, SpecDriftReport } from './specDriftCheck';
 import { RunAllTasksSummary } from './taskRunner';
@@ -31,6 +32,8 @@ export interface EvidenceSummaryInput {
 	readonly waveSummary?: RunAllTasksSummary;
 	readonly changedFiles: readonly EvidenceChangedFile[];
 	readonly commandRuns: readonly EvidenceCommandRun[];
+	/** PR Review Agent findings (`M6.24`) for the same diff, when a review was run before the summary. */
+	readonly prReviewFindings?: readonly PrReviewFinding[];
 }
 
 export interface EvidenceSummaryReport {
@@ -48,6 +51,9 @@ export interface EvidenceSummaryReport {
 	readonly linesRemoved: number;
 	readonly driftStatus?: DriftSeverity;
 	readonly driftAdherenceScore?: number;
+	readonly prReviewHighCount: number;
+	readonly prReviewMediumCount: number;
+	readonly prReviewLowCount: number;
 }
 
 export interface DetectedEvidenceCommand {
@@ -143,6 +149,14 @@ export function buildEvidenceSummary(input: EvidenceSummaryInput): EvidenceSumma
 		}
 	}
 
+	const prReviewFindings = input.prReviewFindings ?? [];
+	const prReviewHighCount = prReviewFindings.filter(f => f.severity === 'high').length;
+	const prReviewMediumCount = prReviewFindings.filter(f => f.severity === 'medium').length;
+	const prReviewLowCount = prReviewFindings.filter(f => f.severity === 'low').length;
+	if (prReviewHighCount > 0) {
+		blockers.push(`${prReviewHighCount} achado(s) de severidade alta na Revisão de PR (M6.24)`);
+	}
+
 	return {
 		specSlug: input.specSlug,
 		generatedAt: input.generatedAt ?? new Date().toISOString(),
@@ -158,6 +172,9 @@ export function buildEvidenceSummary(input: EvidenceSummaryInput): EvidenceSumma
 		linesRemoved,
 		driftStatus: input.driftReport?.status,
 		driftAdherenceScore: input.driftReport?.adherenceScore,
+		prReviewHighCount,
+		prReviewMediumCount,
+		prReviewLowCount,
 	};
 }
 
@@ -235,8 +252,15 @@ export function formatEvidenceSummaryMarkdown(report: EvidenceSummaryReport, inp
 		lines.push('');
 	}
 
+	lines.push('## 5. Revisão de PR (M6.24)', '');
+	if (input.prReviewFindings && input.prReviewFindings.length > 0) {
+		lines.push(`- **Achados:** ${report.prReviewHighCount} alta(s) · ${report.prReviewMediumCount} média(s) · ${report.prReviewLowCount} baixa(s)`, '');
+	} else {
+		lines.push('_Nenhuma Revisão de PR (M6.24) foi executada para este resumo._', '');
+	}
+
 	if (report.blockers.length > 0) {
-		lines.push('## 5. Pendências para o PR', '');
+		lines.push('## 6. Pendências para o PR', '');
 		for (const b of report.blockers) {
 			lines.push(`- ❌ ${b}`);
 		}

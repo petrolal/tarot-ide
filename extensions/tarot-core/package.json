@@ -1242,6 +1242,18 @@
         "icon": "$(git-pull-request)"
       },
       {
+        "command": "tarot.review.generatePrReport",
+        "title": "%command.review.generatePrReport.title%",
+        "category": "Tarot IDE",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "tarot.review.pushAutofixAndUpdatePr",
+        "title": "%command.review.pushAutofixAndUpdatePr.title%",
+        "category": "Tarot IDE",
+        "icon": "$(cloud-upload)"
+      },
+      {
         "command": "tarot.workflows.run",
         "title": "%command.workflows.run.title%",
         "category": "Tarot IDE",

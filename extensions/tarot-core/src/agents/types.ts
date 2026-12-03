@@ -165,6 +165,29 @@ export interface CompactionSummaryCard {
 	readonly guidedFocus?: string;
 }
 
+export type PrReviewCategory = 'bug' | 'security' | 'quality';
+export type PrReviewSeverity = 'high' | 'medium' | 'low';
+export type PrReviewAutofixStatus = 'idle' | 'running' | 'applied' | 'failed';
+
+/** One Bugbot-style PR review finding (`M6.24`), parsed from the reviewing agent's own output. */
+export interface PrReviewFinding {
+	readonly id: string;
+	readonly category: PrReviewCategory;
+	readonly severity: PrReviewSeverity;
+	readonly filePath: string;
+	readonly line?: number;
+	readonly summary: string;
+	readonly detail?: string;
+	autofixStatus?: PrReviewAutofixStatus;
+}
+
+/** Structured PR review report card rendered in the chat (`M6.24`), with a per-finding `✦ Autofix` action. */
+export interface PrReviewReportCard {
+	readonly source: 'local' | 'remote';
+	readonly prNumber?: number;
+	readonly findings: PrReviewFinding[];
+}
+
 /**
  * Local-only per-turn usage/cost breakdown (`M6.23`), populated when the headless CLI's own
  * stream reports it (`claudeStreamParser.ts`'s `result` event, `codexAdapter.ts`'s
@@ -208,6 +231,7 @@ export interface SessionMessage {
 	readonly fileWriteGate?: FileWriteApprovalGate;
 	readonly inlineDiffs?: readonly InlineDiffCard[];
 	readonly pendingShellCommands?: readonly PendingShellCommand[];
+	readonly prReview?: PrReviewReportCard;
 	readonly compactionSummary?: CompactionSummaryCard;
 	readonly elapsedMs?: number;
 	readonly totalTokens?: number;

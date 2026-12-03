@@ -9,6 +9,8 @@ import * as vscode from 'vscode';
 import { execSimple, resolveBinaryPath } from '../agents/processRunner';
 import { AgentRuntimeManager } from '../agents/runtimeManager';
 import { getTarotConfig } from '../config/tarotConfig';
+import { computeDiffHunks } from '../review/diffHunkEngine';
+import { ReviewFileHunkContext } from '../review/prReviewAgent';
 
 export interface ChangedFileInfo {
 	readonly relativePath: string;
@@ -156,6 +158,60 @@ export class TarotGitReviewService {
 		return true;
 	}
 
+	/** Full unified diff text for the working tree: staged changes if any, else unstaged. Empty string if there is no Git or no change. */
+	async getFullDiffText(cwd: string): Promise<string> {
+		const gitBin = await resolveBinaryPath('git');
+		if (!gitBin) {
+			return '';
+		}
+		let res = await execSimple(gitBin, ['-C', cwd, 'diff', '--cached'], 8000);
+		let text = res.stdout.trim();
+		if (!text) {
+			res = await execSimple(gitBin, ['-C', cwd, 'diff'], 8000);
+			text = res.stdout.trim();
+		}
+		return text;
+	}
+
+	/**
+	 * Builds per-file hunk context for the PR Review Agent (`M6.24`) from the same `DiffHunk`
+	 * engine the Inline Diff Review (`M6.1`) uses — `HEAD:<path>` as "before", the current
+	 * working-tree file as "after". Skips untracked files (no `HEAD` blob to diff against) and
+	 * deleted/unreadable ones; caps at the first 20 changed files to keep the review prompt bounded.
+	 */
+	async buildLocalReviewContext(cwd: string, changedFiles: readonly ChangedFileInfo[]): Promise<ReviewFileHunkContext[]> {
+		const gitBin = await resolveBinaryPath('git');
+		const contexts: ReviewFileHunkContext[] = [];
+		for (const file of changedFiles.slice(0, 20)) {
+			if (file.status === 'U' || !gitBin) {
+				continue;
+			}
+			const beforeRes = await execSimple(gitBin, ['-C', cwd, 'show', `HEAD:${file.relativePath}`], 8000);
+			const before = beforeRes.exitCode === 0 ? beforeRes.stdout : '';
+			let after: string;
+			try {
+				after = await fs.readFile(path.join(cwd, file.relativePath), 'utf8');
+			} catch {
+				continue;
+			}
+			const hunks = computeDiffHunks(before, after);
+			if (hunks.length > 0) {
+				contexts.push({ relativePath: file.relativePath, hunks });
+			}
+		}
+		return contexts;
+	}
+
+	/** `gh pr diff <prNumber>` — read-only, but still gated by the caller behind an explicit confirmation (AGENTS.md: never run `gh` without one). Returns `undefined` when `gh` is missing or the call fails. */
+	async getRemotePrDiffText(cwd: string, prNumber: number): Promise<string | undefined> {
+		const ghBin = await resolveBinaryPath('gh');
+		if (!ghBin) {
+			return undefined;
+		}
+		const res = await execSimple(ghBin, ['-C', cwd, 'pr', 'diff', String(prNumber)], 20000);
+		return res.exitCode === 0 ? res.stdout.trim() : undefined;
+	}
+
 	async generateAiCommitMessage(
 		cwd: string,
 		runtimeManager: AgentRuntimeManager,
@@ -167,12 +223,7 @@ export class TarotGitReviewService {
 			return;
 		}
 
-		let diffRes = await execSimple(gitBin, ['-C', cwd, 'diff', '--cached'], 8000);
-		let diffText = diffRes.stdout.trim();
-		if (!diffText) {
-			diffRes = await execSimple(gitBin, ['-C', cwd, 'diff'], 8000);
-			diffText = diffRes.stdout.trim();
-		}
+		const diffText = await this.getFullDiffText(cwd);
 		if (!diffText) {
 			vscode.window.showInformationMessage(vscode.l10n.t('No Git change found to generate a commit message.'));
 			return;

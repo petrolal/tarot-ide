@@ -7,6 +7,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { TarotCustomAgentService } from './agents/customAgentService';
+import { execSimple, resolveBinaryPath } from './agents/processRunner';
 import { AgentRuntimeManager } from './agents/runtimeManager';
 import { TarotSessionStore } from './agents/sessionStore';
 import { AgentId } from './agents/types';
@@ -945,6 +946,55 @@ export function activate(context: vscode.ExtensionContext): void {
 
 		vscode.commands.registerCommand('tarot.git.prePrReview', async () => {
 			await agentPanelProvider.runPrePrReview();
+		}),
+
+		vscode.commands.registerCommand('tarot.review.generatePrReport', async () => {
+			await agentPanelProvider.runPrReview();
+		}),
+
+		vscode.commands.registerCommand('tarot.review.pushAutofixAndUpdatePr', async () => {
+			if (!vscode.workspace.isTrusted) {
+				vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before pushing or updating a PR.'));
+				return;
+			}
+			const root = await ensureWorkspaceFolder();
+			if (!root) {
+				return;
+			}
+			const prInput = await vscode.window.showInputBox({
+				title: vscode.l10n.t('Push Autofix — PR Number'),
+				prompt: vscode.l10n.t('GitHub PR number to comment on after pushing (leave empty to only push)'),
+				validateInput: v => (!v.trim() || /^\d+$/.test(v.trim())) ? null : vscode.l10n.t('Enter a numeric PR number or leave empty.'),
+			});
+			if (prInput === undefined) {
+				return;
+			}
+			const pushLabel = vscode.l10n.t('Push & Comment');
+			const confirm = await vscode.window.showWarningMessage(
+				vscode.l10n.t('Push the current branch to its remote{0}?', prInput.trim() ? vscode.l10n.t(' and comment on PR #{0}', prInput.trim()) : ''),
+				{ modal: true },
+				pushLabel,
+			);
+			if (confirm !== pushLabel) {
+				return;
+			}
+			const gitBin = await resolveBinaryPath('git');
+			if (!gitBin) {
+				vscode.window.showWarningMessage(vscode.l10n.t('Git not found on PATH.'));
+				return;
+			}
+			const pushRes = await execSimple(gitBin, ['-C', root, 'push'], 30_000);
+			if (pushRes.exitCode !== 0) {
+				vscode.window.showErrorMessage(vscode.l10n.t('git push failed: {0}', pushRes.stderr.trim() || vscode.l10n.t('unknown error')));
+				return;
+			}
+			if (prInput.trim()) {
+				const ghBin = await resolveBinaryPath('gh');
+				if (ghBin) {
+					await execSimple(ghBin, ['-C', root, 'pr', 'comment', prInput.trim(), '--body', vscode.l10n.t('Pushed an autofix for a Tarot PR Review Agent finding.')], 20_000);
+				}
+			}
+			vscode.window.showInformationMessage(vscode.l10n.t('Pushed successfully.'));
 		}),
 
 		...workflowCommands.disposables,

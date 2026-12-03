@@ -85,6 +85,8 @@
 	"command.sessions.export.title": "Export Active Chat Session",
 	"command.sessions.compact.title": "Compact Session Context",
 	"command.git.prePrReview.title": "Pre-PR Review (BYOA Cross-Agent)",
+	"command.review.generatePrReport.title": "PR Review Agent: Generate Report",
+	"command.review.pushAutofixAndUpdatePr.title": "PR Review Agent: Push Autofix & Update PR",
 	"command.workflows.run.title": "Run Workflow Recipe",
 	"command.workflows.validate.title": "Validate Active Workflow Recipe",
 	"command.workflows.searchRuns.title": "Search Workflow Runs",

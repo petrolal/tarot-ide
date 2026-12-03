@@ -18,6 +18,7 @@ import {
 	AttachedContext,
 	AutonomyMode,
 	FileWriteApprovalGate,
+	PrReviewFinding,
 	ReasoningEffort,
 	SpecApprovalGate,
 	TaskProgressCard,
@@ -59,6 +60,16 @@ import {
 import { createSessionZipBufferAsync, SessionZipBinaryAttachment } from '../context/zipExporter';
 import { isPathInsideRoot } from '../checkpoints/pathGuard';
 import { ChangedFileInfo, TarotGitReviewService } from '../git/gitReviewService';
+import {
+	buildAutofixPrompt,
+	buildPrReviewPrompt,
+	filterFindingsAgainstLocalHunks,
+	formatLocalReviewDiffText,
+	formatPrReviewReportMarkdown,
+	parseAgentFindingsResponse,
+	PrReviewSource,
+	ReviewFileHunkContext,
+} from '../review/prReviewAgent';
 import { TarotWorktree, TarotWorktreeManager } from '../git/worktreeManager';
 import { runHooksForTrigger, selectHooksForTrigger, TarotHookEngine } from '../hooks/hookEngine';
 import { runHookCommand } from '../hooks/hookRunner';
@@ -924,6 +935,154 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		);
 	}
 
+	/**
+	 * Bugbot-style PR Review Agent (`M6.24`): reviews either the local uncommitted diff
+	 * (`gitReviewService.buildLocalReviewContext` — reuses the same `diffHunkEngine.ts`, M6.1,
+	 * hunks Inline Diff Review already computes) or a remote GitHub PR (`gh pr diff`, only after
+	 * explicit confirmation), and posts a structured findings card into the active chat session.
+	 */
+	async runPrReview(): Promise<void> {
+		if (!vscode.workspace.isTrusted) {
+			vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before running the PR Review Agent.'));
+			return;
+		}
+		const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+		if (!cwd) {
+			return;
+		}
+
+		const sourcePick = await vscode.window.showQuickPick(
+			[
+				{ label: vscode.l10n.t('$(diff) Local Uncommitted Changes'), reviewSource: 'local' as const },
+				{ label: vscode.l10n.t('$(github) GitHub Pull Request Number...'), reviewSource: 'remote' as const },
+			],
+			{ title: vscode.l10n.t('Tarot — PR Review Agent (M6.24)') },
+		);
+		if (!sourcePick) {
+			return;
+		}
+
+		let diffText = '';
+		let localFiles: ReviewFileHunkContext[] = [];
+		let prNumber: number | undefined;
+
+		if (sourcePick.reviewSource === 'local') {
+			const changedFiles = await this.gitReviewService.getChangedFiles(cwd);
+			if (changedFiles.length === 0) {
+				vscode.window.showInformationMessage(vscode.l10n.t('No local changes to review.'));
+				return;
+			}
+			localFiles = await this.gitReviewService.buildLocalReviewContext(cwd, changedFiles);
+			diffText = formatLocalReviewDiffText(localFiles) || await this.gitReviewService.getFullDiffText(cwd);
+		} else {
+			const input = await vscode.window.showInputBox({
+				title: vscode.l10n.t('PR Review Agent — PR Number'),
+				prompt: vscode.l10n.t('Enter the GitHub PR number to review (requires the gh CLI)'),
+				validateInput: v => /^\d+$/.test(v.trim()) ? null : vscode.l10n.t('Enter a numeric PR number.'),
+			});
+			if (!input?.trim()) {
+				return;
+			}
+			prNumber = Number.parseInt(input.trim(), 10);
+			const runLabel = vscode.l10n.t('Run gh pr diff');
+			const confirm = await vscode.window.showWarningMessage(
+				vscode.l10n.t('Allow Tarot to run "gh pr diff {0}" to fetch this PR\'s diff?', prNumber),
+				{ modal: true },
+				runLabel,
+			);
+			if (confirm !== runLabel) {
+				return;
+			}
+			const remoteDiff = await this.gitReviewService.getRemotePrDiffText(cwd, prNumber);
+			if (!remoteDiff) {
+				vscode.window.showErrorMessage(vscode.l10n.t('Could not fetch the diff for PR #{0} (is the gh CLI installed and authenticated?).', prNumber));
+				return;
+			}
+			diffText = remoteDiff;
+		}
+
+		if (!diffText.trim()) {
+			vscode.window.showInformationMessage(vscode.l10n.t('No diff content to review.'));
+			return;
+		}
+
+		const activeAgent = this.runtimeManager.getActiveAgentId();
+		const adapter = this.runtimeManager.getAdapter(activeAgent);
+		if (!adapter) {
+			vscode.window.showWarningMessage(vscode.l10n.t('No local agent CLI available (claude, agy, codex).'));
+			return;
+		}
+
+		const source: PrReviewSource = sourcePick.reviewSource === 'remote' ? { kind: 'remote', prNumber } : { kind: 'local' };
+		const prompt = buildPrReviewPrompt(diffText, source);
+		let collected = '';
+
+		await vscode.window.withProgress(
+			{ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Tarot — PR Review Agent reviewing...'), cancellable: true },
+			async (_progress, token) => {
+				await adapter.run(
+					{ prompt, mode: 'plan', autonomy: 'supervised', cwd, timeoutMs: getTarotConfig().timeoutMs },
+					event => {
+						if (event.type === 'text' && event.content) {
+							collected += event.content;
+						}
+					},
+					token,
+				);
+			},
+		);
+
+		let findings = parseAgentFindingsResponse(collected);
+		if (source.kind === 'local') {
+			findings = filterFindingsAgainstLocalHunks(findings, localFiles);
+		}
+
+		const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
+		await this.sessionStore.appendMessage(session, {
+			role: 'assistant',
+			agentId: activeAgent,
+			mode: this.mode,
+			content: formatPrReviewReportMarkdown(findings, source),
+			prReview: { source: source.kind, prNumber: source.prNumber, findings },
+		});
+		this.postState();
+		await this.focusChatSurface();
+	}
+
+	/**
+	 * `✦ Autofix` (`M6.24`): opens a **new** session for a single PR review finding and runs it
+	 * concurrently in the background (`M6.21` — no longer blocks or is blocked by whatever else
+	 * is running); the fix lands through the normal Diff Review pipeline (`M6.1`) automatically,
+	 * same as any other turn that writes files.
+	 */
+	async runPrAutofix(messageId: string, findingId: string): Promise<void> {
+		if (!vscode.workspace.isTrusted) {
+			vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before running Autofix.'));
+			return;
+		}
+		const originSession = this.sessionStore.listSessions().find(s => s.messages.some(m => m.id === messageId));
+		const msg = originSession?.messages.find(m => m.id === messageId);
+		const finding: PrReviewFinding | undefined = msg?.prReview?.findings.find(f => f.id === findingId);
+		if (!finding || !originSession) {
+			return;
+		}
+
+		finding.autofixStatus = 'running';
+		this.postState();
+
+		const activeAgent = this.runtimeManager.getActiveAgentId();
+		const bgSession = this.sessionStore.createSession(activeAgent, 'vibe', this.autonomy);
+		bgSession.title = vscode.l10n.t('Autofix: {0}', finding.summary.slice(0, 60));
+		this.mode = 'vibe';
+		this.postState();
+
+		const prompt = buildAutofixPrompt(finding);
+		const succeeded = await this.runPrompt(prompt, { displayPrompt: vscode.l10n.t('✦ Autofix: {0}', finding.summary) });
+		finding.autofixStatus = succeeded ? 'applied' : 'failed';
+		await this.sessionStore.saveSession(originSession);
+		this.postState();
+	}
+
 	async refreshChangedFiles(): Promise<void> {
 		const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 		if (!cwd) {
@@ -1590,6 +1749,11 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			case 'runPendingShellCommand':
 				if (msg.messageId && msg.commandId) {
 					await this.handleRunPendingShellCommand(msg.messageId, msg.commandId);
+				}
+				break;
+			case 'autofixPrFinding':
+				if (msg.messageId && msg.findingId) {
+					void this.runPrAutofix(msg.messageId, msg.findingId);
 				}
 				break;
 			case 'openInEditorTab':

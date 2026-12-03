@@ -37,6 +37,7 @@ export type WebviewIncomingMessage =
 	| { readonly type: 'approveSpecGate'; readonly messageId?: string }
 	| { readonly type: 'resolveFileWriteGate'; readonly messageId?: string; readonly keep?: boolean }
 	| { readonly type: 'runPendingShellCommand'; readonly messageId?: string; readonly commandId?: string }
+	| { readonly type: 'autofixPrFinding'; readonly messageId?: string; readonly findingId?: string }
 	| { readonly type: 'openInEditorTab' }
 	| { readonly type: 'toggleFocusMode' }
 	| { readonly type: 'openFileDiff'; readonly relativePath?: string; readonly fileStatus?: ChangedFileInfo['status'] }

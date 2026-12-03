@@ -152,6 +152,18 @@ export interface TarotPanelStrings {
 	readonly pendingShellCompleted: string;
 	readonly pendingShellFailed: string;
 	readonly pendingShellDenied: string;
+	readonly prReviewTitle: string;
+	readonly prReviewEmpty: string;
+	readonly prReviewSeverityHigh: string;
+	readonly prReviewSeverityMedium: string;
+	readonly prReviewSeverityLow: string;
+	readonly prReviewCategoryBug: string;
+	readonly prReviewCategorySecurity: string;
+	readonly prReviewCategoryQuality: string;
+	readonly prReviewAutofix: string;
+	readonly prReviewAutofixRunning: string;
+	readonly prReviewAutofixApplied: string;
+	readonly prReviewAutofixFailed: string;
 	readonly autoSummarizedTitle: string;
 	readonly manualCompactedTitle: string;
 	readonly compactionPreservedLabel: string;
@@ -297,6 +309,18 @@ export function getPanelStrings(): TarotPanelStrings {
 		pendingShellCompleted: vscode.l10n.t('✓ Ran (exit 0)'),
 		pendingShellFailed: vscode.l10n.t('✕ Exited ({0})'),
 		pendingShellDenied: vscode.l10n.t('⊘ Blocked by permissions'),
+		prReviewTitle: vscode.l10n.t('PR Review'),
+		prReviewEmpty: vscode.l10n.t('No issues found.'),
+		prReviewSeverityHigh: vscode.l10n.t('High'),
+		prReviewSeverityMedium: vscode.l10n.t('Medium'),
+		prReviewSeverityLow: vscode.l10n.t('Low'),
+		prReviewCategoryBug: vscode.l10n.t('Bug'),
+		prReviewCategorySecurity: vscode.l10n.t('Security'),
+		prReviewCategoryQuality: vscode.l10n.t('Quality'),
+		prReviewAutofix: vscode.l10n.t('✦ Autofix'),
+		prReviewAutofixRunning: vscode.l10n.t('Running...'),
+		prReviewAutofixApplied: vscode.l10n.t('✓ Applied'),
+		prReviewAutofixFailed: vscode.l10n.t('✕ Failed'),
 		autoSummarizedTitle: vscode.l10n.t('Auto-Summarized — view details'),
 		manualCompactedTitle: vscode.l10n.t('Session Compacted — view details'),
 		compactionPreservedLabel: vscode.l10n.t('Preserved: {0}'),

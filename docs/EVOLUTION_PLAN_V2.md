@@ -266,7 +266,7 @@
 | **M6.21** | **Execução Paralela Real em Background (Multi-Sessão Concorrente em Worktrees)** | Cursor + Zed | P1 | `agentPanelView.ts`, `worktreeManager.ts` | ✅ Concluído |
 | **M6.22** | **Tab Autocomplete Inline (Ghost-Text FIM Opt-in via Ollama / Endpoint Local)** | Cursor + Zed | P1 | `extension.ts`, `tarotConfig.ts` | ✅ Concluído |
 | **M6.23** | **Telemetria Local de Sessão (Tokens, Custo por Turno e Timeline de Ferramentas)** | Claude Code + Cursor | P1 | `sessionStore.ts`, `compactionService.ts`, `panel.js` | ✅ Concluído |
-| **M6.24** | **Bugbot-Style PR Review Agent (Autofix via Background Agent)** | Cursor | P1 | `M6.1`, `gitReviewService.ts`, `M6.16b` | 📋 Planejado |
+| **M6.24** | **Bugbot-Style PR Review Agent (Autofix via Background Agent)** | Cursor | P1 | `M6.1`, `gitReviewService.ts`, `M6.16b` | ✅ Concluído |
 | **M6.25** | **Background Agents via Gatilho Externo (`@tarot` em GitHub/Slack/Linear)** | Cursor | P1 | `M6.21`, `permissionsService.ts` | 📋 Planejado |
 | **M6.26** | **Automations por Evento de Git/PR (`on: push, pull_request`)** | Cursor | P1 | `M6.5`, `hookEngine.ts` | 📋 Planejado |
 | **M6.27** | **MCP Marketplace Interno de Workspace/Time** | Cursor | P2 | `mcpConfigService.ts` | 📋 Planejado |
@@ -749,9 +749,17 @@ Revisar automaticamente Pull Requests (locais via `gitReviewService.ts` ou remot
 - `[NEW]` `extensions/tarot-core/src/test/prReviewAgent.test.ts`
 
 ### Critérios de Aceite (DoD)
-- [ ] Gera relatório estruturado (bug/segurança/qualidade, severidade, arquivo:linha) a partir do diff do PR local ou remoto, reaproveitando `diffHunkEngine.ts` (`M6.1`).
-- [ ] Botão **`✦ Autofix`** abre sessão em background (`M6.21`) com prompt focado no finding e aplica o fix via Diff Review (`M6.1`) antes de atualizar o PR.
-- [ ] Respeita Workspace Trust e nunca executa `gh` ou `git push` sem confirmação explícita do usuário.
+- [x] Gera relatório estruturado (bug/segurança/qualidade, severidade, arquivo:linha) a partir do diff do PR local ou remoto, reaproveitando `diffHunkEngine.ts` (`M6.1`).
+  - `review/prReviewAgent.ts` (lógica pura, sem `vscode`): `buildPrReviewPrompt` (PT-BR, exige resposta em bloco ` ```json `), `parseAgentFindingsResponse` (parsing tolerante com validação de categoria/severidade/campos obrigatórios, teto de 25 achados), `filterFindingsAgainstLocalHunks` (descarta achados com linha fora de qualquer hunk real — guarda contra alucinação de número de linha, só para revisão local) e `formatPrReviewReportMarkdown` (PT-BR, agrupado por severidade).
+  - `gitReviewService.ts::buildLocalReviewContext` computa hunks reais por arquivo (`HEAD:<path>` vs. working tree) reaproveitando `diffHunkEngine.ts::computeDiffHunks` — o mesmo motor do Inline Diff Review (`M6.1`) — e `formatLocalReviewDiffText` renderiza esses hunks como diff compacto para o prompt; `getRemotePrDiffText` busca `gh pr diff <n>` para revisão remota; `getFullDiffText` extraído de `generateAiCommitMessage` (reuso, TD-18).
+  - Resultado postado como card estruturado na própria conversa (`SessionMessage.prReview`, `agents/types.ts`), não só um relatório solto — renderizado em `panel.js`/`panel.css` com badge de severidade/categoria, localização `arquivo:linha` e botão `✦ Autofix` por achado.
+  - Integração com Evidence Summary (`M6.16b`, `specs/evidenceSummary.ts`): achados de severidade alta entram como bloqueador do `readyForPr`, com seção dedicada no relatório Markdown.
+- [x] Botão **`✦ Autofix`** abre sessão em background (`M6.21`) com prompt focado no finding e aplica o fix via Diff Review (`M6.1`) antes de atualizar o PR.
+  - `agentPanelView.ts::runPrAutofix` cria uma sessão nova (`sessionStore.createSession`, já torna-se a sessão ativa) e dispara `runPrompt` com `buildAutofixPrompt(finding)` — roda concorrentemente a qualquer outra sessão em execução (`M6.21`, sem bloqueio mútuo); o fix passa pelo pipeline normal de Diff Review (`M6.1`) automaticamente, sem código extra, pois `runPrompt` já abre a revisão para qualquer escrita de arquivo na sessão. `finding.autofixStatus` (`idle → running → applied/failed`) atualiza o botão no chat.
+  - Comando `tarot.review.pushAutofixAndUpdatePr` separado e explícito para `git push` + `gh pr comment` **depois** de revisar/aceitar o diff — nunca encadeado automaticamente ao fim do Autofix.
+- [x] Respeita Workspace Trust e nunca executa `gh` ou `git push` sem confirmação explícita do usuário.
+  - `runPrReview` e `tarot.review.pushAutofixAndUpdatePr` checam `vscode.workspace.isTrusted` no início; toda chamada a `gh pr diff` (mesmo somente leitura) e a `git push`/`gh pr comment` passa por um `showWarningMessage({ modal: true })` explícito antes de executar — nunca automático.
+  - Testes (`prReviewAgent.test.ts`, 9 casos; `evidenceSummary.test.ts` estendido): construção de prompt local/remoto, parsing tolerante (incl. entradas malformadas/categoria inválida/teto de achados), formatação de diff a partir de hunks reais, filtro de alucinação de linha, prompt de autofix e relatório Markdown; bloqueio do Evidence Summary por achados de severidade alta.
 
 ---
 

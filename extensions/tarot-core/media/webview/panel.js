@@ -1253,6 +1253,63 @@
 				wrapper.appendChild(cmdsWrap);
 			}
 
+			if (msg.role === 'assistant' && msg.prReview) {
+				const reviewWrap = document.createElement('div');
+				reviewWrap.className = 'pr-review-card';
+
+				const title = document.createElement('div');
+				title.className = 'pr-review-title';
+				title.textContent = `${t('prReviewTitle')} (${msg.prReview.findings.length})`;
+				reviewWrap.appendChild(title);
+
+				if (msg.prReview.findings.length === 0) {
+					const empty = document.createElement('div');
+					empty.className = 'pr-review-empty';
+					empty.textContent = t('prReviewEmpty');
+					reviewWrap.appendChild(empty);
+				} else {
+					const severityLabel = { high: t('prReviewSeverityHigh'), medium: t('prReviewSeverityMedium'), low: t('prReviewSeverityLow') };
+					const categoryLabel = { bug: t('prReviewCategoryBug'), security: t('prReviewCategorySecurity'), quality: t('prReviewCategoryQuality') };
+					for (const finding of msg.prReview.findings) {
+						const row = document.createElement('div');
+						row.className = `pr-review-finding severity-${finding.severity}`;
+
+						const meta = document.createElement('div');
+						meta.className = 'pr-review-finding-meta';
+						const location = typeof finding.line === 'number' ? `${finding.filePath}:${finding.line}` : finding.filePath;
+						meta.textContent = `[${severityLabel[finding.severity] || finding.severity}] [${categoryLabel[finding.category] || finding.category}] ${location}`;
+						row.appendChild(meta);
+
+						const summary = document.createElement('div');
+						summary.className = 'pr-review-finding-summary';
+						summary.textContent = finding.summary;
+						row.appendChild(summary);
+
+						const fixBtn = document.createElement('button');
+						fixBtn.type = 'button';
+						fixBtn.className = 'pr-review-autofix-btn';
+						if (finding.autofixStatus === 'running') {
+							fixBtn.textContent = t('prReviewAutofixRunning');
+							fixBtn.disabled = true;
+						} else if (finding.autofixStatus === 'applied') {
+							fixBtn.textContent = t('prReviewAutofixApplied');
+							fixBtn.disabled = true;
+						} else if (finding.autofixStatus === 'failed') {
+							fixBtn.textContent = t('prReviewAutofixFailed');
+						} else {
+							fixBtn.textContent = t('prReviewAutofix');
+						}
+						fixBtn.addEventListener('click', () => {
+							vscode.postMessage({ type: 'autofixPrFinding', messageId: msg.id, findingId: finding.id });
+						});
+						row.appendChild(fixBtn);
+
+						reviewWrap.appendChild(row);
+					}
+				}
+				wrapper.appendChild(reviewWrap);
+			}
+
 			if (msg.role === 'assistant' && (msg.elapsedMs || msg.checkpointId || msg.totalTokens)) {
 				const footer = document.createElement('div');
 				footer.className = 'msg-footer';
