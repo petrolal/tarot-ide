@@ -317,6 +317,11 @@
           "group": "navigation@4"
         },
         {
+          "command": "tarot.powers.doctor",
+          "when": "view == tarot.views.powers",
+          "group": "navigation@5"
+        },
+        {
           "command": "tarot.skills.create",
           "when": "view == tarot.views.skills",
           "group": "navigation@1"
@@ -1514,6 +1519,12 @@
         "title": "%command.powers.refresh.title%",
         "category": "Tarot IDE",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "tarot.powers.doctor",
+        "title": "%command.powers.doctor.title%",
+        "category": "Tarot IDE",
+        "icon": "$(pulse)"
       },
       {
         "command": "tarot.skills.create",

@@ -127,6 +127,7 @@
 	"command.powers.openDetail.title": "Open Power Details",
 	"command.powers.search.title": "Search Powers",
 	"command.powers.refresh.title": "Refresh Powers",
+	"command.powers.doctor.title": "Power/Skill Doctor",
 	"command.skills.create.title": "New Agent Skill",
 	"command.skills.refresh.title": "Refresh Agent Skills",
 	"command.agents.selectProfile.title": "Activate Custom Agent Profile",

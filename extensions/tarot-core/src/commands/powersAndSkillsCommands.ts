@@ -5,7 +5,8 @@
 
 import * as vscode from 'vscode';
 import { TarotCustomAgentService } from '../agents/customAgentService';
-import { PowerDefinition, TarotPowersService } from '../powers/powersService';
+import { formatPowersSkillsDoctorReport, validatePowersAndSkills } from '../powers/powersDoctor';
+import { CURATED_POWERS_CATALOG, PowerDefinition, TarotPowersService } from '../powers/powersService';
 import { TarotSkillsService } from '../skills/skillsService';
 import { TarotAgentPanelProvider } from '../views/agentPanelView';
 import {
@@ -308,6 +309,14 @@ export function registerPowersAndSkillsCommands(deps: PowersAndSkillsCommandDeps
 
 		vscode.commands.registerCommand('tarot.powers.refresh', () => {
 			refreshAll();
+		}),
+
+		vscode.commands.registerCommand('tarot.powers.doctor', async () => {
+			const root = getWorkspaceRoot();
+			const report = await validatePowersAndSkills(deps.powersService, deps.skillsService, root, root ? vscode.workspace.isTrusted : false);
+			const content = formatPowersSkillsDoctorReport(report, CURATED_POWERS_CATALOG.length);
+			const doc = await vscode.workspace.openTextDocument({ language: 'markdown', content });
+			await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: true });
 		}),
 
 		vscode.commands.registerCommand('tarot.skills.create', async () => {
