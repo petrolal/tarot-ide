@@ -1,7 +1,8 @@
 # Tarot IDE — Contexto, Stack, Regras e Casos de Uso
 
 > **Fonte única de verdade (Single Source of Truth)** para engenheiros e agentes de IA (`claude-code`, `codex`, `agy`, etc.) que atuam no desenvolvimento do **Tarot IDE**.
-> Leia este documento, `docs/EVOLUTION_PLAN_V2.md` (roadmap ativo Fase 6), `docs/KIRO_ARCHITECTURE_REFERENCE.md` (paridade oficial com o Kiro IDE) e `docs/MIGRATION_PLAN.md` (Fases 1–5 e matriz de conflitos) antes de planejar ou alterar qualquer arquivo do repositório.
+> **Status de release**: `0.x-beta` — Stable (Linux) só após o Release Gate de `docs/STABILITY_CHECKLIST.md` (Fase 7: estabilização `TD-41–TD-48` + paridade Kiro `M7.1–M7.7`). **Filosofia**: CLI-first (BYOA) — competir em UX/fluxos sobre `claude`/`codex`/`agy`/ACP, não em modelos próprios.
+> Leia este documento, `docs/EVOLUTION_PLAN_V2.md` (roadmap ativo Fases 6–7), `docs/STABILITY_CHECKLIST.md`, `docs/KIRO_ARCHITECTURE_REFERENCE.md` (paridade oficial com o Kiro IDE) e `docs/MIGRATION_PLAN.md` (Fases 1–5 e matriz de conflitos) antes de planejar ou alterar qualquer arquivo do repositório.
 
 ---
 

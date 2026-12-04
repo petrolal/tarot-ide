@@ -1,0 +1,106 @@
+# Tarot IDE — Checklist de Estabilidade (Release Gate "Stable")
+
+> **Status atual**: `0.x-beta` (Fases 1–6 concluídas; **não validado de ponta a ponta**).
+> **Filosofia**: o Tarot IDE é **CLI-first (BYOA)** — orquestra `claude`, `codex`, `agy` e agentes ACP já instalados. Competimos em **UX/fluxos de engenharia** (Specs, Hooks, Steering, Revisão, Workflows) sobre qualquer CLI, não em modelos próprios. Fora de escopo: web/mobile/cloud sandboxes, modelos gerenciados, billing.
+> **Plano detalhado**: [`EVOLUTION_PLAN_V2.md`](./EVOLUTION_PLAN_V2.md) §Fase 7. **Paridade com Kiro**: nenhum item da Fase 7 pode ser cortado.
+> Legenda: `📋 Pendente` · `🚧 Em andamento` · `✅ Concluído`.
+
+---
+
+## 1. Plataformas e Definição de "Stable"
+
+| Plataforma | Alvo | Observação |
+| :--- | :---: | :--- |
+| Linux x64 (`.deb`/`.rpm`) | **Stable** | Único alvo com Release Gate completo |
+| Windows x64 / macOS arm64 (zip) | **Preview** | Sem assinatura; sem gate de smoke |
+
+**Regra de release**: só se tageia `vX.Y.0` (Stable) com **G1–G6 ✅** e **nenhum bug P0/P1 aberto**. Antes disso, tags são `vX.Y.0-beta.N`.
+
+---
+
+## 2. Release Gate (obrigatório)
+
+| Gate | Critério | Itens | Status |
+| :---: | :--- | :--- | :---: |
+| **G1** | Smoke E2E real (Code OSS + tarot-core, CLI fake) passando em CI | `TD-41` | 📋 |
+| **G2** | Os 3 adapters validados contra versões reais dos CLIs (matriz §3) | `TD-42` | 📋 |
+| **G3** | Zero bug P0/P1 aberto (§6) | `TD-43`–`TD-46`, `TD-48` | 📋 |
+| **G4** | Sync multi-janela sem regressão de CPU/IO (500 sessões, tick ocioso ≤ 5 ms) | `TD-43`, `TD-44` | 📋 |
+| **G5** | `.deb` instalado e testado em contêiner/máquina limpa (com e sem CLIs) | `TD-46`, `TD-48` | 📋 |
+| **G6** | Docs sincronizadas (`AGENTS.md`, `PROJECT_CONTEXT.md`, `MIGRATION_PLAN.md`, `EVOLUTION_PLAN_V2.md`) | todos | 📋 |
+
+---
+
+## 3. Matriz de CLIs suportados (preencher com versões reais)
+
+| CLI | Versão mínima testada | Versão validada | Flags críticas a confirmar | Status |
+| :--- | :---: | :---: | :--- | :---: |
+| `claude` | _preencher_ | _preencher_ | `--permission-mode acceptEdits/plan/auto`, `--permission-prompts none`, `--effort`, `--output-format stream-json` | 📋 |
+| `codex` | _preencher_ | _preencher_ | `exec --json --skip-git-repo-check`, `--sandbox workspace-write`, `--approve-for-me`, `--config model_reasoning_effort=` | 📋 |
+| `agy` | _preencher_ | _preencher_ | `--mode plan/accept-edits`, `--settings`, `--dangerously-skip-permissions`, `--print=`, `models` | 📋 |
+| ACP (`kiro-cli`, `opencode`, `goose`, …) | _preencher_ | _preencher_ | `session/request_permission`, `mcpServers` | 📋 |
+
+> Obter versões: `claude --version`, `codex --version`, `agy --version`. `detect()` deve avisar versão fora da matriz.
+
+---
+
+## 4. Checklist de Estabilização (Fase S)
+
+- [ ] **TD-41 (P0) Smoke E2E real** — Playwright sobre Code OSS (skill `launch`) com `fake-cli.mjs` (stream-json): painel, prompt, Spec stepper, Focus Mode, workflow run, toggle de acessibilidade, 2 janelas. *Teria pego o freeze do `#####`.*
+- [ ] **TD-42 (P0) Contract tests dos adapters** — CLI fake por adapter + modo `TAROT_REAL_CLI=1` contra binários reais; flags não verificadas confirmadas ou removidas; matriz §3 preenchida.
+- [ ] **TD-43 (P1) Perf do sync multi-janela** — `reconcileNow` relê só arquivos com `mtime/size` alterado; polling com backoff quando `fs.watch` ativo.
+- [ ] **TD-44 (P1) Higiene `.tarot/sessions/`** — `.sync-state.json`/`.lock` ignorados (auto `.gitignore`); sessões de outras janelas **não** viram abas automaticamente.
+- [ ] **TD-45 (P1) Leaks** — todo `setInterval`/`FileSystemWatcher`/listener em `context.subscriptions` + teste de dispose.
+- [ ] **TD-46 (P1) Onboarding sem CLI** — tela de primeira execução (detecção, instalação/login, *Re-detect*) + comando `tarot.doctor` (diagnóstico copiável **sem segredos**).
+- [ ] **TD-47 (P2) Acessibilidade real** — teste manual com leitor de tela (Orca/NVDA) do `plainTextMode`.
+- [ ] **TD-48 (P1) Empacotamento** — CI instala o `.deb` em contêiner limpo e roda smoke; Win/macOS rotulados *Preview*; `SHA256SUMS` no release.
+
+---
+
+## 5. Checklist de Paridade com Kiro (Fase 7, CLI-first)
+
+- [ ] **M7.1 (P1) Spec Correctness / PBT** — propriedades extraídas de `requirements.md`; CLI gera testes PBT (fast-check/Hypothesis); execução e *shrunk counter-example* exibidos.
+- [ ] **M7.2 (P1) Markdown Review em Specs** — botão flutuante *Review*, comentários por trecho, envio em lote ao CLI.
+- [ ] **M7.3 (P1) Aprovação pré-escrita real** — ponte bidirecional onde o CLI permite (ACP `request_permission`; `claude --permission-prompt-tool` via MCP local); demais CLIs mantêm gate pós-escrita rotulado *advisory*.
+- [ ] **M7.4 (P1) Powers/Skills expandidos** — ≥ 20 Powers curados offline, importação por Git, *Skill/Power doctor* (sem marketplace externo).
+- [ ] **M7.5 (P1) Comparador multi-CLI ("Run on all")** — mesmo prompt em 2–3 CLIs em worktrees isolados, diff lado a lado, aceitar um.
+- [ ] **M7.6 (P1) Modo headless/CI** — `tarot` CLI fino para rodar workflows/specs sem UI com as mesmas permissões (`ask` = `deny`).
+- [ ] **M7.7 (P1) Auditoria final de paridade** — varrer `KIRO_ARCHITECTURE_REFERENCE.md` §4 item a item; qualquer lacuna vira `M7.x` novo antes do Stable.
+
+---
+
+## 6. Severidade e Regra de Bloqueio
+
+| Sev. | Definição | Bloqueia Stable? |
+| :---: | :--- | :---: |
+| **P0** | Perda de dados, bypass de segurança, travamento da janela/renderer | Sim |
+| **P1** | Fluxo principal quebrado, leak de recurso, divergência de CLI | Sim |
+| **P2** | Degradação com workaround | Não |
+| **P3** | Cosmético | Não |
+
+---
+
+## 7. Roteiro de Smoke Manual (máquina limpa, Linux)
+
+Executar **com** cada CLI real e **sem** nenhum CLI instalado.
+
+- [ ] **Sem CLI**: abrir IDE → onboarding aparece, nenhum painel quebrado, *Re-detect* funciona.
+- [ ] **Vibe**: enviar prompt → streaming → diff review → Accept/Reject → Checkpoint/Restore.
+- [ ] **Plan**: modo somente leitura não altera arquivos.
+- [ ] **Spec**: criar Feature + Bugfix, aprovar fases, *Run Task*, *Run all Tasks* (ondas).
+- [ ] **Workflow**: executar recipe bundled com pause/resume e loop.
+- [ ] **Focus Mode**: redimensionar painéis, trocar de sessão durante streaming.
+- [ ] **Prompt Queue + Cancel**: enfileirar, cancelar, manter/limpar fila.
+- [ ] **Duas janelas, mesmo workspace**: prompt na A reflete na B < 1 s, sem execução duplicada; fechar a A libera o lease.
+- [ ] **Workspace não confiável**: nada de `.tarot/` é lido/executado.
+- [ ] **Safe Mode**: ativar/desativar (com confirmação), indicador na Status Bar.
+- [ ] **Acessibilidade**: `plainTextMode` + leitor de tela + navegação só por teclado.
+- [ ] **Hooks/MCP/OAuth diferido**: hook bloqueante, MCP pendente não trava o chat.
+- [ ] **Instalação**: `.deb` instala, abre e desinstala limpo; `SHA256SUMS` confere.
+
+---
+
+## 8. Ordem de Execução
+
+`Docs → TD-42 → TD-43/44 → TD-41 → TD-45 → TD-46 → TD-48 → (TD-47 manual)` → **G1–G6** → tag Stable Linux.
+Em paralelo após `TD-42`/`TD-41`: `M7.3 → M7.1 → M7.2 → M7.4 → M7.5 → M7.6 → M7.7`.

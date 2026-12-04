@@ -17,6 +17,7 @@
 | **Fase 4** | Empacotamento de produção, CLI `tarot`, instaladores e CI/CD | ✅ **Concluída (Linux `.deb` validado + CI/CD multiplataforma)** | — |
 | **Fase 5** | Tarot Crew Avançado: Heartbeat Daemon, Webhooks HMAC, Gateways Omnichannel, Busca Semântica Híbrida, Apps SDK e Remote SSH | ✅ **Concluída** | — |
 | **Fase 6** | **Evolução Agêntica v2 (`M6.1–M6.34`, ver [`docs/EVOLUTION_PLAN_V2.md`](./EVOLUTION_PLAN_V2.md))** | ✅ **Concluída (100% — `M6.1–M6.34` + `TD-01–TD-40` ✅)** | Sim (ver `EVOLUTION_PLAN_V2.md`) |
+| **Fase 7** | **Estabilização + Paridade Kiro CLI-first (`TD-41–TD-48`, `M7.1–M7.7`, ver [`STABILITY_CHECKLIST.md`](./STABILITY_CHECKLIST.md))** | 📋 **Planejada (versão atual `0.x-beta`)** | Sim (ver `EVOLUTION_PLAN_V2.md` §Fase 7) |
 | **Contínuo** | Sincronização periódica com `upstream` (`microsoft/vscode`) | 🔄 Recorrente | Conforme releases |
 
 ---

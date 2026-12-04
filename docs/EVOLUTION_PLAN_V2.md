@@ -954,6 +954,52 @@ Oferecer um modo de renderização opt-in do Painel Agêntico e Focus Mode otimi
 
 ---
 
+## Fase 7 — Estabilização (Fase S) & Paridade com Kiro (CLI-first)
+
+> Checklist operacional e Release Gate: [`STABILITY_CHECKLIST.md`](./STABILITY_CHECKLIST.md). **Filosofia**: orquestrar CLIs de IA locais (`claude`, `codex`, `agy`, ACP); paridade em UX/fluxos, não em modelos. **Nenhum marco desta fase pode ser cortado.** Versão atual: `0.x-beta`; Stable (Linux) exige Gates `G1–G6` e zero P0/P1.
+
+### Fase S — Débito de Estabilização
+
+| ID | Título | Sev. | Arquivos-alvo | Status |
+| :--- | :--- | :---: | :--- | :--- |
+| **TD-41** | Smoke E2E real (Code OSS + tarot-core, CLI fake) em CI | **P0** | `extensions/tarot-core/e2e/**`, `.github/workflows/**` | 📋 Pendente |
+| **TD-42** | Contract tests dos adapters + validação contra CLIs reais e matriz de versões | **P0** | `agents/adapters/*.ts`, `src/test/adapterContract.test.ts` | 📋 Pendente |
+| **TD-43** | `sessionSync` relê só arquivos alterados (`mtime/size`) + backoff de polling | P1 | `agents/sessionSync.ts` | 📋 Pendente |
+| **TD-44** | Higiene de `.tarot/sessions/` (auto `.gitignore`, sessões remotas não viram abas) | P1 | `sessionSync.ts`, `sessionStore.ts` | 📋 Pendente |
+| **TD-45** | Todo timer/watcher/listener em `context.subscriptions` + teste de dispose | P1 | `extension.ts`, `views/*.ts` | 📋 Pendente |
+| **TD-46** | Onboarding sem CLI + `tarot.doctor` (sem segredos) | P1 | `views/onboardingView.ts`, `agents/runtimeManager.ts` | 📋 Pendente |
+| **TD-47** | Teste real com leitor de tela (Orca/NVDA) do `plainTextMode` | P2 | `docs/STABILITY_CHECKLIST.md` | 📋 Pendente |
+| **TD-48** | Empacotamento: smoke do `.deb` em contêiner limpo, Win/macOS = Preview, `SHA256SUMS` | P1 | `.github/workflows/tarot-release.yml` | 📋 Pendente |
+
+**DoD comum**: `pnpm exec gulp compile-extension:tarot-core` sem erros; `node --test "extensions/tarot-core/out/test/**/*.test.js"` verde; item marcado `✅ Corrigido` aqui e em `STABILITY_CHECKLIST.md` no mesmo commit.
+- **TD-41**: Playwright (skill `launch`) cobre painel, prompt via `fake-cli.mjs` (stream-json), Spec stepper, Focus Mode, workflow run, toggle de acessibilidade e 2 janelas; falha se o renderer travar.
+- **TD-42**: cada adapter tem CLI fake determinístico; `TAROT_REAL_CLI=1` roda contra binários reais; flags não confirmadas (`codex --approve-for-me`, `agy --settings`, `claude --permission-mode auto`) são validadas ou removidas; `detect()` avisa versão fora da matriz.
+- **TD-43/44**: com 500 sessões o tick ocioso ≤ 5 ms e o sync entre janelas continua < 1 s.
+- **TD-46**: máquina sem nenhum CLI nunca exibe painel quebrado.
+
+### Marcos de Paridade (M7.1–M7.7)
+
+| Marco | Título | Prio. | Arquivos-alvo | Status |
+| :--- | :--- | :---: | :--- | :--- |
+| **M7.1** | Spec Correctness / Property-Based Testing (CLI gera PBT; Tarot executa e exibe *shrunk counter-example*) | P1 | `specs/pbtService.ts`, `specs/specService.ts`, `commands/specCommands.ts` | 📋 Planejado |
+| **M7.2** | Markdown Review em Specs (botão *Review*, comentários por trecho, envio em lote) | P1 | `specs/specReview.ts`, `editors/` | 📋 Planejado |
+| **M7.3** | Aprovação pré-escrita real onde o CLI permite (ACP `request_permission`, `claude --permission-prompt-tool` via MCP local); demais CLIs mantêm gate pós-escrita *advisory* | P1 | `agents/permissionBridge.ts`, `agents/adapters/*.ts`, `permissions/policyEngine.ts` | 📋 Planejado |
+| **M7.4** | Powers/Skills expandidos (≥ 20 Powers curados offline, importação por Git, *doctor*) — sem marketplace externo | P1 | `powers/`, `skills/` | 📋 Planejado |
+| **M7.5** | Comparador multi-CLI ("Run on all"): mesmo prompt em 2–3 CLIs em worktrees, diff lado a lado, aceitar um | P1 | `agents/multiRun.ts`, `git/worktreeManager.ts` | 📋 Planejado |
+| **M7.6** | Modo headless/CI (`tarot` CLI fino sobre `workflowEngine`/Specs; `ask` = `deny`) | P1 | `bin/tarot-cli.mts`, `workflows/` | 📋 Planejado |
+| **M7.7** | Auditoria final de paridade: varrer `KIRO_ARCHITECTURE_REFERENCE.md` §4 item a item; lacunas viram novos `M7.x` antes do Stable | P1 | `docs/KIRO_ARCHITECTURE_REFERENCE.md` | 📋 Planejado |
+
+**Critérios de Aceite (DoD) por marco** (preencher marcando `[x]` com evidência ao concluir, como nos marcos `M6.x`):
+- [ ] **M7.1**: propriedades extraídas dos critérios EARS; teste PBT gerado pelo CLI escolhido executa com stack detectada; falha mostra contra-exemplo reduzido; PBT opcional por padrão.
+- [ ] **M7.2**: comentários persistidos por trecho; envio em lote gera prompt PT-BR estruturado; respeita Workspace Trust.
+- [ ] **M7.3**: edição pausa **antes** de gravar nos CLIs com canal bidirecional; fallback pós-escrita rotulado; sem bypass de `deny`.
+- [ ] **M7.4**: Powers só locais/Git do usuário (Seção 2c do `AGENTS.md`); `doctor` valida manifestos.
+- [ ] **M7.5**: ≥ 2 CLIs em worktrees isolados sem colisão; aceitar um descarta os demais; permissões herdadas.
+- [ ] **M7.6**: executa workflow sem UI; exit codes documentados; nenhuma ação `ask` aprovada implicitamente.
+- [ ] **M7.7**: relatório de lacunas versionado; zero lacuna sem marco.
+
+---
+
 ## Comandos de Verificação Padrão (Todos os Marcos)
 
 ```bash
