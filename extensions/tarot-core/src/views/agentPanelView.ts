@@ -312,6 +312,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			msgSub.dispose();
 			disposeSub.dispose();
 		});
+		this.disposables.push(msgSub, disposeSub);
 	}
 
 	/**
