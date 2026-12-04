@@ -12,13 +12,39 @@ import { AgentSession } from './types';
 
 export const SYNC_STATE_FILENAME = '.sync-state.json';
 export const SYNC_LOCK_FILENAME = '.sync-state.lock';
+export const SYNC_GITIGNORE_FILENAME = '.gitignore';
 export const DEFAULT_LEASE_TTL_MS = 20_000;
 export const DEFAULT_HEARTBEAT_INTERVAL_MS = 5_000;
 export const DEFAULT_WATCH_DEBOUNCE_MS = 100;
 export const DEFAULT_POLL_INTERVAL_MS = 450;
+/** Multiplier applied to `pollIntervalMs` once `fs.watch` has proven it delivers events (TD-43). */
+export const DEFAULT_WATCHER_HEALTHY_POLL_MULTIPLIER = 8;
 const STALE_LOCK_MS = 5_000;
 const LOCK_RETRY_DELAY_MS = 15;
 const LOCK_MAX_ATTEMPTS = 120;
+
+/** Filenames the sync engine writes into `.tarot/sessions/` that must never show up as git noise (TD-44). */
+const SYNC_GITIGNORE_ENTRIES: readonly string[] = [SYNC_STATE_FILENAME, SYNC_LOCK_FILENAME];
+
+/** Idempotently ensures `.tarot/sessions/.gitignore` covers the sync engine's own bookkeeping files (TD-44). */
+export async function ensureSessionsGitignore(sessionsDir: string): Promise<void> {
+	const gitignorePath = path.join(sessionsDir, SYNC_GITIGNORE_FILENAME);
+	let existing = '';
+	try {
+		existing = await fs.readFile(gitignorePath, 'utf8');
+	} catch {
+		existing = '';
+	}
+	const lines = existing.split(/\r?\n/);
+	const missing = SYNC_GITIGNORE_ENTRIES.filter(entry => !lines.includes(entry));
+	if (missing.length === 0) {
+		return;
+	}
+	await fs.mkdir(sessionsDir, { recursive: true });
+	const needsLeadingNewline = existing.length > 0 && !existing.endsWith('\n');
+	const addition = `${needsLeadingNewline ? '\n' : ''}${missing.join('\n')}\n`;
+	await fs.appendFile(gitignorePath, addition, 'utf8');
+}
 
 export interface SyncedSessionRunLease {
 	readonly sessionId: string;
@@ -272,8 +298,12 @@ export class MultiWindowSessionSync {
 
 	private readonly ownedLeases = new Set<string>();
 	private readonly knownSessionFingerprints = new Map<string, string>();
+	/** Last-seen `{mtimeMs, size}` per session filename, so idle ticks skip re-reading unchanged files (TD-43). */
+	private readonly lastFileStats = new Map<string, { mtimeMs: number; size: number }>();
 	private cachedState: MultiWindowSyncState;
 	private lastStateFingerprint: string;
+	private lastReconcileAt = 0;
+	private watcherReliable = false;
 
 	private readonly sessionListeners = new Set<(diff: SessionFilesDiff) => void>();
 	private readonly stateListeners = new Set<(state: MultiWindowSyncState) => void>();
@@ -313,10 +343,22 @@ export class MultiWindowSessionSync {
 			return;
 		}
 		this.started = true;
+		void ensureSessionsGitignore(this.sessionsDir).catch(() => undefined);
 		this.tryAttachWatcher();
+		// Base tick cadence stays at pollIntervalMs, but each tick is a no-op (TD-43 backoff)
+		// once fs.watch has proven it delivers events for this directory: the watcher-driven
+		// scheduleReconcile() path already keeps cross-window sync under 1s, so the timer only
+		// needs to act as an infrequent safety net while the watcher is healthy.
 		this.pollTimer = setInterval(() => {
 			if (!this.watcher) {
 				this.tryAttachWatcher();
+			}
+			const nowMs = this.now();
+			const effectiveIntervalMs = this.watcher && this.watcherReliable
+				? this.pollIntervalMs * DEFAULT_WATCHER_HEALTHY_POLL_MULTIPLIER
+				: this.pollIntervalMs;
+			if (nowMs - this.lastReconcileAt < effectiveIntervalMs) {
+				return;
 			}
 			void this.reconcileNow().catch(() => undefined);
 		}, this.pollIntervalMs);
@@ -335,6 +377,9 @@ export class MultiWindowSessionSync {
 				return;
 			}
 			this.watcher = fsSync.watch(this.sessionsDir, (_eventType, filename) => {
+				// A real callback firing is proof fs.watch works for this directory (TD-43):
+				// only now is it safe to back the poll timer off to an infrequent safety net.
+				this.watcherReliable = true;
 				if (filename && filename.endsWith('.tmp')) {
 					return;
 				}
@@ -346,9 +391,11 @@ export class MultiWindowSessionSync {
 			this.watcher.on('error', () => {
 				this.watcher?.close();
 				this.watcher = undefined;
+				this.watcherReliable = false;
 			});
 		} catch {
 			this.watcher = undefined;
+			this.watcherReliable = false;
 		}
 	}
 
@@ -627,6 +674,7 @@ export class MultiWindowSessionSync {
 		if (this.reconciling) {
 			return this.reconciling;
 		}
+		this.lastReconcileAt = this.now();
 		this.reconciling = this.doReconcile().finally(() => {
 			this.reconciling = undefined;
 		});
@@ -645,6 +693,8 @@ export class MultiWindowSessionSync {
 			// Directory may not exist yet
 		}
 
+		const seenFileNames = new Set<string>();
+
 		for (const entry of entries) {
 			if (!entry.isFile() || entry.name.startsWith('.') || !entry.name.endsWith('.json')) {
 				continue;
@@ -654,8 +704,24 @@ export class MultiWindowSessionSync {
 				continue;
 			}
 			seenIds.add(idFromName);
+			seenFileNames.add(entry.name);
+			const filePath = path.join(this.sessionsDir, entry.name);
+
+			// TD-43: skip the read+parse entirely when mtime/size match the last reconcile.
+			let stat: fsSync.Stats;
 			try {
-				const parsed = JSON.parse(await fs.readFile(path.join(this.sessionsDir, entry.name), 'utf8')) as AgentSession;
+				stat = await fs.stat(filePath);
+			} catch {
+				continue;
+			}
+			const cachedStat = this.lastFileStats.get(entry.name);
+			if (cachedStat && cachedStat.mtimeMs === stat.mtimeMs && cachedStat.size === stat.size) {
+				continue;
+			}
+			// Record the stat before parsing so a corrupt/unparsable file isn't retried every tick.
+			this.lastFileStats.set(entry.name, { mtimeMs: stat.mtimeMs, size: stat.size });
+			try {
+				const parsed = JSON.parse(await fs.readFile(filePath, 'utf8')) as AgentSession;
 				if (!parsed || typeof parsed.id !== 'string' || !Array.isArray(parsed.messages) || !isValidSessionId(parsed.id)) {
 					continue;
 				}
@@ -673,6 +739,11 @@ export class MultiWindowSessionSync {
 			if (!seenIds.has(knownId)) {
 				this.knownSessionFingerprints.delete(knownId);
 				deletedIds.push(knownId);
+			}
+		}
+		for (const knownFileName of Array.from(this.lastFileStats.keys())) {
+			if (!seenFileNames.has(knownFileName)) {
+				this.lastFileStats.delete(knownFileName);
 			}
 		}
 

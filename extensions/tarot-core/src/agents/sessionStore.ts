@@ -58,13 +58,18 @@ export class TarotSessionStore implements vscode.Disposable {
 			sync.seedKnownSession(s);
 		}
 		sync.onSessionsChanged(diff => {
-			if (this.applyExternalSessionsDiff(diff)) {
-				this._onDidSyncChange.fire({
-					reason: 'sessions',
-					updatedSessionIds: diff.updated.map(s => s.id),
-					deletedSessionIds: diff.deletedIds,
-				});
-			}
+			// Applies to tabs already open in *this* window; a session another window wrote
+			// to disk is never auto-added as a new tab here (TD-44) — it surfaces as a
+			// persisted (closed) session until this window's user explicitly opens it.
+			this.applyExternalSessionsDiff(diff);
+			// `onSessionsChanged` only fires when the sync engine found a real diff, so the
+			// "older/persisted" sessions list (which reads straight from disk) still needs
+			// a refresh here even when nothing in the live tab list changed.
+			this._onDidSyncChange.fire({
+				reason: 'sessions',
+				updatedSessionIds: diff.updated.map(s => s.id),
+				deletedSessionIds: diff.deletedIds,
+			});
 		});
 		sync.onSyncStateChanged((_state: MultiWindowSyncState) => {
 			this._onDidSyncChange.fire({ reason: 'state' });
@@ -81,29 +86,31 @@ export class TarotSessionStore implements vscode.Disposable {
 		this.syncRoot = undefined;
 	}
 
-	/** Merges externally updated or deleted session files into the in-memory tab list (`M6.31`). */
+	/**
+	 * Merges externally updated or deleted session files into tabs already open in this
+	 * window (`M6.31`). A session that is not already an open tab here is deliberately left
+	 * out of `this.sessions` (TD-44): a window must never have another window's session pop
+	 * open as a tab on its own — the user has to open it (`openPersistedSession`) themselves.
+	 */
 	private applyExternalSessionsDiff(diff: SessionFilesDiff): boolean {
 		let changed = false;
 		for (const incoming of diff.updated) {
 			const existing = this.sessions.find(s => s.id === incoming.id);
-			if (existing) {
-				existing.title = incoming.title;
-				existing.updatedAt = incoming.updatedAt;
-				existing.activeAgentId = incoming.activeAgentId;
-				existing.mode = incoming.mode;
-				existing.autonomy = incoming.autonomy;
-				existing.repoRoot = incoming.repoRoot;
-				existing.worktreePath = incoming.worktreePath;
-				existing.worktreeBranch = incoming.worktreeBranch;
-				existing.outputStyleId = incoming.outputStyleId;
-				existing.parkedApprovals = incoming.parkedApprovals;
-				existing.messages = incoming.messages;
-				changed = true;
-			} else if (incoming.messages.length > 0) {
-				// Surface active sessions created/used in another window on the same workspace.
-				this.sessions.push(incoming);
-				changed = true;
+			if (!existing) {
+				continue;
 			}
+			existing.title = incoming.title;
+			existing.updatedAt = incoming.updatedAt;
+			existing.activeAgentId = incoming.activeAgentId;
+			existing.mode = incoming.mode;
+			existing.autonomy = incoming.autonomy;
+			existing.repoRoot = incoming.repoRoot;
+			existing.worktreePath = incoming.worktreePath;
+			existing.worktreeBranch = incoming.worktreeBranch;
+			existing.outputStyleId = incoming.outputStyleId;
+			existing.parkedApprovals = incoming.parkedApprovals;
+			existing.messages = incoming.messages;
+			changed = true;
 		}
 
 		for (const deletedId of diff.deletedIds) {
