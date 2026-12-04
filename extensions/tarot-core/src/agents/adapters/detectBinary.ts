@@ -6,6 +6,51 @@
 import { execSimple, resolveBinaryPath } from '../processRunner';
 import { AgentId, AgentStatus } from '../types';
 
+/**
+ * "Versão mínima testada" per `docs/STABILITY_CHECKLIST.md` §3 (TD-42) — the last version of each
+ * CLI whose flags were actually confirmed against its own `--help`/contract tests. Only `claude`
+ * and `agy` have a baseline yet (the only 2 installed on any dev machine so far); `codex` and the
+ * ACP clients stay unchecked here until someone fills their matrix row too.
+ */
+const KNOWN_MINIMUM_VERSIONS: Readonly<Partial<Record<AgentId, string>>> = {
+	claude: '2.1.329',
+	agy: '1.5.13',
+};
+
+function parseSemverTriplet(raw: string): readonly [number, number, number] | undefined {
+	const match = raw.match(/(\d+)\.(\d+)\.(\d+)/);
+	if (!match) {
+		return undefined;
+	}
+	return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+function isOlderVersion(current: readonly [number, number, number], minimum: readonly [number, number, number]): boolean {
+	for (let i = 0; i < 3; i++) {
+		if (current[i] !== minimum[i]) {
+			return current[i] < minimum[i];
+		}
+	}
+	return false;
+}
+
+/** Warns when a detected version is older than, or cannot be compared against, the matrix baseline. */
+function computeVersionWarning(id: AgentId, displayName: string, rawVersion: string | undefined): string | undefined {
+	const minimumVersion = KNOWN_MINIMUM_VERSIONS[id];
+	if (!minimumVersion) {
+		return undefined;
+	}
+	const minimum = parseSemverTriplet(minimumVersion);
+	const current = rawVersion ? parseSemverTriplet(rawVersion) : undefined;
+	if (!current || !minimum) {
+		return `Could not parse a version number from '${rawVersion ?? ''}' to compare against the ${minimumVersion} baseline validated in STABILITY_CHECKLIST.md §3.`;
+	}
+	if (isOlderVersion(current, minimum)) {
+		return `${displayName} ${rawVersion} is older than the ${minimumVersion} baseline validated in STABILITY_CHECKLIST.md §3 — flags may have changed upstream.`;
+	}
+	return undefined;
+}
+
 export interface DetectAdapterBinaryOptions {
 	readonly id: AgentId;
 	readonly displayName: string;
@@ -56,6 +101,7 @@ export async function detectAdapterBinary(
 			version: formatVersion(rawVersion),
 			installHint: options.installHint,
 			error: res.exitCode !== 0 ? (res.stderr || `Exited with code ${res.exitCode}`) : undefined,
+			versionWarning: res.exitCode === 0 ? computeVersionWarning(options.id, options.displayName, rawVersion) : undefined,
 		};
 	} catch (err) {
 		return {

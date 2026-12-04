@@ -62,4 +62,52 @@ describe('agents.adapters.detectAdapterBinary (TD-19)', () => {
 		assert.equal(thrown.available, false);
 		assert.equal(thrown.error, 'ETIMEDOUT');
 	});
+
+	describe('version-matrix warning (TD-42)', () => {
+		it('stays silent when the detected version matches or exceeds the STABILITY_CHECKLIST.md §3 baseline', async () => {
+			const atBaseline = await detectAdapterBinary(
+				{ id: 'claude', displayName: 'Claude Code', binary: 'claude', installHint: 'x' },
+				{ resolvePath: async () => '/usr/bin/claude', execVersion: async () => ({ stdout: '2.1.329 (Claude Code)', stderr: '', exitCode: 0 }) },
+			);
+			assert.equal(atBaseline.versionWarning, undefined);
+
+			const aboveBaseline = await detectAdapterBinary(
+				{ id: 'agy', displayName: 'Antigravity CLI (agy)', binary: 'agy', installHint: 'x' },
+				{ resolvePath: async () => '/usr/bin/agy', execVersion: async () => ({ stdout: '1.6.0', stderr: '', exitCode: 0 }) },
+			);
+			assert.equal(aboveBaseline.versionWarning, undefined);
+		});
+
+		it('warns when the detected version is older than the baseline', async () => {
+			const status = await detectAdapterBinary(
+				{ id: 'claude', displayName: 'Claude Code', binary: 'claude', installHint: 'x' },
+				{ resolvePath: async () => '/usr/bin/claude', execVersion: async () => ({ stdout: '2.1.300 (Claude Code)', stderr: '', exitCode: 0 }) },
+			);
+			assert.match(status.versionWarning ?? '', /older than the 2\.1\.329 baseline/);
+		});
+
+		it('warns when the detected version string cannot be parsed', async () => {
+			const status = await detectAdapterBinary(
+				{ id: 'agy', displayName: 'Antigravity CLI (agy)', binary: 'agy', installHint: 'x' },
+				{ resolvePath: async () => '/usr/bin/agy', execVersion: async () => ({ stdout: 'unknown', stderr: '', exitCode: 0 }) },
+			);
+			assert.match(status.versionWarning ?? '', /Could not parse a version number/);
+		});
+
+		it('never warns for an agent id with no baseline in the matrix yet (codex, ACP, custom)', async () => {
+			const status = await detectAdapterBinary(
+				{ id: 'codex', displayName: 'Codex', binary: 'codex', installHint: 'x' },
+				{ resolvePath: async () => '/usr/bin/codex', execVersion: async () => ({ stdout: 'not-a-version', stderr: '', exitCode: 0 }) },
+			);
+			assert.equal(status.versionWarning, undefined);
+		});
+
+		it('never warns when the binary is unavailable (nonzero exit or thrown)', async () => {
+			const status = await detectAdapterBinary(
+				{ id: 'claude', displayName: 'Claude Code', binary: 'claude', installHint: 'x' },
+				{ resolvePath: async () => '/usr/bin/claude', execVersion: async () => ({ stdout: '0.0.1', stderr: 'denied', exitCode: 1 }) },
+			);
+			assert.equal(status.versionWarning, undefined);
+		});
+	});
 });

@@ -182,9 +182,9 @@ export class AgentRuntimeManager implements vscode.Disposable {
 			await this.refresh();
 		}
 		const items = this.statuses.map(s => ({
-			label: `${s.available ? '$(check)' : '$(circle-slash)'} ${s.displayName}`,
+			label: `${s.available ? (s.versionWarning ? '$(warning)' : '$(check)') : '$(circle-slash)'} ${s.displayName}`,
 			description: s.available ? (s.version ?? vscode.l10n.t('Available')) : vscode.l10n.t('Not installed'),
-			detail: s.available ? s.resolvedPath : (s.installHint ?? s.error),
+			detail: s.available ? (s.versionWarning ?? s.resolvedPath) : (s.installHint ?? s.error),
 			agentId: s.id,
 			available: s.available,
 		}));

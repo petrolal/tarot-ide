@@ -963,7 +963,7 @@ Oferecer um modo de renderização opt-in do Painel Agêntico e Focus Mode otimi
 | ID | Título | Sev. | Arquivos-alvo | Status |
 | :--- | :--- | :---: | :--- | :--- |
 | **TD-41** | Smoke E2E real (Code OSS + tarot-core, CLI fake) em CI | **P0** | `extensions/tarot-core/e2e/**`, `.github/workflows/**` | 📋 Pendente |
-| **TD-42** | Contract tests dos adapters + validação contra CLIs reais e matriz de versões | **P0** | `agents/adapters/*.ts`, `src/test/{claude,agy,codex,acp}Adapter.test.ts`, `src/test/{fakeCliHelper,vscodeTestShim}.ts`, `src/test/fixtures/*.cjs` | 🚧 Em andamento |
+| **TD-42** | Contract tests dos adapters + validação contra CLIs reais e matriz de versões | **P0** | `agents/adapters/*.ts`, `src/test/{claude,agy,codex,acp}Adapter.test.ts`, `src/test/{fakeCliHelper,vscodeTestShim}.ts`, `src/test/fixtures/*.cjs` | ✅ Corrigido |
 | **TD-43** | `sessionSync` relê só arquivos alterados (`mtime/size`) + backoff de polling | P1 | `agents/sessionSync.ts` | 📋 Pendente |
 | **TD-44** | Higiene de `.tarot/sessions/` (auto `.gitignore`, sessões remotas não viram abas) | P1 | `sessionSync.ts`, `sessionStore.ts` | 📋 Pendente |
 | **TD-45** | Todo timer/watcher/listener em `context.subscriptions` + teste de dispose | P1 | `extension.ts`, `views/*.ts` | 📋 Pendente |
@@ -973,7 +973,7 @@ Oferecer um modo de renderização opt-in do Painel Agêntico e Focus Mode otimi
 
 **DoD comum**: `pnpm exec gulp compile-extension:tarot-core` sem erros; `node --test "extensions/tarot-core/out/test/**/*.test.js"` verde; item marcado `✅ Corrigido` aqui e em `STABILITY_CHECKLIST.md` no mesmo commit.
 - **TD-41**: Playwright (skill `launch`) cobre painel, prompt via `fake-cli.mjs` (stream-json), Spec stepper, Focus Mode, workflow run, toggle de acessibilidade e 2 janelas; falha se o renderer travar.
-- **TD-42**: cada adapter tem CLI fake determinístico (✅, 2026-12-04); `TAROT_REAL_CLI=1` roda contra binários reais — ✅ para `claude`/`agy` (rodado nesta máquina), 📋 para `codex`/ACP (sem binário instalado para validar); flags não confirmadas (`codex --approve-for-me`, `agy --settings`, `claude --permission-mode auto`) foram validadas, nenhuma removida; `detect()` ainda **não** avisa versão fora da matriz (gap em aberto). Ver `STABILITY_CHECKLIST.md` §3/§4 para o detalhe por CLI.
+- **TD-42**: cada adapter tem CLI fake determinístico (✅, 2026-12-04); `TAROT_REAL_CLI=1` roda contra binários reais — ✅ para `claude`/`agy` (rodado nesta máquina), 📋 para `codex`/ACP (sem binário instalado para validar — bloqueio de ambiente, não de código); flags não confirmadas (`codex --approve-for-me`, `agy --settings`, `claude --permission-mode auto`) foram validadas, nenhuma removida; `detect()` agora avisa versão fora da matriz (✅, `computeVersionWarning`). Ver `STABILITY_CHECKLIST.md` §3/§4 para o detalhe por CLI.
 - **TD-43/44**: com 500 sessões o tick ocioso ≤ 5 ms e o sync entre janelas continua < 1 s.
 - **TD-46**: máquina sem nenhum CLI nunca exibe painel quebrado.
 

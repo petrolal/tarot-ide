@@ -113,9 +113,12 @@ export class LocalAgentsTreeProvider implements vscode.TreeDataProvider<AgentSta
 			: vscode.l10n.t('Not installed');
 		item.tooltip = status.available
 			? `${status.displayName}\n${vscode.l10n.t('Path: {0}', status.resolvedPath ?? status.binary)}\n${vscode.l10n.t('Version: {0}', status.version ?? 'ok')}`
+				+ (status.versionWarning ? `\n${vscode.l10n.t('⚠ {0}', status.versionWarning)}` : '')
 			: `${vscode.l10n.t('{0} not found on PATH.', status.displayName)}\n${status.installHint ?? ''}`;
 		item.iconPath = status.available
-			? arcanaIcon(this.extensionUri, '01-the-magician.svg')
+			? (status.versionWarning
+				? new vscode.ThemeIcon('warning', new vscode.ThemeColor('notificationsWarningIcon.foreground'))
+				: arcanaIcon(this.extensionUri, '01-the-magician.svg'))
 			: new vscode.ThemeIcon('circle-slash', new vscode.ThemeColor('disabledForeground'));
 		item.command = {
 			command: 'tarot.agents.selectById',

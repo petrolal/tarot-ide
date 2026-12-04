@@ -58,6 +58,8 @@ export interface AgentStatus {
 	readonly version?: string;
 	readonly installHint?: string;
 	readonly error?: string;
+	/** Set when the detected version is older than, or can't be compared against, the known-tested baseline (`detectBinary.ts`'s `TD-42` check). */
+	readonly versionWarning?: string;
 }
 
 export interface AttachedContext {
