@@ -128,6 +128,7 @@ export interface TarotPanelStrings {
 	readonly turnUsageChangedFiles: string;
 	readonly restoreCheckpoint: string;
 	readonly fileWriteGateTitle: string;
+	readonly fileWriteGateAdvisory: string;
 	readonly fileWriteGateKeep: string;
 	readonly fileWriteGateRevert: string;
 	readonly fileWriteGateKept: string;
@@ -290,6 +291,7 @@ export function getPanelStrings(): TarotPanelStrings {
 		turnUsageChangedFiles: vscode.l10n.t('Changed files: {0}'),
 		restoreCheckpoint: vscode.l10n.t('↺ Restore Checkpoint'),
 		fileWriteGateTitle: vscode.l10n.t('This turn wrote to files your permissions policy asks about:'),
+		fileWriteGateAdvisory: vscode.l10n.t('Advisory — these files are already written; Keep/Revert reviews them after the fact.'),
 		fileWriteGateKeep: vscode.l10n.t('Keep Changes'),
 		fileWriteGateRevert: vscode.l10n.t('Revert These Files'),
 		fileWriteGateKept: vscode.l10n.t('✓ Kept'),

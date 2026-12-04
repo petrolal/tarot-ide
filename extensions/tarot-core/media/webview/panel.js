@@ -1225,6 +1225,13 @@
 				title.textContent = t('fileWriteGateTitle');
 				fwEl.appendChild(title);
 
+				if (fwGate.enforcementKind === 'advisory') {
+					const advisory = document.createElement('div');
+					advisory.className = 'file-write-gate-advisory';
+					advisory.textContent = t('fileWriteGateAdvisory');
+					fwEl.appendChild(advisory);
+				}
+
 				const list = document.createElement('ul');
 				list.className = 'file-write-gate-list';
 				for (const relativePath of fwGate.files || []) {

@@ -982,6 +982,12 @@ body.vscode-light .transcript-link:hover {
 	font-weight: 600;
 }
 
+.file-write-gate-advisory {
+	font-size: 10.5px;
+	font-style: italic;
+	opacity: 0.75;
+}
+
 .file-write-gate-list {
 	margin: 0;
 	padding-left: 18px;

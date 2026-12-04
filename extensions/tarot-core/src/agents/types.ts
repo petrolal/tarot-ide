@@ -137,6 +137,15 @@ export interface FileWriteApprovalGate {
 	readonly checkpointId: string;
 	readonly files: readonly string[];
 	resolution?: 'kept' | 'reverted';
+	/**
+	 * `'advisory'` for every gate this interface can describe (`policyEngine.ts::getEnforcementKind`
+	 * — a BYOA agent's own writes are never `'enforced'`): the file is already written by the time
+	 * this card appears, so Keep/Revert is a review-after-the-fact, not a real block. M7.3 gives
+	 * `claude` (Supervised) and ACP a real **pre**-write bridge instead (see `permissionBridge.ts`),
+	 * so this card should now mostly show up for `codex`/`agy`, which still have none — surfaced in
+	 * the UI so "Keep/Revert" never reads as if it had stopped the write in the first place.
+	 */
+	readonly enforcementKind?: 'enforced' | 'advisory';
 }
 
 export interface InlineDiffCard {

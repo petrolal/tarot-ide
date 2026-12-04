@@ -92,7 +92,10 @@ export async function reviewFileWritesForTurn(
 		removed: 0,
 	}));
 	return {
-		gate: asked.length > 0 ? { sessionId, checkpointId, files: asked } : undefined,
+		// Always 'advisory' (never 'enforced'): this function only ever reviews a BYOA agent's
+		// own writes, already landed on disk by the time this gate exists — see
+		// `types.ts`'s `FileWriteApprovalGate.enforcementKind` and `policyEngine.ts::getEnforcementKind`.
+		gate: asked.length > 0 ? { sessionId, checkpointId, files: asked, enforcementKind: 'advisory' } : undefined,
 		changedFiles,
 		diffEntries,
 	};
