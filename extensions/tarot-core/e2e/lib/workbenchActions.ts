@@ -6,7 +6,30 @@
 // Small, deliberately native-DOM-only helpers (no webview involved) shared by the TD-41 E2E
 // specs for driving the Command Palette, QuickPick/QuickInput steps, and `{ modal: true }`
 // confirm dialogs — the three native-workbench interactions every spec needs at least once.
-import { Page } from '@playwright/test';
+import { Locator, Page } from '@playwright/test';
+
+/**
+ * Clicks `row`, retrying past a transient pointer-event interception from a hover tooltip
+ * (`.context-view`) or the empty-editor-group watermark — both observed to linger over a
+ * QuickPick row's click point in the first real CI run of this suite (2026-12-04), long enough
+ * to exhaust Playwright's own actionability retries (30s) under CPU contention. A mouse move to
+ * a neutral corner between attempts clears a stale hover the same way real user input would.
+ */
+async function clickRowRobustly(page: Page, row: Locator, timeoutMs: number): Promise<void> {
+	await row.waitFor({ state: 'visible', timeout: timeoutMs });
+	for (let attempt = 1; attempt <= 3; attempt++) {
+		try {
+			await row.click({ timeout: 10_000 });
+			return;
+		} catch (err) {
+			if (attempt === 3) {
+				throw err;
+			}
+			await page.mouse.move(2, 2);
+			await page.waitForTimeout(250);
+		}
+	}
+}
 
 /** Opens the Command Palette and runs `commandTitle` by clicking its exact row (never Enter on
  * the first match, since VS Code's fuzzy ranking can put a longer, unrelated command first —
@@ -29,15 +52,13 @@ export async function runCommand(page: Page, commandTitle: string): Promise<void
 	}
 	await page.keyboard.type(commandTitle);
 	const row = page.locator('.quick-input-list .monaco-list-row', { hasText: commandTitle }).first();
-	await row.waitFor({ state: 'visible', timeout: 10_000 });
-	await row.click();
+	await clickRowRobustly(page, row, 10_000);
 }
 
 /** Picks a QuickPick item by its (sub)string label, waiting for the list to be populated first. */
 export async function pickQuickPickItem(page: Page, labelSubstring: string): Promise<void> {
 	const row = page.locator('.quick-input-list .monaco-list-row', { hasText: labelSubstring }).first();
-	await row.waitFor({ state: 'visible', timeout: 15_000 });
-	await row.click();
+	await clickRowRobustly(page, row, 15_000);
 }
 
 /** Fills the active QuickInput text box (an `showInputBox`) and accepts it. */

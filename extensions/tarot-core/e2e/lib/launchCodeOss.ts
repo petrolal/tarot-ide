@@ -133,19 +133,21 @@ export async function launchCodeOss(overrides: LaunchOverrides = {}): Promise<La
 		// pipeline does). Without this the window loads a blank page with MIME-type console
 		// errors instead of the real workbench.
 		env: { ...process.env, NO_COLOR: '1', VSCODE_DEV: '1' },
-		timeout: 60_000,
+		timeout: 90_000,
 	});
 
 	let page = app.windows()[0];
 	if (!page) {
-		page = await app.waitForEvent('window', { timeout: 60_000 });
+		page = await app.waitForEvent('window', { timeout: 90_000 });
 	}
 	await page.waitForLoadState('domcontentloaded');
 	// Wait for the workbench shell itself (not just the HTML document) and the built-in
 	// extension host to finish activating tarot-core, so a test's first interaction (often an F1
-	// keypress) never races a still-settling window — observed to flake under parallel workers,
-	// where several Electron instances compete for CPU during the extension host's startup.
-	await page.locator('.monaco-workbench').waitFor({ state: 'visible', timeout: 60_000 });
+	// keypress) never races a still-settling window. 90s (not 60s) gives headroom for a CI
+	// runner's first, cold-cache Electron start now that playwright.config.ts serializes workers
+	// in CI instead of running 3 at once — the actual cause of the timeouts this margin guards
+	// against, not something this wait alone can fix.
+	await page.locator('.monaco-workbench').waitFor({ state: 'visible', timeout: 90_000 });
 	await page.waitForTimeout(1_000);
 
 	return {
