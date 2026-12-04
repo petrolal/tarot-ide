@@ -36,7 +36,13 @@ jobs:
   e2e-linux:
     name: Linux
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 30 min (the original budget) wasn't enough: unlike upstream's own compile/smoke jobs, this
+    # one has no prebuilt workspace image (dependencies/Electron/sysroots already installed) to
+    # build from — it does a fully cold pnpm install + apt packages + Electron download + a full
+    # client compile (not just the extension) before the E2E suite even starts. First real run
+    # (2026-12-04) was SIGTERM'd (exit 143) by this very timeout right after "Compile client"
+    # finished compiling, with the extension compile/unit tests/E2E suite still to go.
+    timeout-minutes: 60
     env:
       npm_config_arch: x64
       VSCODE_ARCH: x64
