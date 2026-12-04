@@ -40,6 +40,22 @@ jobs:
           pnpm exec gulp compile-extension:tarot-core
           node --test "extensions/tarot-core/out/test/**/*.test.js"
 
+      - name: Add swap space for the memory-heavy minify build
+        # `gulp vscode-linux-x64-min` runs esbuild's own native (non-Node) process over the
+        # ENTIRE src/vs tree with minify + NLS + mangle-privates — its memory use isn't bounded
+        # by NODE_OPTIONS at all, and reproducibly exhausted this standard runner's 16GB RAM
+        # twice in a row (2026-12-04: "Error: The operation was canceled." right after NLS
+        # extraction, same point both times — not a transient infra blip). Standard, low-cost
+        # fix many OSS projects use for exactly this: give the kernel swap headroom instead of
+        # needing a paid larger runner.
+        run: |
+          sudo swapoff -a
+          sudo fallocate -l 8G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
+
       - name: Build Linux x64 minified & installers (.deb / .rpm)
         env:
           NODE_OPTIONS: --max-old-space-size=8192
