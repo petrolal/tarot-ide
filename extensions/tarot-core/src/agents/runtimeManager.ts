@@ -11,6 +11,7 @@ import { ClaudeCodeAdapter } from './adapters/claudeAdapter';
 import { CodexAdapter } from './adapters/codexAdapter';
 import { CustomCliAdapter } from './adapters/customAdapter';
 import { ACP_AGENT_CATALOG } from './agentCatalog';
+import { PermissionDecisionSource } from './permissionBridge';
 import { AgentAdapter, AgentId, AgentModelOption, AgentStatus } from './types';
 
 const ACTIVE_AGENT_STATE_KEY = 'tarot.activeAgentId';
@@ -33,6 +34,8 @@ export class AgentRuntimeManager implements vscode.Disposable {
 		private readonly context: vscode.ExtensionContext,
 		private readonly outputChannel: vscode.OutputChannel,
 		private readonly acpDeps?: AcpAdapterDependencies,
+		/** M7.3: wired through to `ClaudeCodeAdapter` for its Supervised-mode permission-prompt bridge. */
+		private readonly claudePermissionsService?: PermissionDecisionSource,
 	) {
 		this.statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
 		this.statusBarItem.command = 'tarot.agents.select';
@@ -58,7 +61,7 @@ export class AgentRuntimeManager implements vscode.Disposable {
 	private rebuildAdapters(): void {
 		this.adapters.clear();
 		const builtIns: AgentAdapter[] = [
-			new ClaudeCodeAdapter(() => getTarotConfig().agentPaths.claude),
+			new ClaudeCodeAdapter(() => getTarotConfig().agentPaths.claude, this.claudePermissionsService),
 			new AgyAdapter(() => getTarotConfig().agentPaths.agy),
 			new CodexAdapter(() => getTarotConfig().agentPaths.codex),
 		];

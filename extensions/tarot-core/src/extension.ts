@@ -265,7 +265,7 @@ export function activate(context: vscode.ExtensionContext): void {
 					env: Object.entries(s.env ?? {}).map(([name, value]) => ({ name, value })),
 				}));
 		},
-	});
+	}, permissionsService);
 	const sessionStore = new TarotSessionStore();
 	const checkpointService = new TarotCheckpointService();
 	const steeringService = new TarotSteeringService();

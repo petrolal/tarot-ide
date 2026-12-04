@@ -4,6 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
+import { createClaudePermissionBridge } from '../claudePermissionPromptServer';
+import { PermissionDecisionSource } from '../permissionBridge';
 import { resolveBinaryPath, spawnStreaming } from '../processRunner';
 import { detectAdapterBinary } from './detectBinary';
 import { buildEffectivePrompt } from '../promptBuilder';
@@ -16,7 +18,16 @@ export class ClaudeCodeAdapter implements AgentAdapter {
 	readonly binary = 'claude';
 	readonly installHint = 'npm install -g @anthropic-ai/claude-code';
 
-	constructor(private readonly getConfiguredPath: () => string) { }
+	/**
+	 * Optional M7.3 dependency: when supplied, Supervised mode gets a real pre-write
+	 * `--permission-prompt-tool` bridge instead of the `acceptEdits` + post-hoc review fallback
+	 * (see `run()` below). `undefined` in the TD-42 contract tests and for any caller that hasn't
+	 * wired a `PermissionDecisionSource` through — Supervised then behaves exactly as before.
+	 */
+	constructor(
+		private readonly getConfiguredPath: () => string,
+		private readonly permissionsService?: PermissionDecisionSource,
+	) { }
 
 	async detect(): Promise<AgentStatus> {
 		return detectAdapterBinary({
@@ -63,19 +74,35 @@ export class ClaudeCodeAdapter implements AgentAdapter {
 		// --permission-prompts documentation). `acceptEdits` also auto-approves a few Bash
 		// commands beyond file edits (mkdir/touch/mv/cp/rm/rmdir/sed) — rm is explicitly denied
 		// here since "accept file changes" should not silently extend to "accept file deletion".
+		let permissionBridge: ReturnType<typeof createClaudePermissionBridge> | undefined;
 		if (request.mode === 'plan') {
 			args.push('--permission-mode', 'plan');
 		} else if (request.autonomy === 'approveForMe') {
 			args.push('--permission-mode', 'auto', '--permission-prompts', 'none');
+		} else if (request.autonomy === 'supervised' && this.permissionsService) {
+			// M7.3: a real pre-write, per-action pause-and-ask (what Kiro's own Supervised mode
+			// does), via `--permission-mode default` + a local MCP server exposing
+			// `permissionPromptToolName` — see `claudePermissionPromptServer.ts` for the bridge
+			// and its residual-verification caveat. If starting the bridge itself throws for any
+			// reason, fall back to the previous acceptEdits + post-hoc-review behavior rather than
+			// failing the whole turn over an approval-plumbing error.
+			try {
+				permissionBridge = createClaudePermissionBridge(this.permissionsService, message => {
+					onEvent({ type: 'status', content: vscode.l10n.t('[Permission bridge] {0}', message) });
+				});
+				args.push('--permission-mode', 'default', '--mcp-config', permissionBridge.mcpConfigPath, '--settings', permissionBridge.settingsJson);
+			} catch (err) {
+				permissionBridge = undefined;
+				onEvent({ type: 'status', content: vscode.l10n.t('Could not start the permission-prompt bridge ({0}); falling back to Accept File Changes behavior for this turn.', err instanceof Error ? err.message : String(err)) });
+				args.push('--permission-mode', 'acceptEdits', '--disallowedTools', 'Bash(rm *)');
+			}
 		} else {
-			// Supervised and Accept File Changes both apply edits via acceptEdits: a real
-			// pre-write, per-hunk pause-and-ask for Supervised (what Kiro's own Supervised mode
-			// does) needs a bidirectional --permission-prompt-tool bridge Tarot does not build yet
-			// (M3.8b/M3.9a) — `--permission-mode default` denies every edit outright with no host
-			// to answer, which is not "supervised", just broken. Until that bridge exists, Tarot's
-			// own post-hoc fs_write approval gate (reviewFileWritesForTurn) is what actually
-			// reviews: it shows a real Keep/Revert card for every file in Supervised, vs. only for
-			// explicit policy rules in Accept File Changes.
+			// Accept File Changes (and Supervised when no permission bridge dependency was wired
+			// in, e.g. the TD-42 contract tests): apply edits via acceptEdits. Tarot's own
+			// post-hoc fs_write approval gate (reviewFileWritesForTurn) is what actually reviews
+			// here — it shows a real Keep/Revert card for every file in Supervised, vs. only for
+			// explicit policy rules in Accept File Changes. `rm` is explicitly denied since
+			// "accept file changes" should not silently extend to "accept file deletion".
 			args.push('--permission-mode', 'acceptEdits', '--disallowedTools', 'Bash(rm *)');
 		}
 		let emittedText = false;
@@ -121,6 +148,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
 		} catch (err) {
 			onEvent({ type: 'error', content: err instanceof Error ? err.message : String(err) });
 		} finally {
+			permissionBridge?.dispose();
 			onEvent({ type: 'done' });
 		}
 	}
