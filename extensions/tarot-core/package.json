@@ -39,7 +39,8 @@
   "main": "./out/extension",
   "scripts": {
     "compile": "gulp compile-extension:tarot-core",
-    "watch": "gulp watch-extension:tarot-core"
+    "watch": "gulp watch-extension:tarot-core",
+    "test-e2e": "playwright test --config e2e/playwright.config.ts"
   },
   "contributes": {
     "themes": [
@@ -1829,6 +1830,7 @@
     ]
   },
   "devDependencies": {
+    "@playwright/test": "^1.61.1",
     "@types/node": "24.x"
   }
 }
