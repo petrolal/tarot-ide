@@ -76,6 +76,7 @@ import { GitHookTrigger, HookTrigger, isGitHookTrigger, normalizeTrigger } from 
 import { TarotMcpCatalogService } from './mcp/mcpCatalogService';
 import { McpDeferredOAuthManager, partitionReadyAndPendingMcpServers, TarotMcpConfigService } from './mcp/mcpConfigService';
 import { TarotPermissionsService } from './permissions/permissionsService';
+import { createAcpApprovalBridge } from './agents/permissionBridge';
 import { SAFE_MODE_ENV_VAR, setTarotSafeModeController, TarotSafeModeController } from './permissions/safeMode';
 import { TarotTrustService } from './permissions/trustService';
 import { TarotPowersService } from './powers/powersService';
@@ -243,19 +244,11 @@ export function activate(context: vscode.ExtensionContext): void {
 	const mcpOAuthManager = new McpDeferredOAuthManager(context.secrets);
 
 	const runtimeManager = new AgentRuntimeManager(context, outputChannel, {
-		evaluatePermission: async (toolName, params) => {
-			const lower = toolName.toLowerCase();
-			if (lower.includes('bash') || lower.includes('shell') || lower.includes('exec') || lower.includes('terminal')) {
-				const rawCmd = typeof params?.command === 'string' ? params.command : toolName;
-				const evalRes = await permissionsService.evaluateShellCommand(rawCmd, { headless: true });
-				return evalRes.decision.effect === 'evaluate' ? 'ask' : evalRes.decision.effect;
-			}
-			const cap = (lower.includes('write') || lower.includes('edit') || lower.includes('delete'))
-				? 'fs_write'
-				: (lower.includes('read') ? 'fs_read' : (lower.includes('mcp') ? 'mcp' : 'shell'));
-			const decision = await permissionsService.evaluate(cap, toolName, { headless: true });
-			return decision.effect === 'evaluate' ? 'ask' : decision.effect;
-		},
+		// M7.3: a real pre-write/pre-command approval bridge — ACP's `session/request_permission`
+		// is already async/awaited by `acpAdapter.ts`, so an ambiguous `ask` decision now shows
+		// the same blocking Allow/Deny prompt Tarot's own gated shell hooks use, instead of the
+		// old `{ headless: true }` evaluation silently turning every `ask` into a `deny`.
+		evaluatePermission: createAcpApprovalBridge(permissionsService),
 		getMcpServers: async cwd => {
 			if (!vscode.workspace.isTrusted) {
 				return [];

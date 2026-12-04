@@ -252,7 +252,12 @@ export class TarotPermissionsService implements vscode.Disposable {
 				const segmentsToRecord = result.ok
 					? result.segments.filter(s => s.decision.effect !== 'allow').map(s => s.segment.text)
 					: [command];
-				const allowed = await this.promptApproval(command, result.decision, segmentsToRecord);
+				const matchPatterns = segmentsToRecord.length > 0 ? [...new Set(segmentsToRecord)] : [command];
+				const allowed = await this.promptApproval(
+					'shell',
+					vscode.l10n.t('Run this shell command?\n\n{0}\n\n{1}', command, result.decision.reason ?? ''),
+					matchPatterns,
+				);
 				if (!allowed) {
 					return { kind: 'block', stderr: vscode.l10n.t('Denied by user.') };
 				}
@@ -261,23 +266,33 @@ export class TarotPermissionsService implements vscode.Disposable {
 		};
 	}
 
-	private async promptApproval(command: string, decision: PermissionDecision, segmentsToRecord: readonly string[]): Promise<boolean> {
+	/**
+	 * Shows a real, blocking Allow/Always Allow/Deny/Always Deny prompt and awaits the user's
+	 * click — Tarot's one interactive approval UI, used for its own gated shell hooks (`ask` →
+	 * here) and, from M7.3 on, for a BYOA CLI's own **pre-write** permission request when that
+	 * CLI exposes a real bridge for it (ACP `session/request_permission`;
+	 * `claude --permission-prompt-tool` via a local MCP server — see `acpApprovalBridge.ts` /
+	 * `claudePermissionPromptServer.ts`). `capability`/`matchPatterns` are only used for an
+	 * "Always" choice's saved rule, so callers outside `shell` pass whatever capability/pattern
+	 * makes sense for their own action (e.g. `fs_write` + the file's glob).
+	 */
+	async promptApproval(capability: Capability, description: string, matchPatterns: readonly string[]): Promise<boolean> {
 		const allowLabel = vscode.l10n.t('Allow');
 		const alwaysAllowLabel = vscode.l10n.t('Always Allow');
 		const denyLabel = vscode.l10n.t('Deny');
 		const alwaysDenyLabel = vscode.l10n.t('Always Deny');
 		const choice = await vscode.window.showWarningMessage(
-			vscode.l10n.t('Run this shell command?\n\n{0}\n\n{1}', command, decision.reason ?? ''),
+			description,
 			{ modal: true },
 			allowLabel, alwaysAllowLabel, denyLabel, alwaysDenyLabel,
 		);
-		const matchPatterns = segmentsToRecord.length > 0 ? [...new Set(segmentsToRecord)] : [command];
-		if (choice === alwaysAllowLabel) {
-			await this.recordDecision({ capability: 'shell', effect: 'allow', match: matchPatterns }, true);
+		const patterns = matchPatterns.length > 0 ? [...new Set(matchPatterns)] : undefined;
+		if (choice === alwaysAllowLabel && patterns) {
+			await this.recordDecision({ capability, effect: 'allow', match: patterns }, true);
 			return true;
 		}
-		if (choice === alwaysDenyLabel) {
-			await this.recordDecision({ capability: 'shell', effect: 'deny', match: matchPatterns }, true);
+		if (choice === alwaysDenyLabel && patterns) {
+			await this.recordDecision({ capability, effect: 'deny', match: patterns }, true);
 			return false;
 		}
 		return choice === allowLabel;
