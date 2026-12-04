@@ -35,19 +35,20 @@
 
 | CLI | Versão mínima testada | Versão validada | Flags críticas a confirmar | Status |
 | :--- | :---: | :---: | :--- | :---: |
-| `claude` | _preencher_ | _preencher_ | `--permission-mode acceptEdits/plan/auto`, `--permission-prompts none`, `--effort`, `--output-format stream-json` | 📋 |
-| `codex` | _preencher_ | _preencher_ | `exec --json --skip-git-repo-check`, `--sandbox workspace-write`, `--approve-for-me`, `--config model_reasoning_effort=` | 📋 |
-| `agy` | _preencher_ | _preencher_ | `--mode plan/accept-edits`, `--settings`, `--dangerously-skip-permissions`, `--print=`, `models` | 📋 |
-| ACP (`kiro-cli`, `opencode`, `goose`, …) | _preencher_ | _preencher_ | `session/request_permission`, `mcpServers` | 📋 |
+| `claude` | `2.1.329` | `2.1.329` | `--permission-mode acceptEdits/plan/auto`, `--permission-prompts none`, `--effort`, `--output-format stream-json`, `--disallowedTools` — todas presentes em `claude --help` nesta versão | 🚧 |
+| `codex` | — | **não instalado nesta máquina** | `exec --json --skip-git-repo-check`, `--sandbox workspace-write`, `--approve-for-me`, `--config model_reasoning_effort=` — confirmadas só contra a doc (`developers.openai.com/codex/*`), ver notas em [`codexAdapter.ts`](../extensions/tarot-core/src/agents/adapters/codexAdapter.ts), **não ao vivo** | 📋 |
+| `agy` | `1.5.13` | `1.5.13` | `--mode plan→accept-edits`, `--settings`, `--dangerously-skip-permissions`, `--print=`, `models`, `--effort`, `--output-format stream-json` — todas presentes em `agy --help` nesta versão | 🚧 |
+| ACP (`kiro-cli`, `opencode`, `goose`, …) | — | **nenhum cliente ACP instalado nesta máquina** | `session/request_permission`, `mcpServers` — implementado contra a spec ACP em [`acpAdapter.ts`](../extensions/tarot-core/src/agents/adapters/acpAdapter.ts), nunca exercido contra um binário real | 📋 |
 
-> Obter versões: `claude --version`, `codex --version`, `agy --version`. `detect()` deve avisar versão fora da matriz.
+> Obter versões: `claude --version`, `agy --version` (`codex`/ACP ainda não instalados em nenhuma máquina de dev conhecida). `detect()` deve avisar versão fora da matriz.
+> **Preenchido em 2026-12-04** a partir do ambiente de dev atual (apenas `claude` e `agy` disponíveis). `claude`/`agy` estão em 🚧 porque as flags foram confirmadas via `--help`, mas os *contract tests* (CLI fake por adapter + `TAROT_REAL_CLI=1`) de `TD-42` ainda não existem — ver §4. `codex` e os clientes ACP continuam 📋: nenhuma flag foi exercida contra um binário real; alguém com esses CLIs instalados precisa rodar `codex --version` / `<acp-cli> --version` e repetir a verificação de `--help` antes de fechar a linha.
 
 ---
 
 ## 4. Checklist de Estabilização (Fase S)
 
 - [ ] **TD-41 (P0) Smoke E2E real** — Playwright sobre Code OSS (skill `launch`) com `fake-cli.mjs` (stream-json): painel, prompt, Spec stepper, Focus Mode, workflow run, toggle de acessibilidade, 2 janelas. *Teria pego o freeze do `#####`.*
-- [ ] **TD-42 (P0) Contract tests dos adapters** — CLI fake por adapter + modo `TAROT_REAL_CLI=1` contra binários reais; flags não verificadas confirmadas ou removidas; matriz §3 preenchida.
+- [ ] **TD-42 (P0) Contract tests dos adapters** — CLI fake por adapter + modo `TAROT_REAL_CLI=1` contra binários reais; flags não verificadas confirmadas ou removidas; matriz §3 preenchida. *Matriz §3 preenchida parcialmente (2026-12-04): `claude` 2.1.329 e `agy` 1.5.13 confirmados via `--help` local; `codex` e ACP (`kiro-cli`/`opencode`/`goose`) continuam sem binário disponível para validar. Falta ainda: CLI fake por adapter + suíte `TAROT_REAL_CLI=1`.*
 - [ ] **TD-43 (P1) Perf do sync multi-janela** — `reconcileNow` relê só arquivos com `mtime/size` alterado; polling com backoff quando `fs.watch` ativo.
 - [ ] **TD-44 (P1) Higiene `.tarot/sessions/`** — `.sync-state.json`/`.lock` ignorados (auto `.gitignore`); sessões de outras janelas **não** viram abas automaticamente.
 - [ ] **TD-45 (P1) Leaks** — todo `setInterval`/`FileSystemWatcher`/listener em `context.subscriptions` + teste de dispose.
