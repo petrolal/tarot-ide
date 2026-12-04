@@ -102,4 +102,31 @@ describe('specs.markdownReview persistence (M7.2)', () => {
 			await fs.rm(tmpDir, { recursive: true, force: true });
 		}
 	});
+
+	it('auto-maintains a .gitignore covering the sidecar (mirrors TD-44 for .tarot/sessions/)', async () => {
+		const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-markdown-review-'));
+		try {
+			await addPendingReviewComment(tmpDir, makeComment());
+			const gitignore = await fs.readFile(path.join(tmpDir, '.gitignore'), 'utf8');
+			assert.match(gitignore, /^\.markdown-review-comments\.json$/m);
+		} finally {
+			await fs.rm(tmpDir, { recursive: true, force: true });
+		}
+	});
+
+	it('preserves an existing .gitignore\'s own entries and never duplicates the sidecar entry across repeat calls', async () => {
+		const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-markdown-review-'));
+		try {
+			await fs.writeFile(path.join(tmpDir, '.gitignore'), 'node_modules/\n', 'utf8');
+			await addPendingReviewComment(tmpDir, makeComment({ comment: 'First' }));
+			await addPendingReviewComment(tmpDir, makeComment({ comment: 'Second' }));
+
+			const gitignore = await fs.readFile(path.join(tmpDir, '.gitignore'), 'utf8');
+			assert.match(gitignore, /node_modules\//);
+			const occurrences = gitignore.split(/\r?\n/).filter(l => l === '.markdown-review-comments.json').length;
+			assert.equal(occurrences, 1);
+		} finally {
+			await fs.rm(tmpDir, { recursive: true, force: true });
+		}
+	});
 });

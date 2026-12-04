@@ -48,8 +48,32 @@ export function formatMarkdownReviewBatch(
 	);
 }
 
+const REVIEW_SIDECAR_FILENAME = '.markdown-review-comments.json';
+
 function reviewSidecarPath(specDir: string): string {
-	return path.join(specDir, '.markdown-review-comments.json');
+	return path.join(specDir, REVIEW_SIDECAR_FILENAME);
+}
+
+/**
+ * Idempotently ensures `<specDir>/.gitignore` covers the review-queue sidecar, mirroring
+ * TD-44's `sessionSync.ts::ensureSessionsGitignore()` for `.tarot/sessions/` — a Spec's own
+ * directory is meant to be committed (`requirements.md`/`design.md`/`tasks.md` are the actual
+ * Spec content), so without this the sidecar would show up as noise in `git status` for every
+ * Spec a user queues a review comment on.
+ */
+async function ensureMarkdownReviewGitignore(specDir: string): Promise<void> {
+	const gitignorePath = path.join(specDir, '.gitignore');
+	let existing = '';
+	try {
+		existing = await fs.readFile(gitignorePath, 'utf8');
+	} catch {
+		existing = '';
+	}
+	if (existing.split(/\r?\n/).includes(REVIEW_SIDECAR_FILENAME)) {
+		return;
+	}
+	const needsLeadingNewline = existing.length > 0 && !existing.endsWith('\n');
+	await fs.appendFile(gitignorePath, `${needsLeadingNewline ? '\n' : ''}${REVIEW_SIDECAR_FILENAME}\n`, 'utf8');
 }
 
 async function readAllPendingReviewComments(specDir: string): Promise<MarkdownReviewComment[]> {
@@ -75,6 +99,7 @@ export async function addPendingReviewComment(
 	const all = await readAllPendingReviewComments(specDir);
 	all.push({ ...comment, id: crypto.randomUUID() });
 	await fs.writeFile(reviewSidecarPath(specDir), JSON.stringify(all, null, 2), 'utf8');
+	await ensureMarkdownReviewGitignore(specDir);
 	return all;
 }
 
