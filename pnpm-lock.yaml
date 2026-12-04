@@ -1880,6 +1880,9 @@ importers:
 
   extensions/tarot-core:
     devDependencies:
+      '@playwright/test':
+        specifier: ^1.61.1
+        version: 1.61.1
       '@types/node':
         specifier: 24.x
         version: 24.13.2

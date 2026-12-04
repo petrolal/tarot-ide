@@ -1,0 +1,112 @@
+name: Tarot E2E
+
+# TD-41 (docs/STABILITY_CHECKLIST.md §4, Release Gate G1): the real smoke test that actually
+# launches Code OSS + tarot-core together and drives the UI with Playwright, against a fake
+# `claude` CLI (extensions/tarot-core/e2e/fixtures/fake-cli.mjs) — never a real CLI, never API
+# credits. extensions/tarot-core's own `node --test` suite only exercises the extension's
+# TypeScript in isolation; it cannot catch a renderer-level regression like the past
+# multi-window freeze this suite's multiWindow.spec.ts targets.
+#
+# Builds just enough to launch (client + tarot-core, not the full packaging/minify pipeline or
+# the other built-in extensions): see extensions/tarot-core/e2e/lib/launchCodeOss.ts for how
+# VSCODE_DEV=1 makes the unpackaged dev build loadable at all.
+
+on:
+  push:
+    branches: [tarot-main]
+    paths:
+      - 'extensions/tarot-core/**'
+      - 'src/vs/**'
+      - '.github/workflows/tarot-e2e.yml'
+  pull_request:
+    paths:
+      - 'extensions/tarot-core/**'
+      - 'src/vs/**'
+      - '.github/workflows/tarot-e2e.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tarot-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e-linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      npm_config_arch: x64
+      VSCODE_ARCH: x64
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' # the suite drives the built Electron app directly, not a Playwright browser
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Setup pnpm
+        uses: ./.github/actions/setup-pnpm
+
+      - name: Install system packages
+        uses: ./.github/actions/install-linux-packages
+
+      - name: Setup system services (X server for Electron)
+        run: |
+          set -e
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo cp build/azure-pipelines/linux/xvfb.init /etc/init.d/xvfb
+          sudo chmod +x /etc/init.d/xvfb
+          sudo update-rc.d xvfb defaults
+          sudo service xvfb start
+
+      - name: Install dependencies
+        run: |
+          set -e
+          for i in {1..5}; do
+            pnpm install --frozen-lockfile && break
+            if [ $i -eq 5 ]; then
+              echo "pnpm install failed too many times" >&2
+              exit 1
+            fi
+            echo "pnpm install failed $i, trying again..."
+          done
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Electron
+        uses: ./.github/actions/setup-electron
+        with:
+          arch: ${{ env.VSCODE_ARCH }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compile client
+        run: pnpm run compile-tarot
+
+      - name: Compile tarot-core extension
+        run: pnpm exec gulp compile-extension:tarot-core
+
+      - name: Run tarot-core unit tests
+        run: node --test "extensions/tarot-core/out/test/**/*.test.js"
+
+      - name: Run TD-41 E2E smoke suite
+        working-directory: extensions/tarot-core
+        run: pnpm run test-e2e
+        env:
+          DISPLAY: ':10'
+
+      - name: Publish E2E results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        continue-on-error: true
+        with:
+          name: tarot-e2e-results
+          path: .build/logs/tarot-e2e
+          if-no-files-found: ignore
