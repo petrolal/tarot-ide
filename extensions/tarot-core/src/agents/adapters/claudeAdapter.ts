@@ -81,16 +81,22 @@ export class ClaudeCodeAdapter implements AgentAdapter {
 			args.push('--permission-mode', 'auto', '--permission-prompts', 'none');
 		} else if (request.autonomy === 'supervised' && this.permissionsService) {
 			// M7.3: a real pre-write, per-action pause-and-ask (what Kiro's own Supervised mode
-			// does), via `--permission-mode default` + a local MCP server exposing
-			// `permissionPromptToolName` — see `claudePermissionPromptServer.ts` for the bridge
-			// and its residual-verification caveat. If starting the bridge itself throws for any
-			// reason, fall back to the previous acceptEdits + post-hoc-review behavior rather than
-			// failing the whole turn over an approval-plumbing error.
+			// does), via `--permission-mode default` + `--permission-prompt-tool` naming a local
+			// MCP server's one tool — a real, documented claude CLI flag (confirmed against
+			// code.claude.com/docs/en/cli-reference, 2026-12-04), not a guess — see
+			// `claudePermissionPromptServer.ts` for the bridge and its residual-verification
+			// caveat. If starting the bridge itself throws for any reason, fall back to the
+			// previous acceptEdits + post-hoc-review behavior rather than failing the whole turn
+			// over an approval-plumbing error.
 			try {
 				permissionBridge = createClaudePermissionBridge(this.permissionsService, message => {
 					onEvent({ type: 'status', content: vscode.l10n.t('[Permission bridge] {0}', message) });
 				});
-				args.push('--permission-mode', 'default', '--mcp-config', permissionBridge.mcpConfigPath, '--settings', permissionBridge.settingsJson);
+				args.push(
+					'--permission-mode', 'default',
+					'--mcp-config', permissionBridge.mcpConfigPath,
+					'--permission-prompt-tool', permissionBridge.permissionPromptToolName,
+				);
 			} catch (err) {
 				permissionBridge = undefined;
 				onEvent({ type: 'status', content: vscode.l10n.t('Could not start the permission-prompt bridge ({0}); falling back to Accept File Changes behavior for this turn.', err instanceof Error ? err.message : String(err)) });

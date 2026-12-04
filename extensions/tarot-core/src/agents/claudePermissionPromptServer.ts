@@ -13,10 +13,15 @@ import { PermissionDecisionSource, resolvePermissionRequest } from './permission
 /**
  * M7.3 — the `claude --permission-prompt-tool` half of the real pre-write approval bridge (the
  * ACP half is `permissionBridge.ts::createAcpApprovalBridge`). `claude` has no channel back into
- * this extension on its own; the documented way to intercept its permission decisions is to give
- * it an MCP server exposing one tool and point `settings.permissionPromptToolName` at it — claude
- * then calls that tool, as the MCP *client*, for every action its own `--permission-mode default`
- * would otherwise ask about, and waits for the tool's JSON result before proceeding.
+ * this extension on its own; the documented mechanism (confirmed 2026-12-04 against
+ * code.claude.com/docs/en/cli-reference — the flag table's own example:
+ * `claude -p --mcp-config ./mcp.json --permission-prompt-tool mcp__permissions__approve "query"`)
+ * is a real CLI flag, `--permission-prompt-tool <mcp__server__tool>`, naming an MCP tool claude
+ * calls, as the MCP *client*, for every action `--permission-mode default` would otherwise ask
+ * about — waiting for that tool's JSON result before proceeding. (An earlier version of this file
+ * guessed a `--settings '{"permissionPromptToolName": ...}'` route instead, based on the Agent
+ * SDK's in-process `canUseTool` option of the same name; `--permission-prompt-tool` is the real,
+ * documented CLI flag and is what's actually wired in `claudeAdapter.ts` now.)
  *
  * That MCP server has to be a real child process `claude` itself spawns over stdio (MCP's stdio
  * transport), so it can't call any `vscode` API directly. `createClaudePermissionBridge()` below
@@ -26,14 +31,16 @@ import { PermissionDecisionSource, resolvePermissionRequest } from './permission
  * socket to `resolvePermissionRequest()` — the exact same decide-then-maybe-prompt logic the ACP
  * bridge uses — on the other, so there is still only one place that ever shows the real approval UI.
  *
- * ⚠ Residual verification: `permissionPromptToolName` and the `{tool_name, input}` request /
- * `{behavior, updatedInput?, message?}` response shapes below follow Anthropic's documented
- * Claude Agent SDK "custom permission prompt" pattern (the same one `canUseTool` callbacks use),
- * not something confirmed live against a real `claude --permission-mode default` run in this
- * environment — that would need a `TAROT_REAL_CLI=1`-style run that actually spends API credits
- * to trigger a real permission request. If claude's actual behavior differs, this file and/or
- * `MCP_SERVER_SCRIPT` is what to fix; `claudeAdapter.ts` falls back to today's `acceptEdits`
- * behavior whenever this bridge fails to start, so a protocol mismatch degrades, not crashes.
+ * ⚠ Residual verification: the CLI flag itself and the `canUseTool` response shape
+ * (`{behavior: "allow", updatedInput}` / `{behavior: "deny", message}`) are confirmed from
+ * Anthropic's own docs; the exact `tools/call` *argument* shape an MCP permission-prompt tool
+ * receives (here assumed `{tool_name, input}`, the same field names `canUseTool` takes) is not
+ * documented for the MCP path specifically and is not confirmed live against a real
+ * `claude --permission-mode default` run in this environment — that would need a
+ * `TAROT_REAL_CLI=1`-style run that actually spends API credits to trigger a real permission
+ * request. If claude's actual argument shape differs, `MCP_SERVER_SCRIPT` below is what to fix;
+ * `claudeAdapter.ts` falls back to today's `acceptEdits` behavior whenever this bridge fails to
+ * start, so a protocol mismatch degrades, not crashes.
  */
 
 const MCP_SERVER_NAME = 'tarot-permission-bridge';
@@ -123,14 +130,15 @@ rl.on('line', rawLine => {
 
 export interface ClaudePermissionBridgeHandle {
 	readonly mcpConfigPath: string;
-	readonly settingsJson: string;
+	/** The exact value for `claude`'s `--permission-prompt-tool` flag. */
+	readonly permissionPromptToolName: string;
 	dispose(): void;
 }
 
 /**
  * Starts the extension-host side of the bridge for one `claude` run in Supervised mode: a Unix
  * socket listener plus a throwaway `--mcp-config` JSON pointing at a freshly-written copy of
- * `MCP_SERVER_SCRIPT`. Returns the exact `--mcp-config` path and `--settings` JSON fragment
+ * `MCP_SERVER_SCRIPT`. Returns the exact `--mcp-config` path and `--permission-prompt-tool` value
  * `claudeAdapter.ts` needs to add to its argv; `dispose()` tears down the socket and the temp dir.
  */
 export function createClaudePermissionBridge(
@@ -155,8 +163,11 @@ export function createClaudePermissionBridge(
 				try {
 					const parsed = JSON.parse(line) as { toolName?: string; input?: Record<string, unknown> };
 					const decision = await resolvePermissionRequest(permissionsService, parsed.toolName ?? 'unknown', parsed.input);
+					// `updatedInput` echoes the input back unchanged (Tarot never rewrites a tool
+					// call, only allows/denies it) — docs note that before v2.1.207, an allow result
+					// omitting it was rejected as a validation error and the call denied anyway.
 					const reply = decision === 'allow'
-						? { behavior: 'allow' }
+						? { behavior: 'allow', updatedInput: parsed.input ?? {} }
 						: { behavior: 'deny', message: 'Denied by the Tarot IDE permissions policy or the user.' };
 					socket.end(`${JSON.stringify(reply)}\n`);
 				} catch (err) {
@@ -186,7 +197,7 @@ export function createClaudePermissionBridge(
 	let disposed = false;
 	return {
 		mcpConfigPath,
-		settingsJson: JSON.stringify({ permissionPromptToolName: CLAUDE_PERMISSION_PROMPT_TOOL_NAME }),
+		permissionPromptToolName: CLAUDE_PERMISSION_PROMPT_TOOL_NAME,
 		dispose(): void {
 			if (disposed) {
 				return;

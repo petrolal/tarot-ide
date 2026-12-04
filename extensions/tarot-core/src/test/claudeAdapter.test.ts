@@ -74,7 +74,7 @@ describe('agents.adapters.ClaudeCodeAdapter (TD-42 contract tests)', () => {
 		}
 	});
 
-	it('M7.3: Supervised with a permissionsService uses --permission-mode default + a real --mcp-config/--settings bridge, never acceptEdits', async () => {
+	it('M7.3: Supervised with a permissionsService uses --permission-mode default + the real --permission-prompt-tool/--mcp-config bridge, never acceptEdits', async () => {
 		const scenario = setupFakeCliScenario();
 		try {
 			const adapter = new ClaudeCodeAdapter(() => FAKE_CLI_PATH, makeFakePermissionSource('allow'));
@@ -83,6 +83,7 @@ describe('agents.adapters.ClaudeCodeAdapter (TD-42 contract tests)', () => {
 			const argv = scenario.readCapturedArgv();
 			assert.ok(argv.includes('--permission-mode') && argv[argv.indexOf('--permission-mode') + 1] === 'default');
 			assert.ok(!argv.includes('acceptEdits'));
+			assert.ok(!argv.includes('--settings'), '--settings was an earlier, unconfirmed guess; the real claude CLI flag is --permission-prompt-tool');
 
 			// `run()` disposes the bridge (and its temp dir) in its own `finally`, which has
 			// already executed by the time `run()` resolves here — the bridge's own protocol
@@ -92,9 +93,8 @@ describe('agents.adapters.ClaudeCodeAdapter (TD-42 contract tests)', () => {
 			assert.match(mcpConfigPath, /mcp-config\.json$/);
 			assert.ok(!fs.existsSync(mcpConfigPath), 'the bridge temp dir should already be cleaned up once run() has resolved');
 
-			const settingsJson = argv[argv.indexOf('--settings') + 1];
-			const settings = JSON.parse(settingsJson) as { permissionPromptToolName: string };
-			assert.match(settings.permissionPromptToolName, /^mcp__.+__approve_tool_use$/);
+			const permissionPromptToolName = argv[argv.indexOf('--permission-prompt-tool') + 1];
+			assert.match(permissionPromptToolName, /^mcp__.+__approve_tool_use$/);
 		} finally {
 			scenario.cleanup();
 		}
@@ -188,7 +188,7 @@ describe('agents.adapters.ClaudeCodeAdapter (TD-42 contract tests)', () => {
 	it('TAROT_REAL_CLI=1: the real "claude --help" still documents every flag this adapter emits', async t => {
 		const result = await checkRealCliFlags('claude', [
 			'--permission-mode', '--permission-prompts', '--effort', '--output-format', '--disallowedTools', '--model',
-			'--mcp-config', '--settings',
+			'--mcp-config', '--permission-prompt-tool',
 		]);
 		if (!result.shouldRun) {
 			t.skip(result.skipReason);

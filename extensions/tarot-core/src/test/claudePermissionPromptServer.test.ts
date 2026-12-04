@@ -92,11 +92,10 @@ async function callToolOverStdio(scriptPath: string, env: Record<string, string>
 }
 
 describe('agents.claudePermissionPromptServer (M7.3)', () => {
-	it('settingsJson points permissionPromptToolName at the one tool mcp-config.json exposes', () => {
+	it('permissionPromptToolName (the --permission-prompt-tool value) points at the one tool mcp-config.json exposes', () => {
 		const bridge = createClaudePermissionBridge(makeFakeSource('allow'), () => undefined);
 		try {
-			const settings = JSON.parse(bridge.settingsJson) as { permissionPromptToolName: string };
-			assert.equal(settings.permissionPromptToolName, CLAUDE_PERMISSION_PROMPT_TOOL_NAME);
+			assert.equal(bridge.permissionPromptToolName, CLAUDE_PERMISSION_PROMPT_TOOL_NAME);
 
 			const config = JSON.parse(fs.readFileSync(bridge.mcpConfigPath, 'utf8')) as McpServerConfig;
 			const [serverName, serverDef] = Object.entries(config.mcpServers)[0];
