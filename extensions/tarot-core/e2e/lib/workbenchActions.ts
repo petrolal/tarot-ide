@@ -76,10 +76,24 @@ export async function runCommand(page: Page, commandTitle: string): Promise<void
 	await clickRowRobustly(page, row, 10_000);
 }
 
-/** Picks a QuickPick item by its (sub)string label, waiting for the list to be populated first. */
+/**
+ * Picks a QuickPick item by its (sub)string label.
+ *
+ * Types `labelSubstring` into the picker's own filter box first — exactly like `runCommand()`
+ * does for the command palette — instead of relying on whichever item VS Code highlights by
+ * default before any input. That default-highlighted item visually looks "focused" in the DOM,
+ * but accepting it via Enter without ever filtering reproducibly resolved `showQuickPick()` with
+ * `undefined` for the bundled-recipes picker in CI (2026-12-04): the command then returned early
+ * with no further prompt, and the test hung waiting for one. Filtering runs the picker through
+ * its normal, well-tested focus-sync path — the same one `runCommand()` already relies on
+ * successfully across every spec in this suite.
+ */
 export async function pickQuickPickItem(page: Page, labelSubstring: string): Promise<void> {
+	const input = page.locator('.quick-input-widget input');
+	await input.waitFor({ state: 'visible', timeout: 15_000 });
+	await input.type(labelSubstring);
 	const row = page.locator('.quick-input-list .monaco-list-row', { hasText: labelSubstring }).first();
-	await clickRowRobustly(page, row, 15_000);
+	await clickRowRobustly(page, row, 10_000);
 }
 
 /** Fills the active QuickInput text box (an `showInputBox`) and accepts it. */
