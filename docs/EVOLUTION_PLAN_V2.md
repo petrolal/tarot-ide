@@ -985,7 +985,7 @@ Oferecer um modo de renderização opt-in do Painel Agêntico e Focus Mode otimi
 | :--- | :--- | :---: | :--- | :--- |
 | **M7.1** | Spec Correctness / Property-Based Testing (CLI gera PBT; Tarot executa e exibe *shrunk counter-example*) | P1 | `specs/pbtService.ts`, `specs/specService.ts`, `commands/specCommands.ts` | 📋 Planejado |
 | **M7.2** | Markdown Review em Specs (botão *Review*, comentários por trecho, envio em lote) | P1 | `specs/specReview.ts`, `editors/` | 📋 Planejado |
-| **M7.3** | Aprovação pré-escrita real onde o CLI permite (ACP `request_permission`, `claude --permission-prompt-tool` via MCP local); demais CLIs mantêm gate pós-escrita *advisory* | P1 | `agents/permissionBridge.ts`, `agents/adapters/*.ts`, `permissions/policyEngine.ts` | 📋 Planejado |
+| **M7.3** | Aprovação pré-escrita real onde o CLI permite (ACP `request_permission`, `claude --permission-prompt-tool` via MCP local); demais CLIs mantêm gate pós-escrita *advisory* | P1 | `agents/permissionBridge.ts`, `agents/claudePermissionPromptServer.ts`, `agents/adapters/claudeAdapter.ts`, `permissions/permissionsService.ts`, `agents/types.ts` | ✅ Corrigido |
 | **M7.4** | Powers/Skills expandidos (≥ 20 Powers curados offline, importação por Git, *doctor*) — sem marketplace externo | P1 | `powers/`, `skills/` | 📋 Planejado |
 | **M7.5** | Comparador multi-CLI ("Run on all"): mesmo prompt em 2–3 CLIs em worktrees, diff lado a lado, aceitar um | P1 | `agents/multiRun.ts`, `git/worktreeManager.ts` | 📋 Planejado |
 | **M7.6** | Modo headless/CI (`tarot` CLI fino sobre `workflowEngine`/Specs; `ask` = `deny`) | P1 | `bin/tarot-cli.mts`, `workflows/` | 📋 Planejado |
@@ -994,7 +994,7 @@ Oferecer um modo de renderização opt-in do Painel Agêntico e Focus Mode otimi
 **Critérios de Aceite (DoD) por marco** (preencher marcando `[x]` com evidência ao concluir, como nos marcos `M6.x`):
 - [ ] **M7.1**: propriedades extraídas dos critérios EARS; teste PBT gerado pelo CLI escolhido executa com stack detectada; falha mostra contra-exemplo reduzido; PBT opcional por padrão.
 - [ ] **M7.2**: comentários persistidos por trecho; envio em lote gera prompt PT-BR estruturado; respeita Workspace Trust.
-- [ ] **M7.3**: edição pausa **antes** de gravar nos CLIs com canal bidirecional; fallback pós-escrita rotulado; sem bypass de `deny`.
+- [x] **M7.3**: edição pausa **antes** de gravar nos CLIs com canal bidirecional; fallback pós-escrita rotulado; sem bypass de `deny`. ✅ 2026-12-04 — ACP: `session/request_permission` resolve via `resolvePermissionRequest()` (nunca `headless`), mostrando o prompt real Allow/Deny quando a política diz `ask`. `claude` (Supervised): `--permission-mode default` + servidor MCP local descartável (`settings.permissionPromptToolName`), testado de ponta a ponta sem precisar do binário real. `codex`/`agy`: sem ponte, gate pós-escrita agora rotulado "Advisory" na UI (`FileWriteApprovalGate.enforcementKind`). Se a ponte do claude falhar ao iniciar, cai para `acceptEdits` — nunca falha o turno. **Residual**: protocolo exato do `permissionPromptToolName` do claude seguido pela doc pública do SDK, não confirmado ao vivo (exigiria gasto real de API) — ver a nota em `claudePermissionPromptServer.ts`.
 - [ ] **M7.4**: Powers só locais/Git do usuário (Seção 2c do `AGENTS.md`); `doctor` valida manifestos.
 - [ ] **M7.5**: ≥ 2 CLIs em worktrees isolados sem colisão; aceitar um descarta os demais; permissões herdadas.
 - [ ] **M7.6**: executa workflow sem UI; exit codes documentados; nenhuma ação `ask` aprovada implicitamente.
