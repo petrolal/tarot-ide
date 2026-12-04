@@ -70,6 +70,7 @@
 	"command.specs.generateFromSession.title": "Generate Spec from Active Session",
 	"command.specs.markdownReview.add.title": "Add Spec Markdown Review Comment",
 	"command.specs.markdownReview.send.title": "Send Queued Spec Review Comments to Agent",
+	"command.specs.markdownReview.clear.title": "Clear Spec Markdown Review Queue",
 	"command.steering.create.title": "New Steering File",
 	"command.steering.generate.title": "Generate Project Steering Documents",
 	"command.steering.importExternalRules.title": "Import External Rules (CLAUDE.md / Cursor / Windsurf) to Steering",

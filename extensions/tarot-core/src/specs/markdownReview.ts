@@ -3,7 +3,12 @@
  *  Licensed under the GNU General Public License v3.0 (GPL-3.0). See LICENSE and NOTICE.md.
  *--------------------------------------------------------------------------------------------*/
 
+import * as crypto from 'node:crypto';
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
+
 export interface MarkdownReviewComment {
+	readonly id: string;
 	readonly filePath: string;
 	readonly fileName: string;
 	readonly startLine: number;
@@ -41,4 +46,39 @@ export function formatMarkdownReviewBatch(
 		`Aplique todos os ${comments.length} comentários de revisão abaixo no documento \`${fileName}\`, mantendo consistência com a notação EARS e com os demais arquivos da Spec:\n\n` +
 		blocks.join('\n\n')
 	);
+}
+
+function reviewSidecarPath(specDir: string): string {
+	return path.join(specDir, '.markdown-review-comments.json');
+}
+
+async function readAllPendingReviewComments(specDir: string): Promise<MarkdownReviewComment[]> {
+	try {
+		const raw = await fs.readFile(reviewSidecarPath(specDir), 'utf8');
+		const parsed = JSON.parse(raw);
+		return Array.isArray(parsed) ? (parsed as MarkdownReviewComment[]) : [];
+	} catch {
+		return [];
+	}
+}
+
+/** Reads the review comments queued (and persisted across window reloads) for one Spec directory. */
+export async function readPendingReviewComments(specDir: string): Promise<MarkdownReviewComment[]> {
+	return readAllPendingReviewComments(specDir);
+}
+
+/** Queues one review comment on a Spec Markdown excerpt, persisted to `.markdown-review-comments.json` in `specDir`. */
+export async function addPendingReviewComment(
+	specDir: string,
+	comment: Omit<MarkdownReviewComment, 'id'>,
+): Promise<MarkdownReviewComment[]> {
+	const all = await readAllPendingReviewComments(specDir);
+	all.push({ ...comment, id: crypto.randomUUID() });
+	await fs.writeFile(reviewSidecarPath(specDir), JSON.stringify(all, null, 2), 'utf8');
+	return all;
+}
+
+/** Discards every queued review comment for a Spec directory (e.g. after sending the batch, or if the user opts out). */
+export async function clearPendingReviewComments(specDir: string): Promise<void> {
+	await fs.rm(reviewSidecarPath(specDir), { force: true });
 }

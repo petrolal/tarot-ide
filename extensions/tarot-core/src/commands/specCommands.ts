@@ -18,7 +18,13 @@ import {
 	formatEvidenceSummaryMarkdown,
 	truncateOutputExcerpt,
 } from '../specs/evidenceSummary';
-import { formatMarkdownReviewBatch, MarkdownReviewComment } from '../specs/markdownReview';
+import {
+	addPendingReviewComment,
+	clearPendingReviewComments,
+	formatMarkdownReviewBatch,
+	readPendingReviewComments,
+} from '../specs/markdownReview';
+import { SpecMarkdownReviewCodeLensProvider } from '../specs/markdownReviewCodeLensProvider';
 import { analyzeSpecDrift, buildDriftAgentPrompt, formatDriftReportMarkdown } from '../specs/specDriftCheck';
 import { SpecCreationKind, TarotSpecService } from '../specs/specService';
 import { readTaskCheckpoint } from '../specs/specTaskCheckpoints';
@@ -34,6 +40,7 @@ export interface SpecCommandsDeps {
 	readonly permissionsService: TarotPermissionsService;
 	readonly specsProvider: SpecsTreeProvider;
 	readonly specCodeLensProvider: SpecTaskCodeLensProvider;
+	readonly markdownReviewCodeLensProvider: SpecMarkdownReviewCodeLensProvider;
 	readonly agentPanelProvider: TarotAgentPanelProvider;
 	readonly ensureWorkspaceFolder: () => Promise<string | undefined>;
 }
@@ -68,8 +75,6 @@ async function resolveSpecDirFromUriOrPick(
 }
 
 export function registerSpecCommands(deps: SpecCommandsDeps): vscode.Disposable[] {
-	const pendingReviewComments: MarkdownReviewComment[] = [];
-
 	return [
 		vscode.commands.registerCommand('tarot.specs.create', async () => {
 			const root = await deps.ensureWorkspaceFolder();
@@ -312,8 +317,13 @@ export function registerSpecCommands(deps: SpecCommandsDeps): vscode.Disposable[
 				vscode.window.showWarningMessage(vscode.l10n.t('Open a Spec Markdown file (requirements.md, bugfix.md, or design.md) to add a review comment.'));
 				return;
 			}
+			if (!vscode.workspace.isTrusted) {
+				vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before queuing a Markdown Review comment.'));
+				return;
+			}
 			const filePath = editor.document.uri.fsPath;
 			const fileName = path.basename(filePath);
+			const specDir = path.dirname(filePath);
 			const selection = editor.selection;
 			const startLine = selection.start.line + 1;
 			const endLine = selection.end.line + 1;
@@ -321,16 +331,17 @@ export function registerSpecCommands(deps: SpecCommandsDeps): vscode.Disposable[
 				? editor.document.lineAt(selection.start.line).text.trim()
 				: editor.document.getText(selection).trim();
 
+			const existing = await readPendingReviewComments(specDir);
 			const comment = await vscode.window.showInputBox({
 				title: vscode.l10n.t('Markdown Review — {0}:L{1}', fileName, startLine),
-				prompt: vscode.l10n.t('Enter your review comment for this excerpt ({0} queued)', pendingReviewComments.length),
+				prompt: vscode.l10n.t('Enter your review comment for this excerpt ({0} queued)', existing.length),
 				placeHolder: vscode.l10n.t('e.g. Clarify timeout behavior on retry'),
 			});
 			if (!comment?.trim()) {
 				return;
 			}
 
-			pendingReviewComments.push({
+			const queued = await addPendingReviewComment(specDir, {
 				filePath,
 				fileName,
 				startLine,
@@ -338,18 +349,33 @@ export function registerSpecCommands(deps: SpecCommandsDeps): vscode.Disposable[
 				excerpt: excerpt || `(line ${startLine})`,
 				comment: comment.trim(),
 			});
+			deps.markdownReviewCodeLensProvider.refresh();
 
 			const action = await vscode.window.showInformationMessage(
-				vscode.l10n.t('Review comment added ({0} queued for {1}).', pendingReviewComments.length, fileName),
+				vscode.l10n.t('Review comment added ({0} queued for {1}).', queued.length, fileName),
 				vscode.l10n.t('Send All to Agent'),
 				vscode.l10n.t('Add More Later'),
 			);
 			if (action === vscode.l10n.t('Send All to Agent')) {
-				await vscode.commands.executeCommand('tarot.specs.markdownReview.send');
+				await vscode.commands.executeCommand('tarot.specs.markdownReview.send', editor.document.uri);
 			}
 		}),
 
-		vscode.commands.registerCommand('tarot.specs.markdownReview.send', async () => {
+		vscode.commands.registerCommand('tarot.specs.markdownReview.send', async (uri?: vscode.Uri) => {
+			const specDir = await resolveSpecDirFromUriOrPick(
+				uri,
+				deps.specService,
+				deps.ensureWorkspaceFolder,
+				vscode.l10n.t('Send Markdown Review — Pick Spec'),
+			);
+			if (!specDir) {
+				return;
+			}
+			if (!vscode.workspace.isTrusted) {
+				vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before sending Markdown Review comments to an agent.'));
+				return;
+			}
+			const pendingReviewComments = await readPendingReviewComments(specDir);
 			if (pendingReviewComments.length === 0) {
 				vscode.window.showInformationMessage(vscode.l10n.t('No queued Markdown review comments to send.'));
 				return;
@@ -357,11 +383,41 @@ export function registerSpecCommands(deps: SpecCommandsDeps): vscode.Disposable[
 			const fileName = pendingReviewComments[0].fileName;
 			const count = pendingReviewComments.length;
 			const prompt = formatMarkdownReviewBatch(fileName, pendingReviewComments);
-			pendingReviewComments.length = 0;
+			await clearPendingReviewComments(specDir);
+			deps.markdownReviewCodeLensProvider.refresh();
 			await deps.agentPanelProvider.runBatchPrompt(
 				prompt,
 				vscode.l10n.t('💬 Markdown Review ({0} comments on {1})', count, fileName),
 			);
+		}),
+
+		vscode.commands.registerCommand('tarot.specs.markdownReview.clear', async (uri?: vscode.Uri) => {
+			const specDir = await resolveSpecDirFromUriOrPick(
+				uri,
+				deps.specService,
+				deps.ensureWorkspaceFolder,
+				vscode.l10n.t('Clear Markdown Review Queue — Pick Spec'),
+			);
+			if (!specDir) {
+				return;
+			}
+			const pending = await readPendingReviewComments(specDir);
+			if (pending.length === 0) {
+				vscode.window.showInformationMessage(vscode.l10n.t('No queued Markdown review comments to clear.'));
+				return;
+			}
+			const confirmLabel = vscode.l10n.t('Discard {0} comment(s)', pending.length);
+			const choice = await vscode.window.showWarningMessage(
+				vscode.l10n.t('Discard every queued Markdown review comment for this Spec? This cannot be undone.'),
+				{ modal: true },
+				confirmLabel,
+			);
+			if (choice !== confirmLabel) {
+				return;
+			}
+			await clearPendingReviewComments(specDir);
+			deps.markdownReviewCodeLensProvider.refresh();
+			vscode.window.showInformationMessage(vscode.l10n.t('Markdown Review queue cleared.'));
 		}),
 
 		vscode.commands.registerCommand('tarot.specs.checkDrift', async (uri?: vscode.Uri) => {

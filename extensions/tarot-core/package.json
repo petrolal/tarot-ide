@@ -1163,6 +1163,11 @@
         "category": "Tarot IDE"
       },
       {
+        "command": "tarot.specs.markdownReview.clear",
+        "title": "%command.specs.markdownReview.clear.title%",
+        "category": "Tarot IDE"
+      },
+      {
         "command": "tarot.steering.create",
         "title": "%command.steering.create.title%",
         "category": "Tarot IDE",

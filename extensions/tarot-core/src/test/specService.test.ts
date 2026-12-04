@@ -40,6 +40,7 @@ describe('specService & M3.6.6 UX helpers', () => {
 		assert.equal(formatMarkdownReviewBatch('requirements.md', []), '');
 		const batch = formatMarkdownReviewBatch('requirements.md', [
 			{
+				id: 'c1',
 				filePath: '/repo/.tarot/specs/auth/requirements.md',
 				fileName: 'requirements.md',
 				startLine: 10,

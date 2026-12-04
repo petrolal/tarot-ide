@@ -82,6 +82,7 @@ import { TarotTrustService } from './permissions/trustService';
 import { TarotPowersService } from './powers/powersService';
 import { TarotScheduleService } from './schedule/scheduleService';
 import { TarotSkillsService } from './skills/skillsService';
+import { SpecMarkdownReviewCodeLensProvider } from './specs/markdownReviewCodeLensProvider';
 import { TarotSpecService } from './specs/specService';
 import { SpecTaskCodeLensProvider } from './specs/taskCodeLensProvider';
 import { SpecTaskDecorator } from './specs/taskDecorations';
@@ -299,6 +300,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	});
 	const fileHookQueue = new KeyedHookQueue(250);
 	const specCodeLensProvider = new SpecTaskCodeLensProvider();
+	const markdownReviewCodeLensProvider = new SpecMarkdownReviewCodeLensProvider();
 	const specTaskDecorator = new SpecTaskDecorator();
 
 	// Left Sidebar (Kiro-style) TreeViews
@@ -821,6 +823,7 @@ export function activate(context: vscode.ExtensionContext): void {
 		permissionsService,
 		specsProvider,
 		specCodeLensProvider,
+		markdownReviewCodeLensProvider,
 		agentPanelProvider,
 		ensureWorkspaceFolder,
 	});
@@ -909,6 +912,7 @@ export function activate(context: vscode.ExtensionContext): void {
 		focusModeManager,
 		agentPanelProvider,
 		specCodeLensProvider,
+		markdownReviewCodeLensProvider,
 		specTaskDecorator,
 		...powersAndSkillsCommands,
 		...crewCommands,
@@ -919,6 +923,10 @@ export function activate(context: vscode.ExtensionContext): void {
 		vscode.languages.registerCodeLensProvider(
 			{ language: 'markdown', pattern: '**/.tarot/specs/*/tasks.md' },
 			specCodeLensProvider,
+		),
+		vscode.languages.registerCodeLensProvider(
+			{ language: 'markdown', pattern: '**/.tarot/specs/*/*.md' },
+			markdownReviewCodeLensProvider,
 		),
 		vscode.window.registerTreeDataProvider('tarot.views.specs', specsProvider),
 		vscode.window.registerTreeDataProvider('tarot.views.hooks', hooksProvider),
