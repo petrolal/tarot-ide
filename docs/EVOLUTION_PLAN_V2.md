@@ -594,7 +594,7 @@ Evoluir o executor de ondas já existente (`src/specs/taskGraph.ts` + `src/specs
 
 ### Critérios de Aceite (DoD)
 - [x] `Run All Tasks` oferece execução concorrente das tarefas independentes dentro da mesma onda em worktrees isolados (reaproveitando `computeTaskWaves` de `taskGraph.ts`).
-- [ ] Falha em uma tarefa de uma onda interrompe apenas as tarefas dependentes dela, preservando resultados e diffs das tarefas independentes concluídas.
+- [x] Falha em uma tarefa de uma onda interrompe apenas as tarefas dependentes dela, preservando resultados e diffs das tarefas independentes concluídas. ✅ 2026-12-04 — `runTaskWaves` já pulava só os dependentes (`failedLabels`); faltava o teste que prova a preservação de resultados/checkpoints independentes (`taskRunner.test.ts`).
 
 ---
 

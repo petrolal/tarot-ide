@@ -170,4 +170,32 @@ describe('taskRunner', () => {
 		assert.equal(summary.results[0].error, 'boom');
 		assert.equal(summary.results[1].status, 'skipped');
 	});
+
+	it('a failure only skips its own dependents and preserves independent results and checkpoints (M6.16)', async () => {
+		const md = [
+			'# Tasks',
+			'- [ ] 1. Failing task',
+			'- [ ] 2. Independent task',
+			'- [ ] 3. Dependent of 1',
+			'  _Depends: 1_',
+			'- [ ] 4. Dependent of 2',
+			'  _Depends: 2_',
+		].join('\n');
+		const { tasks } = parseTasksMarkdown(md);
+
+		const summary = await runTaskWaves(tasks, async task => {
+			if (task.numberLabel === '1') {
+				return { ok: false, error: 'nope' };
+			}
+			return { ok: true, checkpointId: `cp-${task.numberLabel}` };
+		}, { concurrency: 2 });
+
+		const byLabel = new Map(summary.results.map(r => [r.task.numberLabel, r]));
+		assert.equal(byLabel.get('1')?.status, 'failed');
+		assert.equal(byLabel.get('2')?.status, 'succeeded');
+		assert.equal(byLabel.get('2')?.checkpointId, 'cp-2');
+		assert.equal(byLabel.get('3')?.status, 'skipped');
+		assert.equal(byLabel.get('4')?.status, 'succeeded');
+		assert.equal(byLabel.get('4')?.checkpointId, 'cp-4');
+	});
 });
