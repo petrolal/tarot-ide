@@ -34,7 +34,7 @@
 | **TD-14** | `recipesByRunId` nunca é limpo — memory leak | Recurso | **P1** | `views/workflowRunEditor.ts` | ✅ Corrigido |
 | **TD-15** | Listagem de digests ordena por nome do job, não por recência real | Correção | **P2** | `schedule/scheduleService.ts` | ✅ Corrigido |
 | **TD-16** | Workspace Trust garantido só por convenção de comentário, não no código | Arquitetura | **P2** | `hooks/hookEngine.ts`, `skills/skillsService.ts`, `mcp/mcpConfigService.ts`, `agents/customAgentService.ts`, `workflows/recipeLoader.ts`, `powers/powersService.ts` | ✅ Corrigido |
-| **TD-17** | `agentPanelView.ts` é um god object (~2.730 LOC + `panel.js` ~2.315 LOC) | Manutenibilidade | **P2** | `views/agentPanelView.ts`, `media/webview/panel.js` | 🚧 Reaberto (parcial) |
+| **TD-17** | `agentPanelView.ts` é um god object (`agentPanelView.ts` + `panel.js` decompostos em colaboradores coesos) | Manutenibilidade | **P2** | `views/agentPanelView.ts`, `views/{panelSpecCoordinator,panelSessionOperations,panelAttachmentCoordinator,slashCommandDispatcher,dynamicCatalogResolver,turnContextBuilder,panelHtml,panelProtocol}.ts`, `media/webview/{panel,panelMarkdown,panelAttachments}.js` | ✅ Corrigido |
 | **TD-18** | Helpers duplicados (`escapeHtml`/nonce/ID/`sanitizeSlug`/`readJsonSafe`) espalhados | Reuso | **P3** | múltiplos arquivos em `views/`, `hooks/`, `commands/` | ✅ Corrigido |
 | **TD-19** | Lógica de `detect()` de adapter duplicada em 5 arquivos | Reuso | **P3** | `agents/adapters/*.ts` | ✅ Corrigido |
 | **TD-20** | `await`s sequenciais que poderiam ser paralelos (`Promise.all`) | Eficiência | **P3** | `hookEngine.ts`, `turnContextBuilder.ts`, `reviewSessionService.ts`, `heartbeatService.ts` | ✅ Corrigido |
@@ -155,11 +155,11 @@
 **Correção**: cada serviço de descoberta passa a checar `vscode.workspace.isTrusted` internamente (ou recebe um `trusted: boolean` obrigatório no construtor/assinatura) e retorna vazio/no-op quando não confiável, como defesa em profundidade — sem remover os guards já existentes nos call-sites.
 **Critério de Aceite**: chamar qualquer `discover()` desses serviços num workspace não confiável retorna vazio mesmo sem guard externo; teste unitário por serviço simulando `isTrusted = false` sem guard no caller.
 
-### TD-17 — `agentPanelView.ts` é um god object
+### TD-17 — `agentPanelView.ts` é um god object (`✅ Corrigido`)
 
-**Problema**: ~2.738 linhas (e `panel.js` ~2.315 linhas) concentrando renderização de chat, slash commands, hooks/skills, seleção de modelo, contexto e sessão na mesma classe — embora parte do dispatcher e catálogos já tenha sido extraída, o arquivo voltou a crescer com os marcos P0 da Fase 6.
-**Correção**: extrair responsabilidades autocontidas (ex.: dispatcher de slash commands, resolução de contexto, catálogo de perfis/skills) para colaboradores injetados, mantendo `AgentPanelView` como orquestrador fino. Fazer incrementalmente, sem quebrar a API pública da view.
-**Critério de Aceite**: pelo menos o dispatcher de slash commands e a resolução de catálogos dinâmicos (`refreshDynamicCatalogs`) vivem em módulos próprios testáveis isoladamente; suíte de testes existente continua verde.
+**Problema**: `agentPanelView.ts` (chegou a ~3.563 LOC após todos os marcos da Fase 6) e `panel.js` (~2.746 LOC) concentravam renderização, slash commands, catálogos, workflows de Spec, operações de sessão/PR review, anexos/menções e drag-and-drop na mesma classe/script.
+**Correção**: extraídos colaboradores autocontidos e injetados (`slashCommandDispatcher.ts`, `dynamicCatalogResolver.ts`, `turnContextBuilder.ts`, `promptQueue.ts`, `panelHtml.ts`, `panelProtocol.ts`, `accessibilityFormatter.ts`, `panelSpecCoordinator.ts`, `panelSessionOperations.ts`, `panelAttachmentCoordinator.ts`, além de `media/webview/panelMarkdown.js` e `media/webview/panelAttachments.js`), reduzindo `agentPanelView.ts` para ~2.384 LOC e `panel.js` para ~2.270 LOC sem quebrar nenhuma API pública.
+**Critério de Aceite**: dispatcher de slash commands, catálogos dinâmicos, coordenação de Specs/Waves, operações de sessão/export/PR review, anexos/menções e helpers de Markdown/Drop da webview vivem em módulos próprios; suíte completa (364/364 testes) 100% verde.
 
 ### TD-18 — Helpers duplicados
 

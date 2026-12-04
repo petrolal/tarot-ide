@@ -7,7 +7,6 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { BUILT_IN_AGENT_PROFILES, CustomAgentProfile, TarotCustomAgentService } from '../agents/customAgentService';
-import { execSimple, resolveBinaryPath } from '../agents/processRunner';
 import { AgentRuntimeManager } from '../agents/runtimeManager';
 import { ActiveSessionRunDescriptor, checkSessionConcurrency } from '../agents/sessionConcurrency';
 import { TarotSessionStore } from '../agents/sessionStore';
@@ -18,9 +17,7 @@ import {
 	AttachedContext,
 	AutonomyMode,
 	FileWriteApprovalGate,
-	PrReviewFinding,
 	ReasoningEffort,
-	SpecApprovalGate,
 	TaskProgressCard,
 	TurnUsageTelemetry,
 } from '../agents/types';
@@ -41,36 +38,15 @@ import {
 	buildAutoActiveFileChip,
 } from '../context/activeFileContext';
 import {
-	compactConversationMessages,
 	computeContextMeter,
 	estimateTurnCostUsd,
-	formatSessionExportBundle,
-	formatSessionExportMarkdown,
 	shouldAutoSummarizeSession,
 } from '../context/compactionService';
 import { resolveContextProvider } from '../context/contextProviders';
-import { ImageAttachmentPayload, saveBinaryAttachment, saveImageAttachment } from '../context/imageAttachmentService';
-import {
-	InlineMentionItem,
-	InlineMentionKind,
-	isExcludedMentionPath,
-	scanWorkspaceMentionCandidates,
-	searchMentionCandidates,
-} from '../context/inlineMentionService';
-import { createSessionZipBufferAsync, SessionZipBinaryAttachment } from '../context/zipExporter';
-import { isPathInsideRoot } from '../checkpoints/pathGuard';
+import { ImageAttachmentPayload } from '../context/imageAttachmentService';
+import { InlineMentionItem, InlineMentionKind } from '../context/inlineMentionService';
 import { ChangedFileInfo, TarotGitReviewService } from '../git/gitReviewService';
-import {
-	buildAutofixPrompt,
-	buildPrReviewPrompt,
-	filterFindingsAgainstLocalHunks,
-	formatLocalReviewDiffText,
-	formatPrReviewReportMarkdown,
-	parseAgentFindingsResponse,
-	PrReviewSource,
-	ReviewFileHunkContext,
-} from '../review/prReviewAgent';
-import { TarotWorktree, TarotWorktreeManager } from '../git/worktreeManager';
+import { TarotWorktreeManager } from '../git/worktreeManager';
 import { runHooksForTrigger, selectHooksForTrigger, TarotHookEngine } from '../hooks/hookEngine';
 import { runHookCommand } from '../hooks/hookRunner';
 import { HookDefinition } from '../hooks/hookTypes';
@@ -79,17 +55,15 @@ import { TarotPermissionsService } from '../permissions/permissionsService';
 import { describeAdvisoryTranslation, getEnforcementKind } from '../permissions/policyEngine';
 import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { TarotPowersService } from '../powers/powersService';
-import { buildRewindActionChoices, buildRewindTurns, parseRewindTurnArg, RewindTurn } from './rewindModel';
 import { TarotSkillsService } from '../skills/skillsService';
-import { SpecCreationKind, SpecPhase, TarotSpecService } from '../specs/specService';
-import { mergeTasksMarkdown } from '../specs/specSync';
-import { computeTaskCheckpointKey, recordTaskCheckpoint } from '../specs/specTaskCheckpoints';
-import { markTaskCompletedInFile, SpecTask } from '../specs/taskParser';
-import { formatWaveSummaryMarkdown, runTaskWaves, TaskExecutionOutcome } from '../specs/taskRunner';
+import { SpecCreationKind, TarotSpecService } from '../specs/specService';
 import { TarotSteeringService } from '../steering/steeringService';
 import { ManualSteeringCommand, resolveDynamicCatalogs } from './dynamicCatalogResolver';
+import { TarotPanelAttachmentCoordinator } from './panelAttachmentCoordinator';
 import { buildAgentPanelHtml } from './panelHtml';
 import { isWebviewIncomingMessage, WebviewIncomingMessage } from './panelProtocol';
+import { TarotPanelSessionOperations } from './panelSessionOperations';
+import { PanelRunPromptOptions, TarotPanelSpecCoordinator } from './panelSpecCoordinator';
 import { PromptQueueStore } from './promptQueue';
 import { dispatchSlashCommand } from './slashCommandDispatcher';
 import { assembleTurnSystemContext } from './turnContextBuilder';
@@ -127,7 +101,9 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	private readonly queuedHookPrompts: string[] = [];
 	private readonly promptQueue = new PromptQueueStore();
 	private readonly turnDiscoveryCache = new TurnDiscoveryCache();
-	private mentionScanCache: { root: string; trusted: boolean; at: number; items: InlineMentionItem[] } | undefined;
+	private readonly specCoordinator: TarotPanelSpecCoordinator;
+	private readonly sessionOps: TarotPanelSessionOperations;
+	private readonly attachmentCoordinator: TarotPanelAttachmentCoordinator;
 	private reviewSessionService: TarotReviewSessionService | undefined;
 	private lastActiveFileEditor: vscode.TextEditor | undefined;
 	private autoContextDismissedForPath: string | undefined;
@@ -178,6 +154,57 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		private readonly mcpOAuthManager?: McpDeferredOAuthManager,
 	) {
 		this.runGatedHookCommand = this.permissionsService.createGatedRunCommand(this.outputChannel);
+		this.specCoordinator = new TarotPanelSpecCoordinator({
+			runtimeManager: this.runtimeManager,
+			sessionStore: this.sessionStore,
+			checkpointService: this.checkpointService,
+			specService: this.specService,
+			hookEngine: this.hookEngine,
+			permissionsService: this.permissionsService,
+			worktreeManager: this.worktreeManager,
+			outputChannel: this.outputChannel,
+			runGatedHookCommand: this.runGatedHookCommand,
+			getMode: () => this.mode,
+			setModeState: mode => { this.mode = mode; },
+			setMode: mode => this.setMode(mode),
+			getAutonomy: () => this.autonomy,
+			getSelectedModel: () => this.selectedModel,
+			getSelectedEffort: () => this.selectedEffort,
+			focusChatSurface: () => this.focusChatSurface(),
+			postState: () => this.postState(),
+			refreshChangedFiles: () => this.refreshChangedFiles(),
+			runPrompt: (prompt, opts) => this.runPrompt(prompt, opts),
+			enqueueHookPrompt: prompt => { this.queuedHookPrompts.push(prompt); },
+			drainQueuedHookPrompts: () => this.drainQueuedHookPrompts(),
+			logHookWarnings: warnings => this.logHookWarnings(warnings),
+		});
+		this.sessionOps = new TarotPanelSessionOperations({
+			runtimeManager: this.runtimeManager,
+			sessionStore: this.sessionStore,
+			checkpointService: this.checkpointService,
+			gitReviewService: this.gitReviewService,
+			hookEngine: this.hookEngine,
+			outputChannel: this.outputChannel,
+			runGatedHookCommand: this.runGatedHookCommand,
+			getReviewSessionService: () => this.reviewSessionService,
+			getMode: () => this.mode,
+			setModeState: mode => { this.mode = mode; },
+			getAutonomy: () => this.autonomy,
+			setAutonomyState: autonomy => { this.autonomy = autonomy; },
+			isSessionRunning: id => this.isSessionRunning(id),
+			resolveSessionCwd: s => this.resolveSessionCwd(s),
+			clearAttachments: () => { this.attachments = []; },
+			addAttachment: att => this.addAttachment(att),
+			focusChatSurface: () => this.focusChatSurface(),
+			postState: () => this.postState(),
+			refreshChangedFiles: () => this.refreshChangedFiles(),
+			runPrompt: (prompt, opts) => this.runPrompt(prompt, opts),
+			logHookWarnings: warnings => this.logHookWarnings(warnings),
+		});
+		this.attachmentCoordinator = new TarotPanelAttachmentCoordinator({
+			addAttachment: att => this.addAttachment(att),
+			resolveActiveFileEditor: () => this.resolveActiveFileEditor(),
+		});
 		// Restores the last model/effort the user picked (falls back to the 'auto' field
 		// initializer above when nothing was saved yet, same pattern as
 		// `runtimeManager.ts`'s ACTIVE_AGENT_STATE_KEY).
@@ -582,93 +609,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	 * truncate conversation to before that turn).
 	 */
 	async rewindActiveSession(turnArg?: string): Promise<void> {
-		const activeAgent = await this.runtimeManager.getActiveAgentId();
-		const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
-		if (this.runningSessions.has(session.id)) {
-			void vscode.window.showWarningMessage(vscode.l10n.t('Cannot rewind while the agent is still running in this session. Stop the current turn first.'));
-			return;
-		}
-		const turns = buildRewindTurns(session.messages);
-		if (turns.length === 0) {
-			void vscode.window.showInformationMessage(vscode.l10n.t('No previous turns available to rewind in this session.'));
-			return;
-		}
-
-		let selectedTurn: RewindTurn | undefined = parseRewindTurnArg(turnArg, turns);
-		if (!selectedTurn) {
-			const pickItems = turns.map(turn => {
-				const statusBadge = turn.checkpointId
-					? vscode.l10n.t('$(archive) Checkpoint available')
-					: vscode.l10n.t('$(comment) Conversation only');
-				const detailParts = [turn.formattedTime];
-				if (turn.changedFilesCount > 0) {
-					detailParts.push(vscode.l10n.t('{0} file(s) changed', turn.changedFilesCount));
-				}
-				if (turn.assistantPreview) {
-					detailParts.push(turn.assistantPreview);
-				}
-				return {
-					label: vscode.l10n.t('$(history) Turn {0}: {1}', turn.turnNumber, turn.summary),
-					description: statusBadge,
-					detail: detailParts.join(' · '),
-					turn,
-				};
-			});
-			const picked = await vscode.window.showQuickPick(pickItems, {
-				title: vscode.l10n.t('Tarot IDE — Rewind Session'),
-				placeHolder: vscode.l10n.t('Select a turn to rewind or fork from'),
-				matchOnDescription: true,
-				matchOnDetail: true,
-			});
-			if (!picked) {
-				return;
-			}
-			selectedTurn = picked.turn;
-		}
-
-		const cwd = this.resolveSessionCwd(session);
-		const choices = buildRewindActionChoices(selectedTurn, Boolean(cwd));
-		const actionItems = choices.map(choice => choice.kind === 'restore'
-			? {
-				label: vscode.l10n.t('$(discard) Restore Checkpoint + Rewind'),
-				description: vscode.l10n.t('Revert workspace files and truncate conversation to before Turn {0}', selectedTurn.turnNumber),
-				action: 'restore' as const,
-			}
-			: {
-				label: vscode.l10n.t('$(repo-forked) Fork Conversation'),
-				description: vscode.l10n.t('Start a new session from Turn {0} without touching files', selectedTurn.turnNumber),
-				action: 'fork' as const,
-			},
-		);
-
-		const actionPick = await vscode.window.showQuickPick(actionItems, {
-			title: vscode.l10n.t('Tarot IDE — Turn {0} ({1})', selectedTurn.turnNumber, selectedTurn.formattedTime),
-			placeHolder: vscode.l10n.t('Choose rewind action'),
-		});
-		if (!actionPick) {
-			return;
-		}
-
-		if (actionPick.action === 'fork') {
-			await this.sessionStore.forkSession(session, selectedTurn.forkUpToMessageId);
-			this.attachments = [];
-			this.postState();
-			void vscode.window.showInformationMessage(vscode.l10n.t('Forked session from Turn {0}.', selectedTurn.turnNumber));
-			return;
-		}
-
-		if (selectedTurn.checkpointId && cwd) {
-			const restored = await this.checkpointService.restoreCheckpoint(cwd, session.id, selectedTurn.checkpointId);
-			if (restored) {
-				await this.sessionStore.truncateBeforeCheckpoint(session, selectedTurn.checkpointId);
-				if (this.reviewSessionService?.getActiveSessionInfo()?.sessionId === session.id) {
-					await this.reviewSessionService.markResolvedExternally();
-				}
-				await this.refreshChangedFiles();
-				this.postState();
-				void vscode.window.showInformationMessage(vscode.l10n.t('Rewound session and restored files to before Turn {0}.', selectedTurn.turnNumber));
-			}
-		}
+		return this.sessionOps.rewindActiveSession(turnArg);
 	}
 
 	async attachSelectionAndFocus(newSession = false): Promise<void> {
@@ -724,145 +665,15 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	}
 
 	async openSessionHistory(): Promise<void> {
-		if (!vscode.workspace.isTrusted) {
-			vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before browsing saved session history.'));
-			return;
-		}
-		const persisted = await this.sessionStore.listPersistedSessions();
-		if (persisted.length === 0) {
-			vscode.window.showInformationMessage(vscode.l10n.t('No saved sessions found in .tarot/sessions/.'));
-			return;
-		}
-		const picked = await vscode.window.showQuickPick(
-			persisted.map(s => ({
-				label: s.title || s.id,
-				description: `${s.activeAgentId} · ${s.mode} · ${s.messages.length} msgs`,
-				detail: `${s.id} · ${new Date(s.updatedAt).toLocaleString()}`,
-				session: s,
-			})),
-			{
-				title: vscode.l10n.t('Tarot Session History (.tarot/sessions/)'),
-				placeHolder: vscode.l10n.t('Search sessions by title, agent or mode...'),
-				matchOnDescription: true,
-				matchOnDetail: true,
-			},
-		);
-		if (!picked) {
-			return;
-		}
-		const openLabel = vscode.l10n.t('Open Session');
-		const deleteLabel = vscode.l10n.t('Delete');
-		const action = await vscode.window.showQuickPick(
-			[
-				{ label: openLabel, action: 'open' as const },
-				{ label: deleteLabel, action: 'delete' as const },
-			],
-			{ title: picked.session.title || picked.session.id },
-		);
-		if (!action) {
-			return;
-		}
-		if (action.action === 'delete') {
-			await this.sessionStore.deletePersistedSession(picked.session.id);
-			if (this.sessionStore.listSessions().some(s => s.id === picked.session.id)) {
-				this.sessionStore.closeSession(picked.session.id, this.runtimeManager.getActiveAgentId());
-			}
-			this.postState();
-			vscode.window.showInformationMessage(vscode.l10n.t('Deleted session "{0}".', picked.session.title));
-			return;
-		}
-		const opened = this.sessionStore.openPersistedSession(picked.session);
-		this.mode = opened.mode;
-		this.autonomy = opened.autonomy;
-		this.postState();
-		await this.focusChatSurface();
+		return this.sessionOps.openSessionHistory();
 	}
 
 	async exportActiveSession(): Promise<void> {
-		const session = this.sessionStore.getActiveSession(this.runtimeManager.getActiveAgentId(), this.mode, this.autonomy);
-		const fmt = await vscode.window.showQuickPick(
-			[
-				{ label: vscode.l10n.t('Portable Archive (.zip)'), description: vscode.l10n.t('Transcript, JSON bundle, diffs and attachments'), format: 'zip' as const },
-				{ label: vscode.l10n.t('Markdown (.md)'), format: 'md' as const },
-				{ label: vscode.l10n.t('Structured Bundle (session.json + messages.jsonl)'), format: 'jsonl' as const },
-			],
-			{ title: vscode.l10n.t('Export Chat Session') },
-		);
-		if (!fmt) {
-			return;
-		}
-		if (fmt.format === 'zip') {
-			await this.exportActiveSessionAsZip();
-			return;
-		}
-		if (fmt.format === 'md') {
-			const uri = await vscode.window.showSaveDialog({
-				defaultUri: vscode.Uri.file(`${session.id}.md`),
-				filters: { Markdown: ['md'] },
-			});
-			if (!uri) {
-				return;
-			}
-			await fs.writeFile(uri.fsPath, formatSessionExportMarkdown(session), 'utf8');
-			vscode.window.showInformationMessage(vscode.l10n.t('Exported session to {0}.', path.basename(uri.fsPath)));
-			return;
-		}
-		const folders = await vscode.window.showOpenDialog({
-			canSelectFiles: false,
-			canSelectFolders: true,
-			canSelectMany: false,
-			openLabel: vscode.l10n.t('Export Bundle Into Folder'),
-		});
-		if (!folders?.[0]) {
-			return;
-		}
-		const outDir = path.join(folders[0].fsPath, session.id);
-		await fs.mkdir(outDir, { recursive: true });
-		const bundle = formatSessionExportBundle(session);
-		await fs.writeFile(path.join(outDir, 'session.json'), bundle.sessionJson, 'utf8');
-		await fs.writeFile(path.join(outDir, 'messages.jsonl'), bundle.messagesJsonl, 'utf8');
-		vscode.window.showInformationMessage(vscode.l10n.t('Exported session.json and messages.jsonl to {0}.', outDir));
+		return this.sessionOps.exportActiveSession();
 	}
 
 	async exportActiveSessionAsZip(): Promise<void> {
-		const session = this.sessionStore.getActiveSession(this.runtimeManager.getActiveAgentId(), this.mode, this.autonomy);
-		const uri = await vscode.window.showSaveDialog({
-			defaultUri: vscode.Uri.file(`${session.id}.zip`),
-			filters: { 'ZIP Archive': ['zip'] },
-		});
-		if (!uri) {
-			return;
-		}
-		const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-		const binaryAttachments: SessionZipBinaryAttachment[] = [];
-		if (cwd) {
-			const seenPaths = new Set<string>();
-			for (const msg of session.messages) {
-				for (const att of msg.attachments ?? []) {
-					if (!att.path || seenPaths.has(att.path)) {
-						continue;
-					}
-					if (!isPathInsideRoot(att.path, cwd)) {
-						continue;
-					}
-					seenPaths.add(att.path);
-					try {
-						const stat = await fs.stat(att.path);
-						if (stat.isFile() && stat.size <= 5 * 1024 * 1024) {
-							binaryAttachments.push({
-								fileName: path.basename(att.path),
-								data: await fs.readFile(att.path),
-							});
-						}
-					} catch {
-						// Best-effort attachment inclusion
-					}
-				}
-			}
-		}
-		const zipBuffer = await createSessionZipBufferAsync(session, { binaryAttachments });
-		await fs.writeFile(uri.fsPath, zipBuffer);
-		vscode.window.showInformationMessage(vscode.l10n.t('Exported portable session archive to {0}.', path.basename(uri.fsPath)));
+		return this.sessionOps.exportActiveSessionAsZip();
 	}
 
 	async compactActiveSession(
@@ -870,249 +681,19 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		guidance?: string,
 		trigger?: 'auto-threshold' | 'auto-idle' | 'manual',
 	): Promise<boolean> {
-		const session = this.sessionStore.getActiveSession(this.runtimeManager.getActiveAgentId(), this.mode, this.autonomy);
-		const cfg = vscode.workspace.getConfiguration('tarot.compaction');
-		const excludeMessages = cfg.get<number>('excludeMessages', 4);
-		if (session.messages.length <= excludeMessages + 1) {
-			if (interactive) {
-				vscode.window.showInformationMessage(vscode.l10n.t('Session is too short to compact (keeping the last {0} messages).', excludeMessages));
-			}
-			return false;
-		}
-
-		const trimmedGuidance = guidance?.trim() || undefined;
-		if (interactive) {
-			const compactLabel = vscode.l10n.t('Compact Now');
-			const exportFirstLabel = vscode.l10n.t('Export Chat First');
-			const promptMsg = trimmedGuidance
-				? vscode.l10n.t('Compaction summarizes earlier messages with Guided Focus ("{0}") and cannot be undone. Export the chat first?', trimmedGuidance)
-				: vscode.l10n.t('Compaction summarizes earlier messages and cannot be undone. Export the chat first?');
-			const choice = await vscode.window.showWarningMessage(
-				promptMsg,
-				{ modal: true },
-				compactLabel,
-				exportFirstLabel,
-			);
-			if (!choice) {
-				return false;
-			}
-			if (choice === exportFirstLabel) {
-				await this.exportActiveSession();
-			}
-		}
-
-		const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd();
-		const hooks = vscode.workspace.isTrusted ? await this.hookEngine.discover(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath, true) : [];
-		if (hooks.length > 0) {
-			const pre = await runHooksForTrigger(hooks, 'PreCompaction', { cwd, session_id: session.id }, { runCommand: this.runGatedHookCommand });
-			this.logHookWarnings(pre.warnings);
-			if (pre.blocked) {
-				vscode.window.showWarningMessage(vscode.l10n.t('Compaction cancelled by hook "{0}": {1}', pre.blockedBy?.name ?? '?', pre.blockReason ?? ''));
-				return false;
-			}
-		}
-
-		let postContext: string | undefined;
-		if (hooks.length > 0) {
-			const post = await runHooksForTrigger(hooks, 'PostCompaction', { cwd, session_id: session.id }, { runCommand: this.runGatedHookCommand });
-			this.logHookWarnings(post.warnings);
-			if (post.contextAppend.length > 0) {
-				postContext = post.contextAppend.join('\n\n');
-			}
-		}
-
-		const effectiveTrigger = trigger ?? (interactive ? 'manual' : 'auto-threshold');
-		const result = compactConversationMessages(session.messages, {
-			excludeMessages,
-			postCompactionContext: postContext,
-			guidance: trimmedGuidance,
-			trigger: effectiveTrigger,
-		});
-		if (!result.compacted) {
-			return false;
-		}
-		session.messages = result.messages;
-		await this.sessionStore.saveSession(session);
-		this.postState();
-		this.outputChannel.appendLine(`[Compaction] Compacted ${result.removedCount} message(s) in ${session.id}${trimmedGuidance ? ` (Guided Focus: ${trimmedGuidance})` : ''}.`);
-		if (interactive) {
-			vscode.window.showInformationMessage(
-				trimmedGuidance
-					? vscode.l10n.t('Compacted {0} earlier message(s) with Guided Focus. Preserved: {1}', result.removedCount, result.preservedItems.join(', '))
-					: vscode.l10n.t('Compacted {0} earlier message(s). Preserved: {1}', result.removedCount, result.preservedItems.join(', ')),
-			);
-		}
-		return true;
+		return this.sessionOps.compactActiveSession(interactive, guidance, trigger);
 	}
 
 	async runPrePrReview(): Promise<void> {
-		const activeAgent = this.runtimeManager.getActiveAgentId();
-		const available = this.runtimeManager.getStatuses().filter(s => s.available);
-		const reviewer = available.find(s => s.id !== activeAgent) ?? available[0];
-		if (reviewer && reviewer.id !== activeAgent) {
-			await this.runtimeManager.setActiveAgent(reviewer.id);
-		}
-		const diffAtt = await resolveContextProvider('gitDiff');
-		const probAtt = await resolveContextProvider('problems');
-		if (diffAtt) {
-			this.addAttachment(diffAtt);
-		}
-		if (probAtt) {
-			this.addAttachment(probAtt);
-		}
-		await this.focusChatSurface();
-		await this.runPrompt(
-			'Faça uma revisão Pre-PR completa das alterações atuais (#Git Diff) e diagnósticos (#Problems). Avalie corretude, riscos de segurança, cobertura de testes e aderência à Spec ativa, e entregue ao final um Evidence Summary estruturado (o que foi verificado, o que passou e eventuais bloqueios).',
-			{ displayPrompt: vscode.l10n.t('🔍 Pre-PR Review ({0})', reviewer?.displayName ?? activeAgent) },
-		);
+		return this.sessionOps.runPrePrReview();
 	}
 
-	/**
-	 * Bugbot-style PR Review Agent (`M6.24`): reviews either the local uncommitted diff
-	 * (`gitReviewService.buildLocalReviewContext` — reuses the same `diffHunkEngine.ts`, M6.1,
-	 * hunks Inline Diff Review already computes) or a remote GitHub PR (`gh pr diff`, only after
-	 * explicit confirmation), and posts a structured findings card into the active chat session.
-	 */
 	async runPrReview(): Promise<void> {
-		if (!vscode.workspace.isTrusted) {
-			vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before running the PR Review Agent.'));
-			return;
-		}
-		const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-		if (!cwd) {
-			return;
-		}
-
-		const sourcePick = await vscode.window.showQuickPick(
-			[
-				{ label: vscode.l10n.t('$(diff) Local Uncommitted Changes'), reviewSource: 'local' as const },
-				{ label: vscode.l10n.t('$(github) GitHub Pull Request Number...'), reviewSource: 'remote' as const },
-			],
-			{ title: vscode.l10n.t('Tarot — PR Review Agent (M6.24)') },
-		);
-		if (!sourcePick) {
-			return;
-		}
-
-		let diffText = '';
-		let localFiles: ReviewFileHunkContext[] = [];
-		let prNumber: number | undefined;
-
-		if (sourcePick.reviewSource === 'local') {
-			const changedFiles = await this.gitReviewService.getChangedFiles(cwd);
-			if (changedFiles.length === 0) {
-				vscode.window.showInformationMessage(vscode.l10n.t('No local changes to review.'));
-				return;
-			}
-			localFiles = await this.gitReviewService.buildLocalReviewContext(cwd, changedFiles);
-			diffText = formatLocalReviewDiffText(localFiles) || await this.gitReviewService.getFullDiffText(cwd);
-		} else {
-			const input = await vscode.window.showInputBox({
-				title: vscode.l10n.t('PR Review Agent — PR Number'),
-				prompt: vscode.l10n.t('Enter the GitHub PR number to review (requires the gh CLI)'),
-				validateInput: v => /^\d+$/.test(v.trim()) ? null : vscode.l10n.t('Enter a numeric PR number.'),
-			});
-			if (!input?.trim()) {
-				return;
-			}
-			prNumber = Number.parseInt(input.trim(), 10);
-			const runLabel = vscode.l10n.t('Run gh pr diff');
-			const confirm = await vscode.window.showWarningMessage(
-				vscode.l10n.t('Allow Tarot to run "gh pr diff {0}" to fetch this PR\'s diff?', prNumber),
-				{ modal: true },
-				runLabel,
-			);
-			if (confirm !== runLabel) {
-				return;
-			}
-			const remoteDiff = await this.gitReviewService.getRemotePrDiffText(cwd, prNumber);
-			if (!remoteDiff) {
-				vscode.window.showErrorMessage(vscode.l10n.t('Could not fetch the diff for PR #{0} (is the gh CLI installed and authenticated?).', prNumber));
-				return;
-			}
-			diffText = remoteDiff;
-		}
-
-		if (!diffText.trim()) {
-			vscode.window.showInformationMessage(vscode.l10n.t('No diff content to review.'));
-			return;
-		}
-
-		const activeAgent = this.runtimeManager.getActiveAgentId();
-		const adapter = this.runtimeManager.getAdapter(activeAgent);
-		if (!adapter) {
-			vscode.window.showWarningMessage(vscode.l10n.t('No local agent CLI available (claude, agy, codex).'));
-			return;
-		}
-
-		const source: PrReviewSource = sourcePick.reviewSource === 'remote' ? { kind: 'remote', prNumber } : { kind: 'local' };
-		const prompt = buildPrReviewPrompt(diffText, source);
-		let collected = '';
-
-		await vscode.window.withProgress(
-			{ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Tarot — PR Review Agent reviewing...'), cancellable: true },
-			async (_progress, token) => {
-				await adapter.run(
-					{ prompt, mode: 'plan', autonomy: 'supervised', cwd, timeoutMs: getTarotConfig().timeoutMs },
-					event => {
-						if (event.type === 'text' && event.content) {
-							collected += event.content;
-						}
-					},
-					token,
-				);
-			},
-		);
-
-		let findings = parseAgentFindingsResponse(collected);
-		if (source.kind === 'local') {
-			findings = filterFindingsAgainstLocalHunks(findings, localFiles);
-		}
-
-		const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
-		await this.sessionStore.appendMessage(session, {
-			role: 'assistant',
-			agentId: activeAgent,
-			mode: this.mode,
-			content: formatPrReviewReportMarkdown(findings, source),
-			prReview: { source: source.kind, prNumber: source.prNumber, findings },
-		});
-		this.postState();
-		await this.focusChatSurface();
+		return this.sessionOps.runPrReview();
 	}
 
-	/**
-	 * `✦ Autofix` (`M6.24`): opens a **new** session for a single PR review finding and runs it
-	 * concurrently in the background (`M6.21` — no longer blocks or is blocked by whatever else
-	 * is running); the fix lands through the normal Diff Review pipeline (`M6.1`) automatically,
-	 * same as any other turn that writes files.
-	 */
 	async runPrAutofix(messageId: string, findingId: string): Promise<void> {
-		if (!vscode.workspace.isTrusted) {
-			vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before running Autofix.'));
-			return;
-		}
-		const originSession = this.sessionStore.listSessions().find(s => s.messages.some(m => m.id === messageId));
-		const msg = originSession?.messages.find(m => m.id === messageId);
-		const finding: PrReviewFinding | undefined = msg?.prReview?.findings.find(f => f.id === findingId);
-		if (!finding || !originSession) {
-			return;
-		}
-
-		finding.autofixStatus = 'running';
-		this.postState();
-
-		const activeAgent = this.runtimeManager.getActiveAgentId();
-		const bgSession = this.sessionStore.createSession(activeAgent, 'vibe', this.autonomy);
-		bgSession.title = vscode.l10n.t('Autofix: {0}', finding.summary.slice(0, 60));
-		this.mode = 'vibe';
-		this.postState();
-
-		const prompt = buildAutofixPrompt(finding);
-		const succeeded = await this.runPrompt(prompt, { displayPrompt: vscode.l10n.t('✦ Autofix: {0}', finding.summary) });
-		finding.autofixStatus = succeeded ? 'applied' : 'failed';
-		await this.sessionStore.saveSession(originSession);
-		this.postState();
+		return this.sessionOps.runPrAutofix(messageId, findingId);
 	}
 
 	/**
@@ -1164,60 +745,15 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	}
 
 	async introduceSpecInPanel(specDir: string, slug: string, creationKind: SpecCreationKind): Promise<void> {
-		const activeAgent = this.runtimeManager.getActiveAgentId();
-		const session = this.sessionStore.createSession(activeAgent, 'spec', this.autonomy);
-		session.title = vscode.l10n.t('Spec: {0}', slug);
-		this.mode = 'spec';
-
-		const targetPhase: 'requirements' | 'design' = creationKind === 'feature-design-first' ? 'requirements' : 'design';
-		const label = creationKind === 'feature-design-first'
-			? vscode.l10n.t('Approve Design & Generate Requirements (EARS)')
-			: creationKind === 'bugfix'
-				? vscode.l10n.t('Approve Bugfix (EARS) & Generate Root Cause Design')
-				: vscode.l10n.t('Approve Requirements (EARS) & Generate Design');
-
-		await this.sessionStore.appendMessage(session, {
-			role: 'assistant',
-			agentId: activeAgent,
-			mode: 'spec',
-			content: vscode.l10n.t(
-				'Spec **{0}** ({1}) created in `.tarot/specs/{0}/`. Review the file opened in the editor and click below when you are ready to advance to the next phase.',
-				slug,
-				creationKind,
-			),
-			approvalGate: {
-				specDir,
-				specSlug: slug,
-				targetPhase,
-				label,
-				approved: false,
-			},
-		});
-
-		await this.focusChatSurface();
-		this.postState();
+		return this.specCoordinator.introduceSpecInPanel(specDir, slug, creationKind);
 	}
 
 	async runAnalyzeRequirements(specDir: string): Promise<void> {
-		const spec = await this.specService.loadSpecContext(specDir);
-		await this.setMode('spec');
-		await this.focusChatSurface();
-		await this.runPrompt(this.specService.buildAnalyzeRequirementsPrompt(spec), {
-			displayPrompt: vscode.l10n.t('🔍 Analyze Requirements · {0}', spec.slug),
-		});
+		return this.specCoordinator.runAnalyzeRequirements(specDir);
 	}
 
 	async runQuickSpec(specDir: string, description: string): Promise<void> {
-		const spec = await this.specService.loadSpecContext(specDir);
-		const activeAgent = this.runtimeManager.getActiveAgentId();
-		const session = this.sessionStore.createSession(activeAgent, 'spec', this.autonomy);
-		session.title = vscode.l10n.t('Quick Spec: {0}', spec.slug);
-		this.mode = 'spec';
-		await this.focusChatSurface();
-		this.postState();
-		await this.runPrompt(this.specService.buildQuickSpecPrompt(spec, description), {
-			displayPrompt: vscode.l10n.t('⚡ Quick Spec ({0}): {1}', spec.slug, description),
-		});
+		return this.specCoordinator.runQuickSpec(specDir, description);
 	}
 
 	/** Invalidates cached `.tarot/` discovery results (e.g., on Safe Mode transitions, M6.33). */
@@ -1245,369 +781,19 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	}
 
 	async generateSpecFromActiveSession(): Promise<void> {
-		const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-		if (!root) {
-			vscode.window.showWarningMessage(vscode.l10n.t('Open a folder/workspace to generate a Spec.'));
-			return;
-		}
-		const activeAgent = this.runtimeManager.getActiveAgentId();
-		const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
-		const confirm = await vscode.window.showInformationMessage(
-			vscode.l10n.t('Start a new Spec session reusing the current conversation context?'),
-			{ modal: false },
-			vscode.l10n.t('Generate Spec'),
-		);
-		if (!confirm) {
-			return;
-		}
-		const rawSlug = await vscode.window.showInputBox({
-			title: vscode.l10n.t('Generate Spec from Session'),
-			prompt: vscode.l10n.t('Slug for the new Spec under .tarot/specs/'),
-			placeHolder: 'feature-from-chat',
-			validateInput: v => (/^[a-z0-9][a-z0-9-_]*$/i.test(v.trim()) ? null : vscode.l10n.t('Use only letters, numbers, hyphens, and underscores.')),
-		});
-		if (!rawSlug) {
-			return;
-		}
-		const slug = rawSlug.trim().toLowerCase();
-		const transcript = session.messages
-			.slice(-8)
-			.map(m => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content.slice(0, 1200)}`)
-			.join('\n\n') || vscode.l10n.t('(New session)');
-		const { entryFilePath } = await this.specService.createSpec(root, slug, 'feature-requirements-first');
-		const doc = await vscode.workspace.openTextDocument(entryFilePath);
-		await vscode.window.showTextDocument(doc, { preview: false });
-
-		const specSession = this.sessionStore.createSession(activeAgent, 'spec', this.autonomy);
-		specSession.title = vscode.l10n.t('Spec: {0}', slug);
-		this.mode = 'spec';
-		await this.focusChatSurface();
-		this.postState();
-		await this.runPrompt(this.specService.buildGenerateSpecFromChatPrompt(slug, transcript), {
-			displayPrompt: vscode.l10n.t('📋 Generate Spec: {0}', slug),
-		});
+		return this.specCoordinator.generateSpecFromActiveSession();
 	}
 
 	async runSpecTask(specDir: string, lineIndex: number, overrideAgentId?: AgentId): Promise<void> {
-		if (overrideAgentId) {
-			await this.runtimeManager.setActiveAgent(overrideAgentId);
-		}
-		const spec = await this.specService.loadSpecContext(specDir);
-		const task = spec.taskSummary.tasks.find(t => t.lineIndex === lineIndex);
-		if (!task) {
-			vscode.window.showWarningMessage(vscode.l10n.t('Task not found in tasks.md.'));
-			return;
-		}
-		await this.runSpecTaskInternal(specDir, task);
+		return this.specCoordinator.runSpecTask(specDir, lineIndex, overrideAgentId);
 	}
 
-	/**
-	 * Runs **Run all Tasks** (`M6.16`): groups incomplete, mandatory (unless `includeOptional`)
-	 * tasks into dependency-ordered waves (`taskGraph`/`taskRunner`) and executes independent
-	 * tasks within each wave either concurrently in isolated Git worktrees (`concurrency > 1`)
-	 * or sequentially in the interactive Agent Panel (`concurrency === 1`).
-	 */
 	async runAllSpecTasks(specDir: string, includeOptional: boolean, concurrency = 1): Promise<void> {
-		const spec = await this.specService.loadSpecContext(specDir);
-		const pending = spec.taskSummary.tasks.filter(t => !t.completed && (includeOptional || !t.optional));
-		if (pending.length === 0) {
-			vscode.window.showInformationMessage(vscode.l10n.t('No pending tasks to run in {0}.', spec.slug));
-			return;
-		}
-
-		const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd();
-		let effectiveConcurrency = Math.max(1, concurrency);
-		if (effectiveConcurrency > 1 && !(await this.canUseIsolatedWorktree(cwd))) {
-			vscode.window.showInformationMessage(
-				vscode.l10n.t('Parallel worktree waves require a clean Git repository; falling back to sequential execution.'),
-			);
-			effectiveConcurrency = 1;
-		}
-
-		// Serialize tasks.md checkbox updates across parallel workers in the same wave.
-		let tasksFileMutex = Promise.resolve();
-		const runSerializedTaskWrite = async <T>(fn: () => Promise<T>): Promise<T> => {
-			let release!: () => void;
-			const prev = tasksFileMutex;
-			tasksFileMutex = new Promise<void>(resolve => { release = resolve; });
-			await prev;
-			try {
-				return await fn();
-			} finally {
-				release();
-			}
-		};
-
-		await vscode.window.withProgress(
-			{ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Tarot — Run all Tasks ({0})', spec.slug), cancellable: true },
-			async (progress, token) => {
-				let completedCount = 0;
-				const summary = await runTaskWaves(
-					pending,
-					async (task, ctx): Promise<boolean | TaskExecutionOutcome> => {
-						if (token.isCancellationRequested) {
-							return { ok: false, error: 'Cancelled' };
-						}
-						if (!ctx.parallel) {
-							progress.report({ message: vscode.l10n.t('Wave {0}/{1} · Task #{2}: {3}', ctx.waveIndex, ctx.totalWaves, task.index, task.title) });
-							const ok = await this.runSpecTaskInternal(specDir, task);
-							completedCount++;
-							return { ok };
-						}
-						progress.report({ message: vscode.l10n.t('Wave {0}/{1} (parallel) · Running #{2} ({3}/{4})', ctx.waveIndex, ctx.totalWaves, task.index, completedCount, pending.length) });
-						const outcome = await this.runParallelSpecTaskInWorktree(specDir, cwd, task, token, runSerializedTaskWrite);
-						completedCount++;
-						return outcome;
-					},
-					{
-						includeOptional,
-						concurrency: effectiveConcurrency,
-						onWaveStart: (waveIdx, totalWaves, waveTasks, parallel) => {
-							this.outputChannel.appendLine(
-								`[SpecWaves] Starting Wave ${waveIdx}/${totalWaves} (${parallel ? 'parallel worktrees' : 'sequential'}): ${waveTasks.map(t => `#${t.numberLabel || t.index}`).join(', ')}`,
-							);
-						},
-					},
-				);
-
-				await this.refreshChangedFiles();
-				this.postState();
-
-				const failed = summary.results.filter(r => r.status !== 'succeeded').length;
-				if (summary.parallelWavesCount > 0) {
-					const reportMd = formatWaveSummaryMarkdown(spec.slug, summary);
-					const doc = await vscode.workspace.openTextDocument({ language: 'markdown', content: reportMd });
-					await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: true });
-				}
-				if (failed > 0) {
-					vscode.window.showWarningMessage(vscode.l10n.t('Run all Tasks finished with {0} task(s) failed or skipped (dependency not satisfied).', failed));
-				} else {
-					vscode.window.showInformationMessage(vscode.l10n.t('Run all Tasks completed ({0} task(s) across {1} wave(s)).', summary.results.length, summary.waveCount));
-				}
-			},
-		);
-	}
-
-	/**
-	 * Executes a single Spec task concurrently inside an isolated disposable Git worktree
-	 * without colliding with other parallel tasks in the same wave (`M6.16`).
-	 */
-	private async runParallelSpecTaskInWorktree(
-		specDir: string,
-		cwd: string,
-		task: SpecTask,
-		token: vscode.CancellationToken,
-		runSerializedTaskWrite: <T>(fn: () => Promise<T>) => Promise<T>,
-	): Promise<TaskExecutionOutcome> {
-		const spec = await this.specService.loadSpecContext(specDir);
-		const taskKey = computeTaskCheckpointKey(task);
-		const workspaceHooks = vscode.workspace.isTrusted ? await this.hookEngine.discover(cwd, true) : [];
-
-		if (workspaceHooks.length > 0) {
-			const pre = await runHooksForTrigger(workspaceHooks, 'PreTaskExecution', { cwd, tool_name: taskKey }, { matchInput: taskKey, runCommand: this.runGatedHookCommand });
-			this.logHookWarnings(pre.warnings);
-			if (pre.blocked) {
-				return { ok: false, error: pre.blockReason ?? 'Blocked by PreTaskExecution hook' };
-			}
-		}
-
-		const activeAgentId = this.runtimeManager.getActiveAgentId();
-		const adapter = this.runtimeManager.getAdapter(activeAgentId);
-		if (!adapter) {
-			return { ok: false, error: 'No active agent adapter available' };
-		}
-
-		const worktree = await this.worktreeManager.createWorktree(cwd, taskKey);
-		if (!worktree) {
-			return { ok: false, error: 'Failed to create isolated Git worktree' };
-		}
-
-		const session = this.sessionStore.createSession(adapter.id, 'spec', this.autonomy, { background: true });
-		session.title = `Wave Task #${task.numberLabel || task.index}: ${spec.slug}`;
-		const prompt = this.specService.buildTaskExecutionPrompt(spec, task);
-		const checkpointId = await this.checkpointService.createCheckpoint(worktree.path, session.id);
-		if (checkpointId) {
-			await recordTaskCheckpoint(specDir, taskKey, { sessionId: session.id, checkpointId, createdAt: new Date().toISOString() });
-		}
-
-		let hadError = false;
-		let errorMsg: string | undefined;
-		try {
-			await adapter.run(
-				{
-					prompt,
-					mode: 'spec',
-					autonomy: this.autonomy,
-					model: this.selectedModel,
-					effort: this.selectedEffort,
-					cwd: worktree.path,
-					timeoutMs: getTarotConfig().timeoutMs,
-				},
-				event => {
-					if (event.type === 'error' && event.content) {
-						hadError = true;
-						errorMsg = event.content;
-					}
-				},
-				token,
-			);
-
-			if (hadError || token.isCancellationRequested) {
-				return { ok: false, checkpointId, worktreeBranch: worktree.branch, error: errorMsg ?? 'Cancelled' };
-			}
-
-			const applied = await runSerializedTaskWrite(async () => {
-				const okApply = await this.worktreeManager.applyWorktree(cwd, worktree, async relativePath => {
-					const decision = await this.permissionsService.evaluate('fs_write', relativePath);
-					return decision.effect !== 'deny';
-				});
-				if (okApply) {
-					await markTaskCompletedInFile(path.join(specDir, 'tasks.md'), task.lineIndex);
-				}
-				return okApply;
-			});
-
-			if (applied && workspaceHooks.length > 0) {
-				void runHooksForTrigger(workspaceHooks, 'PostTaskExecution', { cwd, tool_name: taskKey }, { matchInput: taskKey, runCommand: this.runGatedHookCommand });
-			}
-			return { ok: applied, checkpointId, worktreeBranch: worktree.branch, error: applied ? undefined : 'Failed to apply worktree changes' };
-		} catch (err) {
-			return { ok: false, checkpointId, worktreeBranch: worktree.branch, error: err instanceof Error ? err.message : String(err) };
-		} finally {
-			await this.worktreeManager.discardWorktree(cwd, worktree).catch(() => undefined);
-		}
+		return this.specCoordinator.runAllSpecTasks(specDir, includeOptional, concurrency);
 	}
 
 	async runSyncFiles(specDir: string): Promise<void> {
-		const spec = await this.specService.loadSpecContext(specDir);
-		await this.setMode('spec');
-		await this.focusChatSurface();
-
-		const tasksFilePath = path.join(specDir, 'tasks.md');
-		const previousTasksContent = await fs.readFile(tasksFilePath, 'utf8').catch(() => undefined);
-
-		await this.runPrompt(this.specService.buildSyncFilesPrompt(spec), {
-			displayPrompt: vscode.l10n.t('↻ Sync Files · {0}', spec.slug),
-			onCompleted: async () => {
-				if (previousTasksContent !== undefined) {
-					const regenerated = await fs.readFile(tasksFilePath, 'utf8').catch(() => undefined);
-					if (regenerated !== undefined && regenerated !== previousTasksContent) {
-						const merged = mergeTasksMarkdown(previousTasksContent, regenerated);
-						if (merged.content !== regenerated) {
-							await fs.writeFile(tasksFilePath, merged.content, 'utf8');
-						}
-					}
-				}
-				const reloaded = await this.specService.loadSpecContext(specDir);
-				if (reloaded.taskSummary.total === 0) {
-					return undefined;
-				}
-				return {
-					title: vscode.l10n.t('Synced task list · {0}', reloaded.slug),
-					done: reloaded.taskSummary.done,
-					total: reloaded.taskSummary.total,
-					items: reloaded.taskSummary.tasks.map(t => ({ label: t.title, completed: t.completed })),
-				};
-			},
-		});
-	}
-
-	/**
-	 * `worktreeManager.createWorktree` starts from `git rev-parse HEAD` — if the main tree has
-	 * uncommitted changes, a worktree built from HEAD would silently give the agent a stale,
-	 * incomplete view of the code (missing exactly the in-progress edits a Spec task is most
-	 * likely to build on). Isolation is skipped rather than risking that; the task then runs
-	 * directly against the workspace, exactly as it did before this was wired up.
-	 */
-	private async canUseIsolatedWorktree(workspaceRoot: string): Promise<boolean> {
-		if (!vscode.workspace.isTrusted) {
-			return false;
-		}
-		const gitPath = await resolveBinaryPath('git');
-		if (!gitPath) {
-			return false;
-		}
-		const res = await execSimple(gitPath, ['-C', workspaceRoot, 'status', '--porcelain']).catch(() => undefined);
-		return res?.exitCode === 0 && res.stdout.trim().length === 0;
-	}
-
-	private async runSpecTaskInternal(specDir: string, task: SpecTask): Promise<boolean> {
-		const spec = await this.specService.loadSpecContext(specDir);
-		const taskKey = computeTaskCheckpointKey(task);
-		const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd();
-		const workspaceHooks = vscode.workspace.isTrusted ? await this.hookEngine.discover(cwd, true) : [];
-
-		if (workspaceHooks.length > 0) {
-			const pre = await runHooksForTrigger(workspaceHooks, 'PreTaskExecution', { cwd, tool_name: taskKey }, { matchInput: taskKey, runCommand: this.runGatedHookCommand });
-			this.logHookWarnings(pre.warnings);
-			if (pre.blocked) {
-				vscode.window.showWarningMessage(vscode.l10n.t('Hook "{0}" blocked Task #{1}: {2}', pre.blockedBy?.name ?? '?', task.index, pre.blockReason ?? ''));
-				return false;
-			}
-		}
-
-		await this.setMode('spec');
-		await this.focusChatSurface();
-
-		const prompt = this.specService.buildTaskExecutionPrompt(spec, task);
-		const tasksFilePath = path.join(specDir, 'tasks.md');
-
-		// Isolate the task's edits in a disposable worktree when it's safe to (M3.6.7 shipped
-		// `worktreeManager.ts` but nothing ever called it — gap found in code review,
-		// 2026-11-22): a failed or cancelled task then never touches the real workspace at all,
-		// instead of needing a manual "Restore Checkpoint"; a successful one is merged back
-		// atomically via `applyWorktree`. The interactive per-file fs_write "ask" card is skipped
-		// for an isolated run — its Revert button depends on the checkpoint the worktree holds,
-		// which is gone once discarded — so a hard `deny` rule is instead enforced directly as an
-		// apply-time filter below; an `ask` rule has no isolated-run equivalent yet.
-		const worktree: TarotWorktree | undefined = await this.canUseIsolatedWorktree(cwd)
-			? await this.worktreeManager.createWorktree(cwd, taskKey)
-			: undefined;
-
-		const succeeded = await this.runPrompt(prompt, {
-			displayPrompt: vscode.l10n.t('▶ Run Task #{0} ({1}): {2}', task.index, spec.slug, task.title),
-			execCwd: worktree?.path,
-			onCheckpointCreated: async (checkpointId, sessionId) => {
-				if (checkpointId) {
-					await recordTaskCheckpoint(specDir, taskKey, { sessionId, checkpointId, createdAt: new Date().toISOString() });
-				}
-			},
-			onCompleted: async () => {
-				const updated = await markTaskCompletedInFile(tasksFilePath, task.lineIndex);
-				return {
-					title: vscode.l10n.t('Updated task list · {0}', spec.slug),
-					done: updated.done,
-					total: updated.total,
-					items: updated.tasks.map(t => ({ label: t.title, completed: t.completed })),
-				};
-			},
-		});
-
-		if (worktree) {
-			if (succeeded) {
-				await this.worktreeManager.applyWorktree(cwd, worktree, async relativePath => {
-					const decision = await this.permissionsService.evaluate('fs_write', relativePath);
-					if (decision.effect === 'deny') {
-						this.outputChannel.appendLine(`[Permissions] fs_write denied, not applied from isolated task worktree: ${relativePath}`);
-						return false;
-					}
-					return true;
-				});
-			}
-			await this.worktreeManager.discardWorktree(cwd, worktree);
-			await this.refreshChangedFiles();
-		}
-
-		if (workspaceHooks.length > 0) {
-			const post = await runHooksForTrigger(workspaceHooks, 'PostTaskExecution', { cwd, tool_name: taskKey }, { matchInput: taskKey, runCommand: this.runGatedHookCommand });
-			this.logHookWarnings(post.warnings);
-			for (const action of post.agentActions) {
-				this.queuedHookPrompts.push(action.prompt);
-			}
-			await this.drainQueuedHookPrompts();
-		}
-
-		return succeeded;
+		return this.specCoordinator.runSyncFiles(specDir);
 	}
 
 	private async handleMessage(msg: WebviewIncomingMessage): Promise<void> {
@@ -1963,120 +1149,11 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	}
 
 	async queryInlineMentions(query: string): Promise<InlineMentionItem[]> {
-		const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-		if (!root) {
-			return [];
-		}
-		const trusted = vscode.workspace.isTrusted;
-		const now = Date.now();
-		if (
-			!this.mentionScanCache
-			|| this.mentionScanCache.root !== root
-			|| this.mentionScanCache.trusted !== trusted
-			|| now - this.mentionScanCache.at > 10_000
-		) {
-			const items = await scanWorkspaceMentionCandidates(root, { trusted });
-			this.mentionScanCache = { root, trusted, at: now, items };
-		}
-
-		const baseMatches = searchMentionCandidates(this.mentionScanCache.items, query, 14);
-		const trimmed = query.trim();
-		if (trimmed.length < 2) {
-			return baseMatches;
-		}
-
-		// Optionally include workspace symbols matching query (>= 2 chars)
-		try {
-			const symbols = await vscode.commands.executeCommand<vscode.SymbolInformation[]>(
-				'vscode.executeWorkspaceSymbolProvider',
-				trimmed,
-			);
-			if (Array.isArray(symbols) && symbols.length > 0) {
-				const symbolItems: InlineMentionItem[] = [];
-				for (const sym of symbols.slice(0, 6)) {
-					if (sym.location.uri.scheme !== 'file') {
-						continue;
-					}
-					const rel = path.relative(root, sym.location.uri.fsPath).replace(/\\/g, '/');
-					if (rel.startsWith('..') || path.isAbsolute(rel) || isExcludedMentionPath(rel, trusted)) {
-						continue;
-					}
-					symbolItems.push({
-						kind: 'symbol',
-						label: sym.name,
-						relativePath: rel,
-						absPath: sym.location.uri.fsPath,
-						detail: `${rel}:${sym.location.range.start.line + 1}`,
-					});
-				}
-				return [...baseMatches.slice(0, 10), ...symbolItems].slice(0, 15);
-			}
-		} catch {
-			// Symbol provider unavailable; return file/folder/spec matches
-		}
-		return baseMatches;
+		return this.attachmentCoordinator.queryInlineMentions(query);
 	}
 
 	async attachInlineMention(kind: InlineMentionKind, relativePath: string, label?: string): Promise<void> {
-		const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-		if (!root) {
-			return;
-		}
-		const trusted = vscode.workspace.isTrusted;
-		if (isExcludedMentionPath(relativePath, trusted)) {
-			return;
-		}
-		const absPath = path.resolve(root, relativePath);
-		const rootResolved = path.resolve(root);
-		if (!absPath.startsWith(rootResolved + path.sep) && absPath !== rootResolved) {
-			return;
-		}
-
-		if (kind === 'spec') {
-			if (!trusted) {
-				return;
-			}
-			const parts: string[] = [];
-			for (const name of ['requirements.md', 'bugfix.md', 'design.md', 'tasks.md']) {
-				const txt = await fs.readFile(path.join(absPath, name), 'utf8').catch(() => '');
-				if (txt.trim()) {
-					parts.push(`#### ${name}\n${txt.slice(0, 10_000)}`);
-				}
-			}
-			this.addAttachment({
-				kind: 'spec',
-				label: `spec/${label || path.basename(absPath)}`,
-				path: absPath,
-				content: parts.join('\n\n') || `(Empty spec: ${relativePath})`,
-			});
-			return;
-		}
-
-		if (kind === 'folder') {
-			const entries = await fs.readdir(absPath, { withFileTypes: true }).catch(() => []);
-			const listing = entries
-				.filter(e => !isExcludedMentionPath(`${relativePath}/${e.name}`, trusted))
-				.slice(0, 60)
-				.map(e => `${e.isDirectory() ? '[dir]' : '[file]'} ${e.name}`)
-				.join('\n');
-			this.addAttachment({
-				kind: 'folder',
-				label: relativePath,
-				path: absPath,
-				content: listing || '(empty folder)',
-			});
-			return;
-		}
-
-		// file or symbol
-		const raw = await fs.readFile(absPath, 'utf8').catch(() => '');
-		const truncated = raw.length > 32_000 ? `${raw.slice(0, 32_000)}\n... [truncated]` : raw;
-		this.addAttachment({
-			kind: 'file',
-			label: kind === 'symbol' && label ? `${label} (${path.basename(relativePath)})` : relativePath,
-			path: absPath,
-			content: truncated,
-		});
+		return this.attachmentCoordinator.attachInlineMention(kind, relativePath, label);
 	}
 
 	getAttachments(): ReadonlyArray<{ readonly kind: string; readonly label: string; readonly previewDataUrl?: string }> {
@@ -2091,182 +1168,23 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	}
 
 	async attachImagePayload(payload: ImageAttachmentPayload): Promise<boolean> {
-		if (!vscode.workspace.isTrusted) {
-			void vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before attaching images to Tarot.'));
-			return false;
-		}
-		const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-		if (!workspaceRoot) {
-			void vscode.window.showWarningMessage(vscode.l10n.t('Open a workspace folder before attaching images.'));
-			return false;
-		}
-		const saved = await saveImageAttachment(workspaceRoot, payload);
-		if (!saved.ok) {
-			void vscode.window.showWarningMessage(vscode.l10n.t('Could not attach image: {0}', saved.error));
-			return false;
-		}
-		this.addAttachment({
-			kind: 'image',
-			label: saved.attachment.fileName,
-			path: saved.attachment.absPath,
-			mimeType: saved.attachment.mimeType,
-			previewDataUrl: saved.attachment.previewDataUrl,
-		});
-		return true;
+		return this.attachmentCoordinator.attachImagePayload(payload);
 	}
 
 	async attachDroppedUris(rawUris: readonly string[]): Promise<void> {
-		if (!vscode.workspace.isTrusted) {
-			void vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before dropping files into Tarot.'));
-			return;
-		}
-		const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-		const extToMime: Record<string, string> = {
-			'.png': 'image/png',
-			'.jpg': 'image/jpeg',
-			'.jpeg': 'image/jpeg',
-			'.webp': 'image/webp',
-			'.gif': 'image/gif',
-		};
-		const binaryDocExts = new Set([
-			'.pdf', '.docx', '.doc', '.xlsx', '.xls', '.pptx', '.ppt',
-			'.zip', '.tar', '.gz', '.7z', '.rar', '.wasm', '.bmp', '.ico', '.avif', '.tiff',
-			'.mp3', '.mp4', '.wav', '.ogg', '.webm', '.mov', '.sqlite', '.db',
-		]);
-
-		for (const raw of rawUris.slice(0, 10)) {
-			const trimmed = raw.trim();
-			if (!trimmed || trimmed.startsWith('#')) {
-				continue;
-			}
-			let fsPath: string;
-			try {
-				const parsed = trimmed.includes('://') ? vscode.Uri.parse(trimmed) : vscode.Uri.file(trimmed);
-				if (parsed.scheme !== 'file') {
-					continue;
-				}
-				fsPath = parsed.fsPath;
-			} catch {
-				continue;
-			}
-
-			const stat = await fs.stat(fsPath).catch(() => undefined);
-			if (!stat) {
-				continue;
-			}
-
-			const ext = path.extname(fsPath).toLowerCase();
-			const imageMime = extToMime[ext];
-			if (stat.isFile() && imageMime) {
-				const buf = await fs.readFile(fsPath).catch(() => undefined);
-				if (buf) {
-					await this.attachImagePayload({
-						mimeType: imageMime,
-						base64Data: buf.toString('base64'),
-						fileName: path.basename(fsPath),
-					});
-				}
-				continue;
-			}
-
-			if (stat.isDirectory()) {
-				const label = root ? path.relative(root, fsPath).replace(/\\/g, '/') || path.basename(fsPath) : path.basename(fsPath);
-				const entries = await fs.readdir(fsPath, { withFileTypes: true }).catch(() => []);
-				const listing = entries
-					.slice(0, 60)
-					.map(e => `${e.isDirectory() ? '[dir]' : '[file]'} ${e.name}`)
-					.join('\n');
-				this.addAttachment({
-					kind: 'folder',
-					label,
-					path: fsPath,
-					content: listing || '(empty folder)',
-				});
-				continue;
-			}
-
-			if (stat.isFile()) {
-				const label = root && fsPath.startsWith(path.resolve(root) + path.sep)
-					? path.relative(root, fsPath).replace(/\\/g, '/')
-					: path.basename(fsPath);
-				const buf = await fs.readFile(fsPath).catch(() => undefined);
-				if (!buf) {
-					continue;
-				}
-				const sampleLen = Math.min(buf.length, 4096);
-				const hasNulByte = buf.subarray(0, sampleLen).includes(0);
-				if (binaryDocExts.has(ext) || hasNulByte) {
-					const sizeKb = Math.max(1, Math.round(stat.size / 1024));
-					this.addAttachment({
-						kind: 'file',
-						label,
-						path: fsPath,
-						content: `[Document/Binary file attached at: ${fsPath} (${sizeKb} KB, ${ext || 'binary'}). Read directly from disk with your file/PDF tools.]`,
-					});
-					continue;
-				}
-				const rawText = buf.toString('utf8');
-				const truncated = rawText.length > 32_000 ? `${rawText.slice(0, 32_000)}\n... [truncated]` : rawText;
-				this.addAttachment({
-					kind: 'file',
-					label,
-					path: fsPath,
-					content: truncated,
-				});
-			}
-		}
+		return this.attachmentCoordinator.attachDroppedUris(rawUris);
 	}
 
 	attachDroppedFile(fileName: string, content: string): void {
-		if (!vscode.workspace.isTrusted) {
-			void vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before dropping files into Tarot.'));
-			return;
-		}
-		const cleanName = path.basename(fileName.trim()) || 'dropped-file.txt';
-		const truncated = content.length > 32_000 ? `${content.slice(0, 32_000)}\n... [truncated]` : content;
-		this.addAttachment({
-			kind: 'file',
-			label: cleanName,
-			content: truncated,
-		});
+		this.attachmentCoordinator.attachDroppedFile(fileName, content);
 	}
 
 	async attachDroppedBinaryFile(fileName: string, mimeType: string | undefined, base64Data: string): Promise<void> {
-		if (!vscode.workspace.isTrusted) {
-			void vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before dropping files into Tarot.'));
-			return;
-		}
-		const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-		if (!workspaceRoot) {
-			void vscode.window.showWarningMessage(vscode.l10n.t('Open a workspace folder before attaching files.'));
-			return;
-		}
-		const saved = await saveBinaryAttachment(workspaceRoot, { fileName, mimeType, base64Data });
-		if (!saved.ok) {
-			void vscode.window.showWarningMessage(vscode.l10n.t('Could not attach file: {0}', saved.error));
-			return;
-		}
-		const sizeKb = Math.max(1, Math.round(saved.attachment.byteLength / 1024));
-		this.addAttachment({
-			kind: 'file',
-			label: saved.attachment.fileName,
-			path: saved.attachment.absPath,
-			mimeType: saved.attachment.mimeType,
-			content: `[Document/Binary file attached at: ${saved.attachment.absPath} (${sizeKb} KB, ${saved.attachment.mimeType}). Read directly from disk with your file/PDF tools.]`,
-		});
+		return this.attachmentCoordinator.attachDroppedBinaryFile(fileName, mimeType, base64Data);
 	}
 
 	attachDroppedFolder(folderName: string, listing: string): void {
-		if (!vscode.workspace.isTrusted) {
-			void vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before dropping folders into Tarot.'));
-			return;
-		}
-		const cleanName = path.basename(folderName.trim()) || 'folder';
-		this.addAttachment({
-			kind: 'folder',
-			label: cleanName,
-			content: listing.trim() || '(empty folder)',
-		});
+		this.attachmentCoordinator.attachDroppedFolder(folderName, listing);
 	}
 
 	private addAttachment(att: AttachedContext): void {
@@ -2329,26 +1247,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	}
 
 	private async attachActiveEditor(): Promise<void> {
-		const editor = this.resolveActiveFileEditor();
-		if (!editor) {
-			const picked = await resolveContextProvider('file');
-			if (picked) {
-				this.addAttachment(picked);
-			}
-			return;
-		}
-		const fsPath = editor.document.uri.fsPath;
-		const relPath = vscode.workspace.asRelativePath(editor.document.uri, false);
-		const selectionText = editor.selection.isEmpty ? undefined : editor.document.getText(editor.selection);
-		const content = selectionText ? undefined : editor.document.getText().slice(0, 12_000);
-
-		this.addAttachment({
-			kind: 'file',
-			label: selectionText ? vscode.l10n.t('{0} (selection)', relPath) : relPath,
-			path: fsPath,
-			selection: selectionText,
-			content,
-		});
+		return this.attachmentCoordinator.attachActiveEditor();
 	}
 
 	/**
@@ -2373,17 +1272,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	}
 
 	private collectActiveFilePaths(attachments: readonly AttachedContext[]): string[] {
-		const files = new Set<string>();
-		const activeEditor = vscode.window.activeTextEditor;
-		if (activeEditor && activeEditor.document.uri.scheme === 'file') {
-			files.add(activeEditor.document.uri.fsPath);
-		}
-		for (const att of attachments) {
-			if (att.kind === 'file' && att.path) {
-				files.add(att.path);
-			}
-		}
-		return [...files];
+		return this.attachmentCoordinator.collectActiveFilePaths(attachments);
 	}
 
 	getSlashCommands(): readonly SlashCommandItem[] {
@@ -2657,49 +1546,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	}
 
 	private async handleApproveSpecGate(messageId: string): Promise<void> {
-		const activeAgent = this.runtimeManager.getActiveAgentId();
-		const session = this.sessionStore.getActiveSession(activeAgent, this.mode, this.autonomy);
-		const msg = session.messages.find(m => m.id === messageId);
-		if (!msg?.approvalGate || msg.approvalGate.approved) {
-			return;
-		}
-		msg.approvalGate.approved = true;
-		await this.sessionStore.saveSession(session);
-		this.postState();
-
-		const gate = msg.approvalGate;
-		const spec = await this.specService.loadSpecContext(gate.specDir);
-		const phasePrompt = this.specService.buildPhaseAdvancePrompt(spec, gate.targetPhase as SpecPhase);
-
-		let nextGate: SpecApprovalGate | undefined;
-		if (gate.targetPhase === 'design' || gate.targetPhase === 'requirements') {
-			nextGate = {
-				specDir: gate.specDir,
-				specSlug: gate.specSlug,
-				targetPhase: 'tasks',
-				label: vscode.l10n.t('Approve & Generate Tasks Checklist'),
-				approved: false,
-			};
-		}
-
-		await this.runPrompt(phasePrompt, {
-			displayPrompt: vscode.l10n.t('✓ {0}', gate.label),
-			nextApprovalGate: nextGate,
-			onCompleted: gate.targetPhase === 'tasks'
-				? async () => {
-					const reloaded = await this.specService.loadSpecContext(gate.specDir);
-					if (reloaded.taskSummary.total === 0) {
-						return undefined;
-					}
-					return {
-						title: vscode.l10n.t('Updated task list · {0}', reloaded.slug),
-						done: reloaded.taskSummary.done,
-						total: reloaded.taskSummary.total,
-						items: reloaded.taskSummary.tasks.map(t => ({ label: t.title, completed: t.completed })),
-					};
-				}
-				: undefined,
-		});
+		return this.specCoordinator.handleApproveSpecGate(messageId);
 	}
 
 	private async handleResolveFileWriteGate(messageId: string, keep: boolean): Promise<void> {
@@ -2824,19 +1671,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		await this.runPrompt(prompt, { displayPrompt });
 	}
 
-	private async runPrompt(
-		prompt: string,
-		options?: {
-			displayPrompt?: string;
-			nextApprovalGate?: SpecApprovalGate;
-			onCompleted?: () => Promise<TaskProgressCard | undefined>;
-			onCheckpointCreated?: (checkpointId: string | undefined, sessionId: string) => Promise<void>;
-			/** Runs the agent (and its checkpoint/fs_write review) here instead of the workspace root — a worktree, for task isolation. Spec/Steering resolution always stays rooted at the real workspace regardless. */
-			execCwd?: string;
-			/** Explicit skill IDs invoked via `/skill` to force full body injection. */
-			explicitSkillIds?: readonly string[];
-		},
-	): Promise<boolean> {
+	private async runPrompt(prompt: string, options?: PanelRunPromptOptions): Promise<boolean> {
 		const agentId = this.runtimeManager.getActiveAgentId();
 		const adapter = this.runtimeManager.getAdapter(agentId);
 		if (!adapter) {
@@ -3456,21 +2291,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	 * one applies.
 	 */
 	private async resolveActiveSpecContext(root: string): Promise<string | undefined> {
-		const specs = await this.specService.listSpecs(root);
-		if (specs.length === 0) {
-			return undefined;
-		}
-		const activeFilePath = vscode.window.activeTextEditor?.document.uri.fsPath;
-		const activeSpec = activeFilePath
-			? specs.find(s => activeFilePath === s.dirPath || activeFilePath.startsWith(s.dirPath + path.sep))
-			: undefined;
-		const target = activeSpec ?? (specs.length === 1 ? specs[0] : undefined);
-		if (target) {
-			const loaded = await this.specService.loadSpecContext(target.dirPath);
-			return loaded.contextText;
-		}
-		const list = specs.map(s => `- ${s.slug} (${s.taskSummary.done}/${s.taskSummary.total} tasks)`).join('\n');
-		return `Multiple Specs exist in this workspace and none matches the active editor. Ask the user which one applies instead of assuming:\n${list}`;
+		return this.specCoordinator.resolveActiveSpecContext(root);
 	}
 
 	private postState(): void {

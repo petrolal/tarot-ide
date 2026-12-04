@@ -11,6 +11,8 @@ import { getPanelStrings } from './panelStrings';
 export function buildAgentPanelHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
 	const nonce = createNonce();
 	const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'webview', 'panel.css'));
+	const mdUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'webview', 'panelMarkdown.js'));
+	const attUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'webview', 'panelAttachments.js'));
 	const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'webview', 'panel.js'));
 	const arcanaArt = (file: string) => webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'arcana', file)).toString();
 	const arcanaSvg = (file: string) => webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'icons', 'arcana', file)).toString();
@@ -192,6 +194,8 @@ export function buildAgentPanelHtml(webview: vscode.Webview, extensionUri: vscod
 		</footer>
 	</div>
 	<script nonce="${nonce}">window.__tarotL10n = ${l10nPayload};window.__tarotArcana = ${arcanaPayload};</script>
+	<script nonce="${nonce}" src="${mdUri}"></script>
+	<script nonce="${nonce}" src="${attUri}"></script>
 	<script nonce="${nonce}" src="${jsUri}"></script>
 </body>
 </html>`;

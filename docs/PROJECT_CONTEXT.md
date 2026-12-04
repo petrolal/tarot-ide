@@ -227,7 +227,8 @@ extensions/tarot-core/
     │   ├── processRunner.ts            # Resolução segura de PATH + spawn(shell: false) + cancelamento + guarda de tamanho de linha de comando antes do spawn (commandLineLimits.ts)
     │   ├── commandLineLimits.ts        # Teto puro e testável (binário+argv) por plataforma — bem mais estrito no Windows — para falhar com erro claro em vez de E2BIG/ENAMETOOLONG do SO
     │   ├── promptBuilder.ts            # Composição de prompt (modo Vibe/Spec/Plan, autonomy, steering/skills/powers/custom-agent, Spec ativo, histórico, anexos #); cada seção truncada em 50k chars, nunca o prompt do usuário
-    │   ├── sessionStore.ts             # Persistência multi-sessão agnóstica em .tarot/sessions/<id>.json + hydrateFromDisk no boot, listPersistedSessions/deletePersistedSession, forkSession e truncateBeforeCheckpoint (M3.8c)
+    │   ├── sessionStore.ts             # Persistência multi-sessão agnóstica em .tarot/sessions/<id>.json (escrita atômica), hydrateFromDisk no boot, listPersistedSessions/deletePersistedSession, forkSession, truncateBeforeCheckpoint e integração multi-janela (`M6.31`)
+    │   ├── sessionSync.ts              # M6.31 — Sincronização multi-janela de sessões, fila de prompts (`M6.12`) e leases de execução exclusivos com heartbeat em `.tarot/sessions/.sync-state.json` (lockfile + escrita atômica + fs.watch/poll < 1s)
     │   ├── sessionConcurrency.ts       # M3.9c + M6.25 — Classificação/filtro de cards de sessão e regras de concorrência segura (mutex Spec, paralelo Plan/custom, aviso worktree, rejeição incondicional de sessão `isExternalTrigger` fora de worktree isolado)
     │   ├── runtimeManager.ts           # Auto-detecção (claude, agy, codex, custom CLI/ACP + catálogo ACP instalado no PATH), cache de listModelsForAgent() e Status Bar enxuta (Tarot · <agente>); agente ativo persiste em globalState
     │   ├── agentCatalog.ts             # M3.8b — Catálogo declarativo de CLIs ACP (agy-acp, kiro-cli, opencode, goose)
@@ -333,13 +334,17 @@ extensions/tarot-core/
         ├── workflowRunEditor.ts        # M3.9b — Aba WebviewPanel `Workflow: <nome>` (árvore dockada, Follow, Go to active, Pause/Resume/Stop, + Add loops, Message step)
         ├── panelStrings.ts             # Catálogo de strings do painel (l10n.t) compartilhado host ↔ webview
         ├── panelProtocol.ts            # Union discriminada tipada + guarda runtime para protocolo postMessage do painel
-        ├── panelHtml.ts                # Template HTML CSP-estrito com escapeHtml e catálogo l10n/Arcana do painel
-        ├── promptQueue.ts              # M6.12 — Fila de prompts por sessão enquanto o agente executa (auto-drain, reordenação, manter/descartar ao cancelar)
+        ├── panelHtml.ts                # Template HTML CSP-estrito com escapeHtml, catálogo l10n/Arcana e scripts modulares (`panelMarkdown.js`, `panelAttachments.js`, `panel.js`)
+        ├── accessibilityFormatter.ts   # M6.34 — Formatação pura de mensagens/diffs em texto plano (`ADD:`/`DEL:`/`CTX:`) e resolução de foco via teclado para leitores de tela
+        ├── promptQueue.ts              # M6.12 + M6.31 — Fila de prompts por sessão enquanto o agente executa (auto-drain, reordenação, sincronização multi-janela)
         ├── slashCommandDispatcher.ts   # TD-17 + M6.2 — Dispatcher puro de comandos `/...` unificados
         ├── dynamicCatalogResolver.ts   # TD-17 — Resolução de catálogos dinâmicos (perfis, skills, steering, powers)
+        ├── panelSpecCoordinator.ts     # TD-17 — Coordenação de workflows de Spec, gates de aprovação, Task Waves e worktrees isolados
+        ├── panelSessionOperations.ts   # TD-17 — Operações de sessão (Rewind, History, Export/ZIP, Compaction, Pre-PR Review, PR Review Agent e Autofix)
+        ├── panelAttachmentCoordinator.ts # TD-17 — Menções inline `@`, imagens, drag-and-drop de arquivos/binários/URIs/pastas e anexo do editor ativo
         ├── turnDiscoveryCache.ts       # TD-21 — Cache por turno de descoberta `.tarot/{powers,skills,mcp}`
         ├── turnContextBuilder.ts       # Montagem de systemContext por turno (Custom Agent + resources, Steering, Powers, Skills, MCP) com gate Workspace Trust
-        └── agentPanelView.ts           # WebviewView Kiro (abas, History, Fork, Restore arquivos+contexto, medidor real + Guided Compaction, links Markdown clicáveis, `@`/`#` autocomplete, drag-and-drop sem Shift de arquivos/pastas/PDFs/imagens + `Ctrl+V` imagens, Prompt Queue, Pre-PR Review) — M6.21: `runningSessions: Map<sessionId, CancellationTokenSource>` (sem lock global único), `checkSessionConcurrency` avaliado contra todas as sessões rodando, `cancelRun`/`cancelAllRuns`, toast de sessão em background via `notifyBackgroundSessionFinished`; M6.24: `runPrReview`/`runPrAutofix` (card estruturado de achados + Autofix em sessão nova concorrente); M6.25: `runExternalTriggerSession` (sessão nova em worktree isolado para Background Agents via Gatilho Externo, nunca publica nada por conta própria)
+        └── agentPanelView.ts           # Orquestrador fino da WebviewView Kiro (protocolo postMessage, streaming multi-sessão `M6.21`, sync multi-janela `M6.31`, modo acessibilidade `M6.34`, delegates para `panelSpecCoordinator`/`panelSessionOperations`/`panelAttachmentCoordinator`)
 ```
 
 > **Contrato Webview ↔ Extension Host**: toda troca de estado e ações do `Tarot Agent` passa pelo protocolo `postMessage` centralizado em `src/views/agentPanelView.ts` (handler `handleMessage` + `postState`) e `media/webview/panel.js` (`window.addEventListener('message', ...)`). O catálogo de strings viaja no HTML inicial em `window.__tarotL10n` (ver §3.5).

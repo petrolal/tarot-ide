@@ -46,11 +46,11 @@ O **Tarot IDE** é um fork do `microsoft/vscode` (Code - OSS `1.148.0`, branch d
 | Documento | Quando ler |
 | --- | --- |
 | `docs/PROJECT_CONTEXT.md` | **Sempre primeiro**: visão do produto, stack, regras e guardrails (Seção 3), casos de uso `UC-01..UC-11`, mapa de alterações em `src/vs/` (Seção 5), estrutura de `tarot-core` (Seção 6), comandos e troubleshooting. |
-| `docs/EVOLUTION_PLAN_V2.md` | **Débito Técnico (`TD-01`–`TD-40`, todos corrigidos exceto `TD-17` reaberto para decomposição incremental de `agentPanelView.ts`/`panel.js`) + Roadmap ativo (Fase 6: `M6.1–M6.34`)**: Cursor-style Inline Diff Review (`M6.1`), Auto-Contexto (`M6.1b`), `/comandos` unificados, Inline Edit `Ctrl+K`, Imagens no Chat, NL Hooks/Schedules, NL-to-Shell, Inline Diffs (`M6.7`), `/rewind`, Focus Mode redimensionável, Export `.zip` + Spec Drift, `@` Autocomplete inline, Prompt Queue, Guided Compaction, Hook Output/SubagentStop, Browser Preview, Evidence Summary Pré-PR, Comandos Pendentes no Chat, Auto-Diagnósticos Pós-Edição, Terminal Quick Fix, Regras Externas (`CLAUDE.md`/`.cursor/rules`), Multi-Sessão Paralela em Worktrees, Tab FIM Opt-in, Telemetria Local de Sessão (`M6.1–M6.23`) e paridade competitiva (Bugbot-Style PR Review, Background Agents via Gatilho Externo, Automations por Evento Git/PR, MCP Marketplace Interno, Sign-In OAuth Diferido para MCP, Memória por Sub-Agente, Resumo Automático de Sessão, Sync Multi-Janela, Output Styles, Safe Mode e Modo Acessibilidade: `M6.24–M6.34`). |
+| `docs/EVOLUTION_PLAN_V2.md` | **Débito Técnico (`TD-01`–`TD-40`, 100% corrigidos) + Roadmap Fase 6 (`M6.1–M6.34`, 100% concluído)**: Cursor-style Inline Diff Review (`M6.1`), Auto-Contexto (`M6.1b`), `/comandos` unificados, Inline Edit `Ctrl+K`, Imagens no Chat, NL Hooks/Schedules, NL-to-Shell, Inline Diffs (`M6.7`), `/rewind`, Focus Mode redimensionável, Export `.zip` + Spec Drift, `@` Autocomplete inline, Prompt Queue, Guided Compaction, Hook Output/SubagentStop, Browser Preview, Evidence Summary Pré-PR, Comandos Pendentes no Chat, Auto-Diagnósticos Pós-Edição, Terminal Quick Fix, Regras Externas (`CLAUDE.md`/`.cursor/rules`), Multi-Sessão Paralela em Worktrees, Tab FIM Opt-in, Telemetria Local de Sessão (`M6.1–M6.23`) e paridade competitiva (Bugbot-Style PR Review, Background Agents via Gatilho Externo, Automations por Evento Git/PR, MCP Marketplace Interno, Sign-In OAuth Diferido para MCP, Memória por Sub-Agente, Resumo Automático de Sessão, Sync Multi-Janela, Output Styles, Safe Mode e Modo Acessibilidade: `M6.24–M6.34`). |
 | `docs/MIGRATION_PLAN.md` | Registro concluído das Fases 1–5 (`M3.1–M3.10`, Fase 4 `.deb`/CI e Fase 5 Tarot Crew) e **matriz de conflitos de sincronização com o upstream**. |
 | `docs/KIRO_ARCHITECTURE_REFERENCE.md` | Ao tocar Specs, Steering, Hooks, Permissões, Workflows, Sessions ou UX do painel: referência validada da doc oficial do Kiro (Seção 4) e tabela Kiro × Tarot. |
 
-**Status do plano**: **Fases 1–5 100% concluídas** (`MIGRATION_PLAN.md`) · **Fase 6 ativa (`docs/EVOLUTION_PLAN_V2.md`)** — **todos os marcos P0 e P1 100% concluídos** + **`M6.27`–`M6.28` (P2)** (`M6.1`–`M6.30`, `M6.32`–`M6.33` ✅) · últimos 2 P2: **`M6.31` (Sincronização de Estado de Sessão entre Múltiplas Janelas)** e `M6.34` (Modo Acessibilidade) (+ `TD-17` incremental).
+**Status do plano**: **Fases 1–6 100% concluídas** (`MIGRATION_PLAN.md` + `docs/EVOLUTION_PLAN_V2.md`: **`M6.1`–`M6.34` ✅** e **`TD-01`–`TD-40` ✅**).
 Se este status divergir do `docs/EVOLUTION_PLAN_V2.md`, **o `EVOLUTION_PLAN_V2.md` vence**; atualize este arquivo.
 
 ## 4. Mapa Rápido do Repositório
@@ -62,7 +62,7 @@ Se este status divergir do `docs/EVOLUTION_PLAN_V2.md`, **o `EVOLUTION_PLAN_V2.m
 
 ## 5. Fluxos Padronizados (prompts reutilizáveis em `.github/prompts/`)
 
-- `tarot-execute-milestone.prompt.md` — executa o próximo marco pendente do `docs/EVOLUTION_PLAN_V2.md` (próximo P2: **M6.31**).
+- `tarot-execute-milestone.prompt.md` — executa o próximo marco pendente do `docs/EVOLUTION_PLAN_V2.md` *(todos os marcos `M6.1`–`M6.34` concluídos)*.
 - `tarot-new-feature.prompt.md` — nova funcionalidade isolada em `extensions/tarot-core/`.
 - `tarot-upstream-sync.prompt.md` — sincronização com tags do `microsoft/vscode` seguindo a matriz de conflitos.
 
