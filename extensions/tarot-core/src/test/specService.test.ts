@@ -75,6 +75,31 @@ describe('specService & M3.6.6 UX helpers', () => {
 		}
 	});
 
+	// M7.1: the tasks.md-generating prompts must ask for the exact `**Property N:**`/
+	// `**Validates:**` tagging convention `taskParser.ts`'s PROPERTY_REGEX/VALIDATES_REGEX parse
+	// — opt-in wording ("Quando (e só quando)" / "opcional"), never forcing it on every task.
+	it('asks every tasks.md-generating prompt for the opt-in **Property N:**/**Validates:** tagging convention (M7.1)', async () => {
+		const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-specservice-pbt-'));
+		const service = new TarotSpecService();
+		try {
+			const { dirPath } = await service.createSpec(tmpDir, 'rate-limiter', 'quick-spec');
+			const loaded = await service.loadSpecContext(dirPath);
+
+			const tasksPrompt = service.buildPhaseAdvancePrompt(loaded, 'tasks');
+			assert.match(tasksPrompt, /\*\*Property N:/);
+			assert.match(tasksPrompt, /\*\*Validates: Requirements x\.y\*\*/);
+			assert.match(tasksPrompt, /opcional/i);
+
+			const quickSpecPrompt = service.buildQuickSpecPrompt(loaded, 'Add Redis rate limiter');
+			assert.match(quickSpecPrompt, /\*\*Property N:/);
+
+			const fromChatPrompt = service.buildGenerateSpecFromChatPrompt('rate-limiter', 'conversa de exemplo');
+			assert.match(fromChatPrompt, /\*\*Property N:/);
+		} finally {
+			await fs.rm(tmpDir, { recursive: true, force: true });
+		}
+	});
+
 	// TD-12: buildTaskExecutionPrompt/buildPhaseAdvancePrompt previously built their prompt body
 	// in English, breaking the project's PT-BR rule for text sent to the BYOA agent CLI
 	// (AGENTS.md §2e), unlike every sibling prompt-builder in this file.

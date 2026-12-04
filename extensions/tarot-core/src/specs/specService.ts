@@ -19,6 +19,19 @@ export interface SpecStepperStep {
 	readonly active: boolean;
 }
 
+/**
+ * M7.1: the exact `**Property N:**`/`**Validates:**` tagging convention `taskParser.ts` parses
+ * (`PROPERTY_REGEX`/`VALIDATES_REGEX`) — reused by every prompt that generates `tasks.md`.
+ * Explicitly opt-in/per-task ("opcional — não force para toda tarefa"): most tasks should have
+ * neither tag.
+ */
+const PBT_TASK_TAGGING_GUIDANCE =
+	'Quando (e só quando) uma tarefa cobrir diretamente uma propriedade de corretude extraída dos critérios EARS ' +
+	'(Property-Based Testing — opcional, não force para toda tarefa), marque-a nas linhas de detalhe abaixo do checkbox, ' +
+	'além de `_Requirements:_`:\n' +
+	'**Property N: <descrição objetiva da propriedade a validar>**\n' +
+	'**Validates: Requirements x.y**';
+
 export interface PbtCounterExampleInfo {
 	readonly counterExample: string;
 	readonly error?: string;
@@ -276,7 +289,8 @@ export class TarotSpecService {
 			return (
 				`[Tarot Spec Phase — Tasks]\n` +
 				`Com base no design aprovado em \`${relDir}/design.md\`, ` +
-				`atualize \`${relDir}/tasks.md\` com uma checklist Markdown discreta, ordenada por dependência (\`- [ ] 1. ...\`), pronta para executar tarefa a tarefa.\n\n` +
+				`atualize \`${relDir}/tasks.md\` com uma checklist Markdown discreta, ordenada por dependência (\`- [ ] 1. ...\`), pronta para executar tarefa a tarefa.\n` +
+				`${PBT_TASK_TAGGING_GUIDANCE}\n\n` +
 				`${spec.contextText}`
 			);
 		}
@@ -315,7 +329,7 @@ export class TarotSpecService {
 			`Gere diretamente os 3 artefatos da Spec em \`${relDir}/\` sem aguardar portões de aprovação intermediários:\n` +
 			`1. \`${relDir}/requirements.md\` (User Stories + critérios de aceite em notação EARS);\n` +
 			`2. \`${relDir}/design.md\` (arquitetura, interfaces e seção separada de testes de contrato/fronteira PBT vs. testes unitários);\n` +
-			`3. \`${relDir}/tasks.md\` (checklist ordenada \`- [ ] 1. ...\` pronta para execução, marcando tarefas opcionais com \`*\`).\n\n` +
+			`3. \`${relDir}/tasks.md\` (checklist ordenada \`- [ ] 1. ...\` pronta para execução, marcando tarefas opcionais com \`*\`). ${PBT_TASK_TAGGING_GUIDANCE}\n\n` +
 			`Pedido do usuário:\n${description}\n\n` +
 			`${spec.contextText}`
 		);
@@ -342,7 +356,7 @@ export class TarotSpecService {
 			`Transforme o contexto da conversa abaixo em uma Spec formal em \`${relDir}/\`:\n` +
 			`- Preencha \`${relDir}/requirements.md\` em notação EARS (WHEN ... THE SYSTEM SHALL ...);\n` +
 			`- Preencha \`${relDir}/design.md\` separando testes de contrato/fronteira (PBT/integração) de testes unitários;\n` +
-			`- Preencha \`${relDir}/tasks.md\` com checklist executável.\n\n` +
+			`- Preencha \`${relDir}/tasks.md\` com checklist executável. ${PBT_TASK_TAGGING_GUIDANCE}\n\n` +
 			`Contexto da sessão:\n${transcript}`
 		);
 	}

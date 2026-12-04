@@ -24,6 +24,7 @@ import { runHooksForTrigger, TarotHookEngine } from '../hooks/hookEngine';
 import { runHookCommand } from '../hooks/hookRunner';
 import { HookDefinition } from '../hooks/hookTypes';
 import { TarotPermissionsService } from '../permissions/permissionsService';
+import { detectPbtStack, wrapPromptWithPbtInstructions } from '../specs/pbtService';
 import { SpecCreationKind, SpecPhase, TarotSpecService } from '../specs/specService';
 import { mergeTasksMarkdown } from '../specs/specSync';
 import { computeTaskCheckpointKey, recordTaskCheckpoint } from '../specs/specTaskCheckpoints';
@@ -303,7 +304,10 @@ export class TarotPanelSpecCoordinator {
 
 		const session = this.host.sessionStore.createSession(adapter.id, 'spec', this.host.getAutonomy(), { background: true });
 		session.title = `Wave Task #${task.numberLabel || task.index}: ${spec.slug}`;
-		const prompt = this.host.specService.buildTaskExecutionPrompt(spec, task);
+		const basePrompt = this.host.specService.buildTaskExecutionPrompt(spec, task);
+		// M7.1: only a task tagged with `**Property N:**` (taskParser.ts) gets the PBT-specific
+		// instructions; every other task's prompt is unchanged.
+		const prompt = task.property ? wrapPromptWithPbtInstructions(basePrompt, task, await detectPbtStack(cwd)) : basePrompt;
 		const checkpointId = await this.host.checkpointService.createCheckpoint(worktree.path, session.id);
 		if (checkpointId) {
 			await recordTaskCheckpoint(specDir, taskKey, { sessionId: session.id, checkpointId, createdAt: new Date().toISOString() });
@@ -421,7 +425,10 @@ export class TarotPanelSpecCoordinator {
 		await this.host.setMode('spec');
 		await this.host.focusChatSurface();
 
-		const prompt = this.host.specService.buildTaskExecutionPrompt(spec, task);
+		const basePrompt = this.host.specService.buildTaskExecutionPrompt(spec, task);
+		// M7.1: only a task tagged with `**Property N:**` (taskParser.ts) gets the PBT-specific
+		// instructions; every other task's prompt is unchanged.
+		const prompt = task.property ? wrapPromptWithPbtInstructions(basePrompt, task, await detectPbtStack(cwd)) : basePrompt;
 		const tasksFilePath = path.join(specDir, 'tasks.md');
 
 		const worktree: TarotWorktree | undefined = await this.canUseIsolatedWorktree(cwd)
