@@ -9,14 +9,28 @@
 import { Locator, Page } from '@playwright/test';
 
 /**
- * Clicks `row`, retrying past a transient pointer-event interception from a hover tooltip
- * (`.context-view`) or the empty-editor-group watermark — both observed to linger over a
- * QuickPick row's click point in the first real CI run of this suite (2026-12-04), long enough
- * to exhaust Playwright's own actionability retries (30s) under CPU contention. A mouse move to
- * a neutral corner between attempts clears a stale hover the same way real user input would.
+ * Selects `row` — preferring the keyboard over the mouse whenever it's safe to.
+ *
+ * VS Code auto-focuses its best/first QuickPick match as soon as the list renders; when `row`
+ * IS that already-focused item, pressing Enter on the picker's own input selects it with zero
+ * dependency on the row's visibility or layout, sidestepping two distinct failures seen in the
+ * first real CI runs of this suite (2026-12-04): a transient hover/watermark overlay
+ * intercepting the click point under CPU contention (fixed by serializing workers, but kept
+ * guarded against here too), and — still reproducing with workers serialized — the recipe
+ * picker's matched row reporting "not visible" for 30s+ straight even though Playwright can
+ * locate it, for a bundled-recipes QuickPick whose items (built from an `await`ed disk read,
+ * unlike the static command-palette/spec-type lists the other specs pick from) are populated
+ * synchronously before `showQuickPick` is even called, so it isn't a late-arriving-items race —
+ * whatever the exact layout cause, Enter has no dependency on it. Only falls back to clicking
+ * when `row` isn't the one already focused (so Enter would pick the wrong item).
  */
 async function clickRowRobustly(page: Page, row: Locator, timeoutMs: number): Promise<void> {
 	await row.waitFor({ state: 'visible', timeout: timeoutMs });
+	const isFocused = await row.evaluate(el => el.classList.contains('focused') || el.getAttribute('aria-selected') === 'true').catch(() => false);
+	if (isFocused) {
+		await page.locator('.quick-input-widget input').press('Enter');
+		return;
+	}
 	for (let attempt = 1; attempt <= 3; attempt++) {
 		try {
 			await row.click({ timeout: 10_000 });
