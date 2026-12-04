@@ -35,7 +35,10 @@ describe('MultiWindowSessionSync timer disposal (TD-45)', () => {
 			assert.equal(timers.activeCount, 0, 'dispose() must clear both pollTimer and heartbeatTimer');
 		} finally {
 			timers.restore();
-			await fs.rm(tmpDir, { recursive: true, force: true });
+			// TD-43/44's start() fires off ensureSessionsGitignore() without awaiting it, so right
+			// after dispose() that write can still be landing — retry past the resulting ENOTEMPTY
+			// instead of racing it.
+			await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 		}
 	});
 
@@ -53,7 +56,7 @@ describe('MultiWindowSessionSync timer disposal (TD-45)', () => {
 			assert.equal(timers.activeCount, 0, 'disposeAsync() must clear both pollTimer and heartbeatTimer');
 		} finally {
 			timers.restore();
-			await fs.rm(tmpDir, { recursive: true, force: true });
+			await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 		}
 	});
 
@@ -70,7 +73,7 @@ describe('MultiWindowSessionSync timer disposal (TD-45)', () => {
 			assert.equal(timers.activeCount, 0);
 		} finally {
 			timers.restore();
-			await fs.rm(tmpDir, { recursive: true, force: true });
+			await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 		}
 	});
 });

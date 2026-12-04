@@ -962,20 +962,22 @@ Oferecer um modo de renderização opt-in do Painel Agêntico e Focus Mode otimi
 
 | ID | Título | Sev. | Arquivos-alvo | Status |
 | :--- | :--- | :---: | :--- | :--- |
-| **TD-41** | Smoke E2E real (Code OSS + tarot-core, CLI fake) em CI | **P0** | `extensions/tarot-core/e2e/**`, `.github/workflows/**` | 📋 Pendente |
+| **TD-41** | Smoke E2E real (Code OSS + tarot-core, CLI fake) em CI | **P0** | `extensions/tarot-core/e2e/**`, `.github/workflows/tarot-e2e.yml` | ✅ Corrigido |
 | **TD-42** | Contract tests dos adapters + validação contra CLIs reais e matriz de versões | **P0** | `agents/adapters/*.ts`, `src/test/{claude,agy,codex,acp}Adapter.test.ts`, `src/test/{fakeCliHelper,vscodeTestShim}.ts`, `src/test/fixtures/*.cjs` | ✅ Corrigido |
-| **TD-43** | `sessionSync` relê só arquivos alterados (`mtime/size`) + backoff de polling | P1 | `agents/sessionSync.ts` | 📋 Pendente |
-| **TD-44** | Higiene de `.tarot/sessions/` (auto `.gitignore`, sessões remotas não viram abas) | P1 | `sessionSync.ts`, `sessionStore.ts` | 📋 Pendente |
-| **TD-45** | Todo timer/watcher/listener em `context.subscriptions` + teste de dispose | P1 | `extension.ts`, `views/*.ts` | 📋 Pendente |
-| **TD-46** | Onboarding sem CLI + `tarot.doctor` (sem segredos) | P1 | `views/onboardingView.ts`, `agents/runtimeManager.ts` | 📋 Pendente |
+| **TD-43** | `sessionSync` relê só arquivos alterados (`mtime/size`) + backoff de polling | P1 | `agents/sessionSync.ts` | ✅ Corrigido |
+| **TD-44** | Higiene de `.tarot/sessions/` (auto `.gitignore`, sessões remotas não viram abas) | P1 | `sessionSync.ts`, `sessionStore.ts` | ✅ Corrigido |
+| **TD-45** | Todo timer/watcher/listener em `context.subscriptions` + teste de dispose | P1 | `views/agentPanelView.ts` (fix), 9 arquivos auditados, `src/test/{timerSpy,vscodeViewTestShim}.ts` | ✅ Corrigido |
+| **TD-46** | Onboarding sem CLI + `tarot.doctor` (sem segredos) | P1 | `views/{agentPanelView,onboardingState}.ts`, `agents/doctorReport.ts`, `extension.ts` | ✅ Corrigido |
 | **TD-47** | Teste real com leitor de tela (Orca/NVDA) do `plainTextMode` | P2 | `docs/STABILITY_CHECKLIST.md` | 📋 Pendente |
-| **TD-48** | Empacotamento: smoke do `.deb` em contêiner limpo, Win/macOS = Preview, `SHA256SUMS` | P1 | `.github/workflows/tarot-release.yml` | 📋 Pendente |
+| **TD-48** | Empacotamento: smoke do `.deb` em contêiner limpo, Win/macOS = Preview, `SHA256SUMS` | P1 | `.github/workflows/tarot-release.yml`, `resources/linux/debian/{postinst,postrm}.template` | ✅ Corrigido |
 
 **DoD comum**: `pnpm exec gulp compile-extension:tarot-core` sem erros; `node --test "extensions/tarot-core/out/test/**/*.test.js"` verde; item marcado `✅ Corrigido` aqui e em `STABILITY_CHECKLIST.md` no mesmo commit.
-- **TD-41**: Playwright (skill `launch`) cobre painel, prompt via `fake-cli.mjs` (stream-json), Spec stepper, Focus Mode, workflow run, toggle de acessibilidade e 2 janelas; falha se o renderer travar.
+- **TD-41**: ✅ 2026-12-04 — Playwright real (`extensions/tarot-core/e2e/`) lança o Code OSS + tarot-core de verdade via `_electron`, cobrindo painel, prompt via `fake-cli.mjs` (stream-json real, não estático), Spec stepper, Focus Mode, workflow run, toggle de acessibilidade e 2 janelas (a cena que de fato pegaria um freeze de renderer). 7/7 passam em 2 execuções seguidas. Novo `tarot-e2e.yml`; ainda sem uma execução real em CI (nada publicado em `origin` — ver G1 em `STABILITY_CHECKLIST.md` §2).
 - **TD-42**: cada adapter tem CLI fake determinístico (✅, 2026-12-04); `TAROT_REAL_CLI=1` roda contra binários reais — ✅ para `claude`/`agy` (rodado nesta máquina), 📋 para `codex`/ACP (sem binário instalado para validar — bloqueio de ambiente, não de código); flags não confirmadas (`codex --approve-for-me`, `agy --settings`, `claude --permission-mode auto`) foram validadas, nenhuma removida; `detect()` agora avisa versão fora da matriz (✅, `computeVersionWarning`). Ver `STABILITY_CHECKLIST.md` §3/§4 para o detalhe por CLI.
-- **TD-43/44**: com 500 sessões o tick ocioso ≤ 5 ms e o sync entre janelas continua < 1 s.
-- **TD-46**: máquina sem nenhum CLI nunca exibe painel quebrado.
+- **TD-43/44**: ✅ 2026-12-04 — com 500 sessões o tick ocioso faz 0 `fs.readFile` (`sessionSyncPerf.test.ts`) e o sync entre janelas via watcher continua < 1 s (`sessionStoreSync.test.ts`, inalterado e verde); `.tarot/sessions/.gitignore` auto-mantido; sessão de outra janela só aparece na lista de persistidas, não vira aba sozinha.
+- **TD-45**: ✅ 2026-12-04 — 1 leak real encontrado e corrigido (`agentPanelView.ts`'s `msgSub`/`disposeSub` do webview principal nunca chegavam a `this.disposables`); os outros 8 arquivos auditados já estavam corretos. Teste de dispose por arquivo.
+- **TD-46**: ✅ 2026-12-04 — máquina sem nenhum CLI mostra o onboarding (install hints + Re-detect) reaproveitando o empty-state existente do Agent Panel, nunca um painel quebrado; `tarot.doctor` abre relatório Markdown copiável, testado para nunca incluir segredos.
+- **TD-48**: ✅ 2026-12-04 — job `smoke-test-linux-deb` roda a sequência instala→lança→desinstala→reinstala em contêiner limpo (`debian:stable-slim`/`ubuntu:24.04`, sem CLIs), `SHA256SUMS` gerado, Windows/macOS rotulados Preview. Achou e corrigiu, de carona, uma violação real do AGENTS.md §2c: `postinst`/`postrm` registravam o apt/GPG da Microsoft em toda instalação.
 
 ### Marcos de Paridade (M7.1–M7.7)
 

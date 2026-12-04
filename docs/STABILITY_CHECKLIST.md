@@ -1,6 +1,6 @@
 # Tarot IDE — Checklist de Estabilidade (Release Gate "Stable")
 
-> **Status atual**: `0.x-beta` (Fases 1–6 concluídas; **não validado de ponta a ponta**).
+> **Status atual**: `0.x-beta` (Fases 1–6 concluídas). **Atualizado em 2026-12-04**: `TD-41`–`TD-46`, `TD-48` implementados e mergeados em `tarot-main` (local; nada publicado em `origin` ainda, então G1/G3/G5 abaixo aguardam uma execução real em CI antes de fechar). Só `TD-47` (P2, manual) continua pendente.
 > **Filosofia**: o Tarot IDE é **CLI-first (BYOA)** — orquestra `claude`, `codex`, `agy` e agentes ACP já instalados. Competimos em **UX/fluxos de engenharia** (Specs, Hooks, Steering, Revisão, Workflows) sobre qualquer CLI, não em modelos próprios. Fora de escopo: web/mobile/cloud sandboxes, modelos gerenciados, billing.
 > **Plano detalhado**: [`EVOLUTION_PLAN_V2.md`](./EVOLUTION_PLAN_V2.md) §Fase 7. **Paridade com Kiro**: nenhum item da Fase 7 pode ser cortado.
 > Legenda: `📋 Pendente` · `🚧 Em andamento` · `✅ Concluído`.
@@ -22,12 +22,14 @@
 
 | Gate | Critério | Itens | Status |
 | :---: | :--- | :--- | :---: |
-| **G1** | Smoke E2E real (Code OSS + tarot-core, CLI fake) passando em CI | `TD-41` | 📋 |
+| **G1** | Smoke E2E real (Code OSS + tarot-core, CLI fake) passando em CI | `TD-41` | 🚧 |
 | **G2** | Os 3 adapters validados contra versões reais dos CLIs (matriz §3) | `TD-42` | 📋 |
-| **G3** | Zero bug P0/P1 aberto (§6) | `TD-43`–`TD-46`, `TD-48` | 📋 |
-| **G4** | Sync multi-janela sem regressão de CPU/IO (500 sessões, tick ocioso ≤ 5 ms) | `TD-43`, `TD-44` | 📋 |
-| **G5** | `.deb` instalado e testado em contêiner/máquina limpa (com e sem CLIs) | `TD-46`, `TD-48` | 📋 |
-| **G6** | Docs sincronizadas (`AGENTS.md`, `PROJECT_CONTEXT.md`, `MIGRATION_PLAN.md`, `EVOLUTION_PLAN_V2.md`) | todos | 📋 |
+| **G3** | Zero bug P0/P1 aberto (§6) | `TD-43`–`TD-46`, `TD-48` | 🚧 |
+| **G4** | Sync multi-janela sem regressão de CPU/IO (500 sessões, tick ocioso ≤ 5 ms) | `TD-43`, `TD-44` | ✅ |
+| **G5** | `.deb` instalado e testado em contêiner/máquina limpa (com e sem CLIs) | `TD-46`, `TD-48` | 🚧 |
+| **G6** | Docs sincronizadas (`AGENTS.md`, `PROJECT_CONTEXT.md`, `MIGRATION_PLAN.md`, `EVOLUTION_PLAN_V2.md`) | todos | ✅ |
+
+> **G1/G3/G5 em 🚧, não 📋**: a implementação de `TD-41`/`TD-43`–`TD-46`/`TD-48` está pronta, mergeada e verificada localmente (compile + suíte completa + o E2E Playwright + o smoke do `.deb` em contêiner, todos executados de fato nesta máquina), mas nada foi publicado em `origin` ainda — então "passando em CI" (G1) e "testado em contêiner" via o workflow real do GitHub Actions (G5) ainda não têm uma execução real de CI para apontar. Falta: `git push` + abrir PR/rodar os workflows novos (`tarot-e2e.yml`, o job `smoke-test-linux-deb` em `tarot-release.yml`) e confirmar verde lá antes de fechar ✅.
 
 ---
 
@@ -47,14 +49,14 @@
 
 ## 4. Checklist de Estabilização (Fase S)
 
-- [ ] **TD-41 (P0) Smoke E2E real** — Playwright sobre Code OSS (skill `launch`) com `fake-cli.mjs` (stream-json): painel, prompt, Spec stepper, Focus Mode, workflow run, toggle de acessibilidade, 2 janelas. *Teria pego o freeze do `#####`.*
+- [x] **TD-41 (P0) Smoke E2E real** — Playwright sobre Code OSS (skill `launch`) com `fake-cli.mjs` (stream-json): painel, prompt, Spec stepper, Focus Mode, workflow run, toggle de acessibilidade, 2 janelas. *Teria pego o freeze do `#####`.* ✅ Corrigido em 2026-12-04: suíte real em [`extensions/tarot-core/e2e/`](../extensions/tarot-core/e2e/) lança o Code OSS + tarot-core de verdade via Playwright `_electron` (não mocka nada além do binário `claude`, via [`e2e/fixtures/fake-cli.mjs`](../extensions/tarot-core/e2e/fixtures/fake-cli.mjs), que faz parsing real de `--output-format stream-json`). As 7 cenas do DoD têm spec própria, incluindo `multiWindow.spec.ts` (o freeze de 2 janelas). 7/7 passam, confirmado em 2 execuções seguidas sem flakiness. Novo workflow `.github/workflows/tarot-e2e.yml` (Linux) — ainda não executado em CI real (nada publicado em `origin`; ver G1 em §2).
 - [x] **TD-42 (P0) Contract tests dos adapters** — CLI fake por adapter + modo `TAROT_REAL_CLI=1` contra binários reais; flags não verificadas confirmadas ou removidas; matriz §3 preenchida. ✅ Corrigido em 2026-12-04: implementado para os 4 adapters — [`claudeAdapter.test.ts`](../extensions/tarot-core/src/test/claudeAdapter.test.ts), [`agyAdapter.test.ts`](../extensions/tarot-core/src/test/agyAdapter.test.ts), [`codexAdapter.test.ts`](../extensions/tarot-core/src/test/codexAdapter.test.ts), [`acpAdapter.test.ts`](../extensions/tarot-core/src/test/acpAdapter.test.ts), com CLI fakes genéricos em [`src/test/fixtures/`](../extensions/tarot-core/src/test/fixtures/) e um shim de `vscode` ([`vscodeTestShim.ts`](../extensions/tarot-core/src/test/vscodeTestShim.ts)) só para `node --test`, já que os adapters chamam `vscode.l10n.t` em runtime. Cobre: argv construído por modo/autonomia/modelo/effort (incl. a regra `codex` `max`→`xhigh`), parsing de evento feliz/erro, "binário não encontrado" sem spawnar, e o round-trip de `session/request_permission` do ACP. Modo `TAROT_REAL_CLI=1` roda de fato contra `claude`/`agy` nesta máquina (checagem de flags no `--help` real, sem gastar API) e pula com motivo claro quando falta o binário. `detect()` agora avisa versão fora da matriz §3 ([`detectBinary.ts`](../extensions/tarot-core/src/agents/adapters/detectBinary.ts)`::computeVersionWarning`, testado em [`detectBinary.test.ts`](../extensions/tarot-core/src/test/detectBinary.test.ts), exposto via `AgentStatus.versionWarning` no QuickPick e na sidebar). Residual (bloqueio de ambiente, não de implementação): `codex`/ACP ainda precisam de alguém com esses binários instalados rodando `TAROT_REAL_CLI=1` para fechar suas 2 linhas da matriz §3 e o Gate `G2`.
-- [ ] **TD-43 (P1) Perf do sync multi-janela** — `reconcileNow` relê só arquivos com `mtime/size` alterado; polling com backoff quando `fs.watch` ativo.
-- [ ] **TD-44 (P1) Higiene `.tarot/sessions/`** — `.sync-state.json`/`.lock` ignorados (auto `.gitignore`); sessões de outras janelas **não** viram abas automaticamente.
-- [ ] **TD-45 (P1) Leaks** — todo `setInterval`/`FileSystemWatcher`/listener em `context.subscriptions` + teste de dispose.
-- [ ] **TD-46 (P1) Onboarding sem CLI** — tela de primeira execução (detecção, instalação/login, *Re-detect*) + comando `tarot.doctor` (diagnóstico copiável **sem segredos**).
-- [ ] **TD-47 (P2) Acessibilidade real** — teste manual com leitor de tela (Orca/NVDA) do `plainTextMode`.
-- [ ] **TD-48 (P1) Empacotamento** — CI instala o `.deb` em contêiner limpo e roda smoke; Win/macOS rotulados *Preview*; `SHA256SUMS` no release.
+- [x] **TD-43 (P1) Perf do sync multi-janela** — `reconcileNow` relê só arquivos com `mtime/size` alterado; polling com backoff quando `fs.watch` ativo. ✅ Corrigido em 2026-12-04 em [`sessionSync.ts`](../extensions/tarot-core/src/agents/sessionSync.ts): cache de `mtime`/`size` por arquivo pula a releitura em tick ocioso (0 `fs.readFile` com 500 sessões, ver [`sessionSyncPerf.test.ts`](../extensions/tarot-core/src/test/sessionSyncPerf.test.ts)); poll recua 8× (`DEFAULT_WATCHER_HEALTHY_POLL_MULTIPLIER`) assim que `fs.watch` prova que entrega eventos.
+- [x] **TD-44 (P1) Higiene `.tarot/sessions/`** — `.sync-state.json`/`.lock` ignorados (auto `.gitignore`); sessões de outras janelas **não** viram abas automaticamente. ✅ Corrigido em 2026-12-04: `ensureSessionsGitignore()` mantém `.tarot/sessions/.gitignore` idempotentemente; `applyExternalSessionsDiff()` em [`sessionStore.ts`](../extensions/tarot-core/src/agents/sessionStore.ts) só atualiza abas já abertas nesta janela — uma sessão de outra janela só aparece via a lista de "sessões persistidas" até o usuário abri-la.
+- [x] **TD-45 (P1) Leaks** — todo `setInterval`/`FileSystemWatcher`/listener em `context.subscriptions` + teste de dispose. ✅ Corrigido em 2026-12-04: auditados os 9 arquivos com timers/watchers; achado e corrigido 1 leak real — [`agentPanelView.ts`](../extensions/tarot-core/src/views/agentPanelView.ts) não liberava `msgSub`/`disposeSub` do webview principal no `dispose()`. Resto já estava correto. Teste de dispose adicionado por arquivo, incluindo 2 helpers de teste reutilizáveis (`vscodeViewTestShim.ts`, `timerSpy.ts`).
+- [x] **TD-46 (P1) Onboarding sem CLI** — tela de primeira execução (detecção, instalação/login, *Re-detect*) + comando `tarot.doctor` (diagnóstico copiável **sem segredos**). ✅ Corrigido em 2026-12-04: reaproveitado o empty-state do Agent Panel (menor diff que uma view nova) para o onboarding (install hints + Re-detect); novo comando `tarot.doctor` abre um relatório Markdown copiável ([`doctorReport.ts`](../extensions/tarot-core/src/agents/doctorReport.ts), 7 testes garantindo que só expõe campos seguros de `AgentStatus` + ambiente, nunca segredos).
+- [ ] **TD-47 (P2) Acessibilidade real** — teste manual com leitor de tela (Orca/NVDA) do `plainTextMode`. Continua pendente — exige um humano de verdade rodando Orca/NVDA numa máquina Linux; nenhuma sessão de agente pode executar este item.
+- [x] **TD-48 (P1) Empacotamento** — CI instala o `.deb` em contêiner limpo e roda smoke; Win/macOS rotulados *Preview*; `SHA256SUMS` no release. ✅ Corrigido em 2026-12-04 em [`tarot-release.yml`](../.github/workflows/tarot-release.yml): job `smoke-test-linux-deb` (matriz `debian:stable-slim`/`ubuntu:24.04`, sem CLIs de IA) faz instala→lança→desinstala→reinstala antes do `release`; gera `SHA256SUMS` sobre todo artefato; Windows/macOS renomeados `*-PREVIEW`. **Bug real encontrado e corrigido nesse processo**: `postinst.template`/`postrm.template` ainda registravam o repositório apt e a chave GPG da Microsoft em toda instalação (violação direta do AGENTS.md §2c) — silenciosamente, sem `set -e`, deixando um keyring vazio/corrompido quando `gpg` não existia no contêiner. Removido de ambos os templates.
 
 ---
 
@@ -105,3 +107,5 @@ Executar **com** cada CLI real e **sem** nenhum CLI instalado.
 
 `Docs → TD-42 → TD-43/44 → TD-41 → TD-45 → TD-46 → TD-48 → (TD-47 manual)` → **G1–G6** → tag Stable Linux.
 Em paralelo após `TD-42`/`TD-41`: `M7.3 → M7.1 → M7.2 → M7.4 → M7.5 → M7.6 → M7.7`.
+
+**Atualizado em 2026-12-04**: `TD-42`-`TD-46`/`TD-48` concluídos e mergeados em `tarot-main` (local). Só falta `TD-47` (manual) e, antes de fechar `G1`/`G3`/`G5`: publicar (`git push`) e confirmar os novos workflows (`tarot-e2e.yml`, o job `smoke-test-linux-deb`) verdes numa execução real de CI — ver a nota em §2. A trilha de paridade (`M7.1`–`M7.7`) ainda não foi iniciada.
