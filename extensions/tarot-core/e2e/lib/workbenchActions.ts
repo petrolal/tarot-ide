@@ -28,7 +28,14 @@ async function clickRowRobustly(page: Page, row: Locator, timeoutMs: number): Pr
 	await row.waitFor({ state: 'visible', timeout: timeoutMs });
 	const isFocused = await row.evaluate(el => el.classList.contains('focused') || el.getAttribute('aria-selected') === 'true').catch(() => false);
 	if (isFocused) {
-		await page.locator('.quick-input-widget input').press('Enter');
+		const input = page.locator('.quick-input-widget input');
+		await input.press('Enter');
+		// VS Code reuses the SAME input element across successive QuickPick/QuickInput sessions
+		// (just re-labels it), so a caller's very next `waitFor({state:'visible'})` for the NEXT
+		// session can otherwise match THIS element mid-teardown — reproduced in CI (2026-12-04):
+		// a hidden <input> still carrying the just-closed session's old aria-label. Confirm this
+		// one actually finished closing before handing control back.
+		await input.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => undefined);
 		return;
 	}
 	for (let attempt = 1; attempt <= 3; attempt++) {
@@ -78,7 +85,7 @@ export async function pickQuickPickItem(page: Page, labelSubstring: string): Pro
 /** Fills the active QuickInput text box (an `showInputBox`) and accepts it. */
 export async function fillQuickInput(page: Page, value: string): Promise<void> {
 	const input = page.locator('.quick-input-widget input');
-	await input.waitFor({ state: 'visible', timeout: 10_000 });
+	await input.waitFor({ state: 'visible', timeout: 15_000 });
 	await input.fill(value);
 	await input.press('Enter');
 }
