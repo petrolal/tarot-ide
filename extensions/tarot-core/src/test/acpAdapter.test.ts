@@ -1,0 +1,147 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) 2026 Lucas Petrola — Tarot IDE. All rights reserved.
+ *  Licensed under the GNU General Public License v3.0 (GPL-3.0). See LICENSE and NOTICE.md.
+ *--------------------------------------------------------------------------------------------*/
+
+import './vscodeTestShim';
+
+import * as assert from 'node:assert/strict';
+import * as crypto from 'node:crypto';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { describe, it } from 'node:test';
+import { AcpCatalogEntry } from '../agents/agentCatalog';
+import { AcpAdapterDependencies, AcpAgentAdapter } from '../agents/adapters/acpAdapter';
+import { AgentEvent, AgentRunRequest } from '../agents/types';
+import { FAKE_ACP_CLI_PATH, makeTestCancellationToken } from './fakeCliHelper';
+
+function baseRequest(overrides: Partial<AgentRunRequest> = {}): AgentRunRequest {
+	return {
+		prompt: 'say hi',
+		mode: 'vibe',
+		autonomy: 'acceptFileChanges',
+		cwd: os.tmpdir(),
+		timeoutMs: 5_000,
+		...overrides,
+	};
+}
+
+function fakeEntry(): AcpCatalogEntry {
+	return {
+		id: 'fake-acp',
+		displayName: 'Fake ACP Agent',
+		binary: FAKE_ACP_CLI_PATH,
+		acpArgs: [],
+		versionArgs: ['--version'],
+		installHint: 'n/a',
+	};
+}
+
+interface AcpSession {
+	readonly logFile: string;
+	readLogEntries(): Array<Record<string, unknown>>;
+	cleanup(): void;
+}
+
+function setupAcpSession(options: { requestPermission?: boolean } = {}): AcpSession {
+	const logFile = path.join(os.tmpdir(), `tarot-fake-acp-log-${process.pid}-${crypto.randomUUID()}.ndjson`);
+	const previous = {
+		TAROT_FAKE_ACP_LOG_FILE: process.env.TAROT_FAKE_ACP_LOG_FILE,
+		TAROT_FAKE_ACP_REQUEST_PERMISSION: process.env.TAROT_FAKE_ACP_REQUEST_PERMISSION,
+	};
+	process.env.TAROT_FAKE_ACP_LOG_FILE = logFile;
+	if (options.requestPermission) {
+		process.env.TAROT_FAKE_ACP_REQUEST_PERMISSION = '1';
+	} else {
+		delete process.env.TAROT_FAKE_ACP_REQUEST_PERMISSION;
+	}
+	return {
+		logFile,
+		readLogEntries: () => fs.existsSync(logFile)
+			? fs.readFileSync(logFile, 'utf8').split('\n').filter(l => l.trim()).map(l => JSON.parse(l) as Record<string, unknown>)
+			: [],
+		cleanup: () => {
+			for (const [key, value] of Object.entries(previous)) {
+				if (value === undefined) {
+					delete process.env[key];
+				} else {
+					process.env[key] = value;
+				}
+			}
+			try {
+				fs.unlinkSync(logFile);
+			} catch {
+				// Best-effort: nothing to assert on temp-file cleanup.
+			}
+		},
+	};
+}
+
+describe('agents.adapters.AcpAgentAdapter (TD-42 contract tests)', () => {
+	it('runs initialize -> session/new -> session/prompt and streams the agent_message_chunk as text', async () => {
+		const session = setupAcpSession();
+		try {
+			const mcpServers = [{ name: 'fake-mcp', command: 'fake' }];
+			const deps: AcpAdapterDependencies = { getMcpServers: async () => mcpServers };
+			const adapter = new AcpAgentAdapter(fakeEntry(), deps);
+			const events: AgentEvent[] = [];
+			await adapter.run(baseRequest({ model: 'opus', effort: 'high' }), e => events.push(e), makeTestCancellationToken().token);
+
+			assert.ok(events.some(e => e.type === 'status'));
+			assert.ok(events.some(e => e.type === 'text' && e.content === 'Hello from fake ACP'));
+			assert.ok(!events.some(e => e.type === 'error'));
+			assert.equal(events[events.length - 1].type, 'done');
+
+			const entries = session.readLogEntries();
+			const sessionNew = entries.find(e => e.method === 'session/new');
+			assert.ok(sessionNew, 'expected a logged session/new call');
+			const newParams = sessionNew!.params as Record<string, unknown>;
+			assert.deepEqual(newParams.mcpServers, mcpServers);
+			assert.deepEqual(newParams._meta, { model: 'opus', effort: 'high' });
+
+			const sessionPrompt = entries.find(e => e.method === 'session/prompt');
+			assert.ok(sessionPrompt, 'expected a logged session/prompt call');
+			const promptParams = sessionPrompt!.params as Record<string, unknown>;
+			assert.deepEqual(promptParams.prompt, [{ type: 'text', text: 'say hi' }]);
+		} finally {
+			session.cleanup();
+		}
+	});
+
+	it('resolves session/request_permission via the composer mode/autonomy fallback (plan/supervised reject, otherwise allow)', async () => {
+		const sessionAllow = setupAcpSession({ requestPermission: true });
+		try {
+			const adapter = new AcpAgentAdapter(fakeEntry(), {});
+			await adapter.run(baseRequest({ mode: 'vibe', autonomy: 'acceptFileChanges' }), () => { }, makeTestCancellationToken().token);
+			const resultEntry = sessionAllow.readLogEntries().find(e => e.method === 'session/request_permission.result');
+			assert.ok(resultEntry);
+			const result = resultEntry!.result as { outcome?: { optionId?: string } };
+			assert.equal(result.outcome?.optionId, 'allow-1');
+		} finally {
+			sessionAllow.cleanup();
+		}
+
+		const sessionDeny = setupAcpSession({ requestPermission: true });
+		try {
+			const adapter = new AcpAgentAdapter(fakeEntry(), {});
+			await adapter.run(baseRequest({ mode: 'vibe', autonomy: 'supervised' }), () => { }, makeTestCancellationToken().token);
+			const resultEntry = sessionDeny.readLogEntries().find(e => e.method === 'session/request_permission.result');
+			assert.ok(resultEntry);
+			const result = resultEntry!.result as { outcome?: { optionId?: string } };
+			assert.equal(result.outcome?.optionId, 'reject-1');
+		} finally {
+			sessionDeny.cleanup();
+		}
+	});
+
+	it('emits an error and never spawns when the binary cannot be resolved', async () => {
+		const adapter = new AcpAgentAdapter({ ...fakeEntry(), binary: '/nonexistent/path/to/acp-cli' }, {});
+		const events: AgentEvent[] = [];
+		await adapter.run(baseRequest(), e => events.push(e), makeTestCancellationToken().token);
+
+		assert.equal(events.length, 2);
+		assert.equal(events[0].type, 'error');
+		assert.equal(events[1].type, 'done');
+	});
+});
