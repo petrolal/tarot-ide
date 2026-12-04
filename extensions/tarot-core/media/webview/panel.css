@@ -220,6 +220,77 @@ html, body {
 	gap: 8px;
 }
 
+/* TD-46: first-run onboarding (empty-state swap when no agent CLI was detected on PATH). */
+.onboarding-sigil {
+	color: #FCA5A5;
+}
+
+.onboarding-agent-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.onboarding-agent-row {
+	padding: 8px 10px;
+	border-radius: 8px;
+	background: rgba(255, 255, 255, 0.03);
+	border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.onboarding-agent-name {
+	font-size: 12px;
+	font-weight: 600;
+	color: #F2EFE9;
+}
+
+.onboarding-agent-hint {
+	margin-top: 2px;
+	font-size: 11px;
+	color: #8E84A3;
+}
+
+.onboarding-redetect-btn {
+	align-self: center;
+	margin-top: 4px;
+	padding: 7px 16px;
+	border-radius: 8px;
+	background: rgba(139, 92, 246, 0.16);
+	border: 1px solid rgba(212, 175, 55, 0.45);
+	color: #F5E08E;
+	font-size: 12px;
+	font-weight: 600;
+	cursor: pointer;
+	transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.onboarding-redetect-btn:hover:not(:disabled) {
+	border-color: rgba(212, 175, 55, 0.75);
+	background: rgba(139, 92, 246, 0.26);
+}
+
+.onboarding-redetect-btn:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+
+body.vscode-light .onboarding-agent-row {
+	background: rgba(0, 0, 0, 0.03);
+	border-color: rgba(0, 0, 0, 0.09);
+}
+
+body.vscode-light .onboarding-agent-name {
+	color: #2B2740;
+}
+
+body.vscode-light .onboarding-agent-hint {
+	color: #6B6480;
+}
+
+body.vscode-light .onboarding-redetect-btn {
+	color: #6B4E00;
+}
+
 .mode-card {
 	display: flex;
 	align-items: center;

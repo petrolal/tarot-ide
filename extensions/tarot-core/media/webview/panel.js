@@ -684,9 +684,64 @@
 	const createToolCallCard = panelMd.createToolCallCard;
 	const createDisclosure = panelMd.createDisclosure;
 
+	function renderAgentOnboarding() {
+		const wrap = document.createElement('div');
+		wrap.className = 'empty-state onboarding-state';
+		wrap.setAttribute('role', 'region');
+		wrap.setAttribute('aria-label', t('onboardingTitle'));
+
+		const head = document.createElement('div');
+		head.className = 'empty-head';
+		const sigil = document.createElement('div');
+		sigil.className = 'empty-sigil onboarding-sigil';
+		sigil.textContent = '⚠';
+		head.appendChild(sigil);
+		const h3 = document.createElement('h3');
+		h3.textContent = t('onboardingTitle');
+		head.appendChild(h3);
+		const sub = document.createElement('p');
+		sub.textContent = t('onboardingSubtitle');
+		head.appendChild(sub);
+		wrap.appendChild(head);
+
+		const list = document.createElement('div');
+		list.className = 'onboarding-agent-list';
+		for (const agent of state.agents || []) {
+			const row = document.createElement('div');
+			row.className = 'onboarding-agent-row';
+			const name = document.createElement('div');
+			name.className = 'onboarding-agent-name';
+			name.textContent = agent.displayName || agent.id;
+			row.appendChild(name);
+			const hint = document.createElement('div');
+			hint.className = 'onboarding-agent-hint';
+			hint.textContent = agent.installHint || t('onboardingInstallHintFallback');
+			row.appendChild(hint);
+			list.appendChild(row);
+		}
+		wrap.appendChild(list);
+
+		const redetectBtn = document.createElement('button');
+		redetectBtn.type = 'button';
+		redetectBtn.className = 'onboarding-redetect-btn';
+		redetectBtn.textContent = t('onboardingRedetect');
+		redetectBtn.addEventListener('click', () => {
+			redetectBtn.disabled = true;
+			redetectBtn.textContent = t('onboardingRedetecting');
+			vscode.postMessage({ type: 'refreshAgents' });
+		});
+		wrap.appendChild(redetectBtn);
+
+		return wrap;
+	}
+
 	function renderMessages() {
 		messagesEl.textContent = '';
 		const msgs = state.messages || [];
+		if (msgs.length === 0 && state.showAgentOnboarding) {
+			messagesEl.appendChild(renderAgentOnboarding());
+			return;
+		}
 		if (msgs.length === 0) {
 			const empty = document.createElement('div');
 			empty.className = 'empty-state';
