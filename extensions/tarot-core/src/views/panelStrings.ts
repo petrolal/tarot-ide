@@ -90,6 +90,11 @@ export interface TarotPanelStrings {
 	readonly enforcementAdvisory: string;
 	readonly emptyTitle: string;
 	readonly emptySubtitle: string;
+	readonly onboardingTitle: string;
+	readonly onboardingSubtitle: string;
+	readonly onboardingInstallHintFallback: string;
+	readonly onboardingRedetect: string;
+	readonly onboardingRedetecting: string;
 	readonly modeVibeTitle: string;
 	readonly modeVibeDesc: string;
 	readonly modeSpecTitle: string;
@@ -247,6 +252,11 @@ export function getPanelStrings(): TarotPanelStrings {
 		enforcementAdvisory: vscode.l10n.t('Advisory — translated to {0} flags when supported'),
 		emptyTitle: vscode.l10n.t("Let's build"),
 		emptySubtitle: vscode.l10n.t('Choose a workflow or type # to attach context.'),
+		onboardingTitle: vscode.l10n.t('No local agent CLI detected'),
+		onboardingSubtitle: vscode.l10n.t('Tarot IDE orchestrates AI CLIs you install yourself (BYOA). Install one below, then Re-detect.'),
+		onboardingInstallHintFallback: vscode.l10n.t('Install it and make sure it is on PATH.'),
+		onboardingRedetect: vscode.l10n.t('↻ Re-detect'),
+		onboardingRedetecting: vscode.l10n.t('Re-detecting…'),
 		modeVibeTitle: vscode.l10n.t('Vibe'),
 		modeVibeDesc: vscode.l10n.t('Quick chat to explore, edit and debug code.'),
 		modeSpecTitle: vscode.l10n.t('Spec'),

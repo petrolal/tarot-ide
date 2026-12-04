@@ -4,9 +4,11 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as fs from 'node:fs/promises';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { TarotCustomAgentService } from './agents/customAgentService';
+import { buildDoctorReportMarkdown, DoctorReportEnvironment } from './agents/doctorReport';
 import { execSimple, resolveBinaryPath } from './agents/processRunner';
 import { AgentRuntimeManager } from './agents/runtimeManager';
 import { TarotSessionStore } from './agents/sessionStore';
@@ -972,6 +974,22 @@ export function activate(context: vscode.ExtensionContext): void {
 				return;
 			}
 			await runtimeManager.setActiveAgent(agentId);
+		}),
+
+		vscode.commands.registerCommand('tarot.doctor', async () => {
+			await runtimeManager.refresh();
+			const env: DoctorReportEnvironment = {
+				tarotVersion: String(context.extension.packageJSON?.version ?? 'unknown'),
+				vscodeVersion: vscode.version,
+				platform: process.platform,
+				arch: process.arch,
+				osRelease: os.release(),
+				workspaceTrusted: vscode.workspace.isTrusted,
+				uiLanguage: vscode.env.language,
+			};
+			const content = buildDoctorReportMarkdown(runtimeManager.getStatuses(), env);
+			const doc = await vscode.workspace.openTextDocument({ language: 'markdown', content });
+			await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: true });
 		}),
 
 		vscode.commands.registerCommand('tarot.agentPanel.open', async () => {

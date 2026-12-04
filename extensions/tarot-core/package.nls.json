@@ -51,6 +51,7 @@
 	"command.agents.select.title": "Select Local Agent",
 	"command.agents.refresh.title": "Refresh Local Agents",
 	"command.agents.selectById.title": "Select Agent by Id",
+	"command.doctor.title": "Doctor: Diagnose Local Agent CLIs",
 	"command.specs.create.title": "New Spec",
 	"command.specs.runTask.title": "Run Task",
 	"command.specs.runTaskWith.title": "Run Task With...",

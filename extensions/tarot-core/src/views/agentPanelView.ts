@@ -59,6 +59,7 @@ import { TarotSkillsService } from '../skills/skillsService';
 import { SpecCreationKind, TarotSpecService } from '../specs/specService';
 import { TarotSteeringService } from '../steering/steeringService';
 import { ManualSteeringCommand, resolveDynamicCatalogs } from './dynamicCatalogResolver';
+import { handleAgentOnboardingRedetect, shouldShowAgentOnboarding } from './onboardingState';
 import { TarotPanelAttachmentCoordinator } from './panelAttachmentCoordinator';
 import { buildAgentPanelHtml } from './panelHtml';
 import { isWebviewIncomingMessage, WebviewIncomingMessage } from './panelProtocol';
@@ -810,7 +811,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 				this.postState();
 				break;
 			case 'refreshAgents':
-				await this.runtimeManager.refresh();
+				await handleAgentOnboardingRedetect(() => this.runtimeManager.refresh());
 				await this.refreshAvailableModels();
 				this.postState();
 				break;
@@ -2309,6 +2310,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		this.postMessage({
 			type: 'state',
 			agents: this.runtimeManager.getStatuses(),
+			showAgentOnboarding: shouldShowAgentOnboarding(this.runtimeManager.getStatuses()),
 			activeAgentId,
 			models: this.availableModels,
 			selectedModel: this.selectedModel,

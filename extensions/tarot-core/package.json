@@ -1033,6 +1033,12 @@
         "icon": "$(check)"
       },
       {
+        "command": "tarot.doctor",
+        "title": "%command.doctor.title%",
+        "category": "Tarot IDE",
+        "icon": "$(pulse)"
+      },
+      {
         "command": "tarot.specs.create",
         "title": "%command.specs.create.title%",
         "category": "Tarot IDE",
