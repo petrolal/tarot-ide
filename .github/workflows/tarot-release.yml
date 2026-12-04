@@ -59,8 +59,85 @@ jobs:
             .build/linux/deb/amd64/deb/*.deb
             .build/linux/rpm/x86_64/*.rpm
 
+  smoke-test-linux-deb:
+    name: Smoke test .deb (clean container, ${{ matrix.image }})
+    needs: build-linux-x64
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # Fresh containers distinct from the ubuntu-24.04 build runner above,
+        # with none of its build tooling and no AI CLIs preinstalled — this
+        # is the "contêiner limpo (com e sem CLIs)" check from
+        # docs/STABILITY_CHECKLIST.md G5 / TD-48 (the "sem CLIs" case; the
+        # "com CLIs" case is covered by the TD-46 onboarding work).
+        image: ['debian:stable-slim', 'ubuntu:24.04']
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - name: Download Linux installers
+        uses: actions/download-artifact@v4
+        with:
+          name: tarot-ide-linux-x64
+          path: dist
+
+      - name: Confirm no AI CLI is pre-installed in this clean container
+        run: |
+          set -e
+          for bin in claude codex agy; do
+            if command -v "$bin" >/dev/null 2>&1; then
+              echo "::error::$bin unexpectedly present in the clean smoke-test container"
+              exit 1
+            fi
+          done
+          echo "OK: claude/codex/agy are all absent from this container"
+
+      - name: Clean install (apt install ./*.deb)
+        run: |
+          set -ex
+          DEB_FILE="$(find dist -name '*.deb' -print -quit)"
+          test -n "$DEB_FILE"
+          echo "DEB_FILE=$DEB_FILE" >> "$GITHUB_ENV"
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$DEB_FILE"
+
+      - name: Launch smoke check (first run, no AI CLIs configured)
+        run: |
+          set -ex
+          # Run as the super user guard requires --user-data-dir (see
+          # resources/linux/bin/code.sh); --no-sandbox avoids the Chromium
+          # sandbox restriction some CI containers impose on root.
+          tarot --no-sandbox --user-data-dir=/tmp/tarot-smoke-userdata --version
+
+      - name: Confirm no Microsoft apt endpoint was registered (AGENTS.md §2c)
+        run: |
+          set -ex
+          test ! -f /etc/apt/sources.list.d/vscode.sources
+          test ! -f /etc/apt/sources.list.d/vscode.list
+          test ! -f /usr/share/keyrings/microsoft.gpg
+          echo "OK: postinst did not register packages.microsoft.com"
+
+      - name: apt-get update stays healthy after install
+        run: apt-get update -qq
+
+      - name: Clean uninstall
+        run: |
+          set -ex
+          apt-get remove -y -qq tarot
+          test ! -e /usr/bin/tarot
+
+      - name: Reinstall on top of a removed package (no leftovers)
+        run: |
+          set -ex
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$DEB_FILE"
+          tarot --no-sandbox --user-data-dir=/tmp/tarot-smoke-userdata-2 --version
+          apt-get purge -y -qq tarot
+
   build-win32-x64:
-    name: Windows x64 (Portable ZIP)
+    # Preview per docs/STABILITY_CHECKLIST.md §1: unsigned, no install/smoke
+    # gate like the Linux .deb has (see smoke-test-linux-deb above). Only the
+    # Linux .deb is a "Stable" release target.
+    name: Windows x64 (Portable ZIP) [Preview]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -75,15 +152,18 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=8192
         run: |
           pnpm exec gulp vscode-win32-x64-min
-          Compress-Archive -Path ..\VSCode-win32-x64\* -DestinationPath tarot-ide-win32-x64.zip -Force
+          Compress-Archive -Path ..\VSCode-win32-x64\* -DestinationPath tarot-ide-win32-x64-PREVIEW.zip -Force
       - uses: actions/upload-artifact@v4
         with:
           name: tarot-ide-win32-x64
           if-no-files-found: error
-          path: tarot-ide-win32-x64.zip
+          path: tarot-ide-win32-x64-PREVIEW.zip
 
   build-darwin-arm64:
-    name: macOS arm64 (Portable ZIP)
+    # Preview per docs/STABILITY_CHECKLIST.md §1: unsigned, no install/smoke
+    # gate like the Linux .deb has (see smoke-test-linux-deb above). Only the
+    # Linux .deb is a "Stable" release target.
+    name: macOS arm64 (Portable ZIP) [Preview]
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
@@ -98,30 +178,57 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=8192
         run: |
           pnpm exec gulp vscode-darwin-arm64-min
-          ditto -c -k --sequesterRsrc --keepParent "../VSCode-darwin-arm64/Tarot IDE.app" tarot-ide-darwin-arm64.zip
+          ditto -c -k --sequesterRsrc --keepParent "../VSCode-darwin-arm64/Tarot IDE.app" tarot-ide-darwin-arm64-PREVIEW.zip
       - uses: actions/upload-artifact@v4
         with:
           name: tarot-ide-darwin-arm64
           if-no-files-found: error
-          path: tarot-ide-darwin-arm64.zip
+          path: tarot-ide-darwin-arm64-PREVIEW.zip
 
   release:
     name: Publish GitHub Release
     permissions:
       contents: write
-    needs: [build-linux-x64, build-win32-x64, build-darwin-arm64]
+    needs: [build-linux-x64, smoke-test-linux-deb, build-win32-x64, build-darwin-arm64]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: release-artifacts
+
+      - name: Generate SHA256SUMS
+        working-directory: release-artifacts
+        run: |
+          set -euo pipefail
+          find . -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.zip' \) -print0 \
+            | sort -z \
+            | xargs -0 sha256sum \
+            | sed 's#  \./#  #' > SHA256SUMS
+          cat SHA256SUMS
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          body: |
+            ## Platform support (docs/STABILITY_CHECKLIST.md §1)
+
+            - **Linux x64 (`.deb` / `.rpm`) — Stable.** CI installs the `.deb`
+              in a clean `debian:stable-slim` and `ubuntu:24.04` container
+              (with no AI CLIs present), confirms it launches, then
+              uninstalls and reinstalls cleanly before this release is
+              published.
+            - **Windows x64 — Preview.** Unsigned portable ZIP; no install or
+              launch smoke gate.
+            - **macOS arm64 — Preview.** Unsigned portable ZIP; no install or
+              launch smoke gate.
+
+            Verify any downloaded artifact against `SHA256SUMS` in this
+            release, e.g. `sha256sum --ignore-missing -c SHA256SUMS`.
+          generate_release_notes: true
           files: |
             release-artifacts/tarot-ide-linux-x64/**/*.deb
             release-artifacts/tarot-ide-linux-x64/**/*.rpm
             release-artifacts/tarot-ide-win32-x64/*.zip
             release-artifacts/tarot-ide-darwin-arm64/*.zip
-          generate_release_notes: true
+            release-artifacts/SHA256SUMS
