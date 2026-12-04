@@ -270,17 +270,24 @@ export class TarotSpecService {
 				`# Root Cause & Fix Design — ${slug}\n\n` +
 				`## Root Cause Analysis\n- Módulo/arquivo afetado:\n- Causa raiz:\n\n` +
 				`## Fix Strategy\n- Alterações mínimas propostas:\n\n` +
-				`## Correctness & Property-Based Testing (PBT)\n` +
-				`- **Invariante 1**: Para qualquer entrada válida X, o sistema deve preservar Y.\n` +
-				`- **Teste de regressão**: Reproduzir o defeito antes do fix e validar que passa após o fix.\n`,
+				`## Correctness & Property-Based Testing (PBT — 3 Bugfix Properties)\n` +
+				`- **Property 1 (Bug Reproduction)**: Para entradas na condição defeituosa descrita em bugfix.md, o defeito é reproduzível antes do fix.\n` +
+				`- **Property 2 (Fix Correctness)**: Para qualquer entrada válida na condição corrigida, o sistema satisfaz o Expected Behavior.\n` +
+				`- **Property 3 (Regression Prevention)**: Para qualquer entrada nos fluxos relacionados, o sistema preserva o Unchanged Behavior sem regressão.\n`,
 				'utf8',
 			);
 			await fs.writeFile(
 				tasksPath,
 				`# Tasks — ${slug}\n\n` +
 				`- [ ] 1. Escrever teste que reproduz o defeito descrito em bugfix.md\n` +
+				`  **Property 1: Bug reproduction under defect condition**\n` +
+				`  **Validates: Requirements 1.1**\n` +
 				`- [ ] 2. Implementar a correção conforme design.md\n` +
-				`- [ ] 3. Validar invariantes e garantir que o comportamento inalterado não regrediu\n`,
+				`  _Depends: 1_\n` +
+				`- [ ] 3. Validar correção e prevenção de regressão via PBT/testes de fronteira\n` +
+				`  _Depends: 2_\n` +
+				`  **Property 2: Fix correctness and unchanged behavior preservation**\n` +
+				`  **Validates: Requirements 1.2, 1.3**\n`,
 				'utf8',
 			);
 			return { dirPath, entryFilePath: bugfixPath };

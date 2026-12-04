@@ -70,7 +70,7 @@
         {
           "type": "parallel",
           "id": "code-reviews",
-          "join": "allSettled",
+          "joinPolicy": "allSettled",
           "branches": [
             {
               "type": "step",
@@ -92,7 +92,7 @@
           "type": "step",
           "id": "code-aggregate",
           "agent": "wf-review-aggregator",
-          "prompt": "Consolide os pareceres de revisão abaixo. Responda APPROVED se não houver bloqueios, ou CHANGES REQUESTED listando cada correção:\n\n{{previous.output}}",
+          "prompt": "Consolide os pareceres de revisão abaixo. Responda APPROVED se não houver bloqueios, ou CHANGES REQUESTED listando cada correção:\n\n### Revisão de Corretude\n{{review-correctness.output}}\n\n### Revisão de Segurança\n{{review-security.output}}",
           "captureOutput": true
         }
       ]

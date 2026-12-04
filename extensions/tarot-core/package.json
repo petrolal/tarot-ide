@@ -801,6 +801,8 @@
           "default": "ask",
           "enum": [
             "ask",
+            "requirements-first",
+            "design-first",
             "spec",
             "plan",
             "bugfix",

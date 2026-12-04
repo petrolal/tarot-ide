@@ -14,7 +14,7 @@ export interface TarotAgentPathsConfig {
 	readonly hermes: string;
 }
 
-export type DefaultSpecWorkflow = 'ask' | 'spec' | 'plan' | 'bugfix' | 'quick-spec';
+export type DefaultSpecWorkflow = 'ask' | 'requirements-first' | 'design-first' | 'spec' | 'plan' | 'bugfix' | 'quick-spec';
 export type UseWorkflowsPolicy = 'onlyWhenAsked' | 'onlyForLargeTasks' | 'asMuchAsPossible';
 
 export interface TarotConfig {

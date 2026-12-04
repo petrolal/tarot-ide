@@ -227,7 +227,7 @@ export class TarotPanelSpecCoordinator {
 			async (progress, token) => {
 				let completedCount = 0;
 				const summary = await runTaskWaves(
-					pending,
+					spec.taskSummary.tasks,
 					async (task, ctx): Promise<boolean | TaskExecutionOutcome> => {
 						if (token.isCancellationRequested) {
 							return { ok: false, error: 'Cancelled' };

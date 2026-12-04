@@ -51,7 +51,7 @@ export function resolveWorkflowTemplate(template: string, ctx: TemplateContext):
 		if (expr.startsWith('artifacts.')) {
 			const name = expr.slice('artifacts.'.length);
 			if (name in ctx.artifacts) {
-				return ctx.artifacts[name];
+				return wrapCapturedOutput(`artifact:${name}`, ctx.artifacts[name]);
 			}
 			warnings.push(`Undeclared artifact reference "${fullMatch}" left literal.`);
 			return fullMatch;

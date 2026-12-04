@@ -105,7 +105,7 @@ export async function dispatchSlashCommand(rawCmd: string, host: SlashCommandHos
 			await host.generateSpecFromActiveSession();
 			return true;
 		case '/bugfix':
-			await host.executeCommand('tarot.specs.create');
+			await host.executeCommand('tarot.specs.create', 'bugfix');
 			return true;
 		case '/plan':
 			await host.setMode('plan');

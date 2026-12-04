@@ -7,6 +7,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { AgentRuntimeManager } from '../agents/runtimeManager';
 import { isKiroInteropEnabled } from '../config/kiroInterop';
+import { getTarotConfig } from '../config/tarotConfig';
 import { TarotCheckpointService } from '../checkpoints/checkpointService';
 import { executePendingShellCommand } from './pendingShellCard';
 import { TarotGitReviewService } from '../git/gitReviewService';
@@ -80,44 +81,62 @@ async function resolveSpecDirFromUriOrPick(
 
 export function registerSpecCommands(deps: SpecCommandsDeps): vscode.Disposable[] {
 	return [
-		vscode.commands.registerCommand('tarot.specs.create', async () => {
+		vscode.commands.registerCommand('tarot.specs.create', async (presetKind?: SpecCreationKind) => {
 			const root = await deps.ensureWorkspaceFolder();
 			if (!root) {
 				return;
 			}
-			const kindPick = await vscode.window.showQuickPick(
-				[
-					{
-						label: vscode.l10n.t('Feature (Requirements-First · EARS)'),
-						description: vscode.l10n.t('requirements.md → design.md → tasks.md'),
-						detail: vscode.l10n.t('Default Tarot workflow: start by defining requirements in EARS notation (WHEN ... THE SYSTEM SHALL ...).'),
-						specKind: 'feature-requirements-first' as SpecCreationKind,
-					},
-					{
-						label: vscode.l10n.t('Feature (Design-First · Architecture)'),
-						description: vscode.l10n.t('design.md → requirements.md → tasks.md'),
-						detail: vscode.l10n.t('Best when the technical architecture and interfaces are defined first.'),
-						specKind: 'feature-design-first' as SpecCreationKind,
-					},
-					{
-						label: vscode.l10n.t('Bugfix (EARS · Regression)'),
-						description: vscode.l10n.t('bugfix.md → design.md → tasks.md'),
-						detail: vscode.l10n.t('Three mandatory EARS blocks: Current Behavior, Expected Behavior and Unchanged Behavior.'),
-						specKind: 'bugfix' as SpecCreationKind,
-					},
-				],
-				{ title: vscode.l10n.t('Tarot IDE — Spec Type') },
-			);
-			if (!kindPick) {
-				return;
+			let chosenKind: SpecCreationKind | undefined = presetKind;
+			if (!chosenKind) {
+				const defaultWorkflow = getTarotConfig().defaultSpecWorkflow;
+				if (defaultWorkflow === 'quick-spec') {
+					await vscode.commands.executeCommand('tarot.specs.quickSpec');
+					return;
+				}
+				if (defaultWorkflow === 'requirements-first' || defaultWorkflow === 'spec') {
+					chosenKind = 'feature-requirements-first';
+				} else if (defaultWorkflow === 'design-first') {
+					chosenKind = 'feature-design-first';
+				} else if (defaultWorkflow === 'bugfix') {
+					chosenKind = 'bugfix';
+				}
+			}
+			if (!chosenKind) {
+				const kindPick = await vscode.window.showQuickPick(
+					[
+						{
+							label: vscode.l10n.t('Feature (Requirements-First · EARS)'),
+							description: vscode.l10n.t('requirements.md → design.md → tasks.md'),
+							detail: vscode.l10n.t('Default Tarot workflow: start by defining requirements in EARS notation (WHEN ... THE SYSTEM SHALL ...).'),
+							specKind: 'feature-requirements-first' as SpecCreationKind,
+						},
+						{
+							label: vscode.l10n.t('Feature (Design-First · Architecture)'),
+							description: vscode.l10n.t('design.md → requirements.md → tasks.md'),
+							detail: vscode.l10n.t('Best when the technical architecture and interfaces are defined first.'),
+							specKind: 'feature-design-first' as SpecCreationKind,
+						},
+						{
+							label: vscode.l10n.t('Bugfix (EARS · Regression)'),
+							description: vscode.l10n.t('bugfix.md → design.md → tasks.md'),
+							detail: vscode.l10n.t('Three mandatory EARS blocks: Current Behavior, Expected Behavior and Unchanged Behavior.'),
+							specKind: 'bugfix' as SpecCreationKind,
+						},
+					],
+					{ title: vscode.l10n.t('Tarot IDE — Spec Type') },
+				);
+				if (!kindPick) {
+					return;
+				}
+				chosenKind = kindPick.specKind;
 			}
 
 			const rawName = await vscode.window.showInputBox({
 				title: vscode.l10n.t('Tarot IDE — New Spec'),
-				prompt: kindPick.specKind === 'bugfix'
+				prompt: chosenKind === 'bugfix'
 					? vscode.l10n.t('Bugfix slug (e.g. fix-oauth-refresh-race)')
 					: vscode.l10n.t('Feature slug (e.g. auth-oauth, agent-hooks)'),
-				placeHolder: kindPick.specKind === 'bugfix' ? 'fix-my-bug' : 'my-feature',
+				placeHolder: chosenKind === 'bugfix' ? 'fix-my-bug' : 'my-feature',
 			});
 			if (!rawName) {
 				return;
@@ -127,11 +146,11 @@ export function registerSpecCommands(deps: SpecCommandsDeps): vscode.Disposable[
 				return;
 			}
 
-			const { dirPath, entryFilePath } = await deps.specService.createSpec(root, slug, kindPick.specKind);
+			const { dirPath, entryFilePath } = await deps.specService.createSpec(root, slug, chosenKind);
 			deps.specsProvider.refresh();
 			const doc = await vscode.workspace.openTextDocument(entryFilePath);
 			await vscode.window.showTextDocument(doc);
-			await deps.agentPanelProvider.introduceSpecInPanel(dirPath, slug, kindPick.specKind);
+			await deps.agentPanelProvider.introduceSpecInPanel(dirPath, slug, chosenKind);
 		}),
 
 		vscode.commands.registerCommand('tarot.specs.runTask', async (uri?: vscode.Uri, lineIndex?: number) => {

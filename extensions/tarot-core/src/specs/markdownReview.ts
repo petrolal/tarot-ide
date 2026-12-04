@@ -29,21 +29,43 @@ export function formatMarkdownReviewBatch(
 		return '';
 	}
 
-	const blocks = comments.map((item, idx) => {
-		const range = item.startLine === item.endLine
-			? `L${item.startLine}`
-			: `L${item.startLine}-L${item.endLine}`;
-		return (
-			`### Comentário ${idx + 1} (${item.fileName}:${range})\n` +
-			`Trecho selecionado:\n` +
-			`> ${item.excerpt.replace(/\r?\n/g, '\n> ')}\n\n` +
-			`Ajuste solicitado: ${item.comment}`
-		);
-	});
+	const uniqueFiles = Array.from(new Set(comments.map(c => c.fileName)));
+	const headerLabel = uniqueFiles.length > 1 ? uniqueFiles.join(', ') : fileName;
+
+	const byFile = new Map<string, MarkdownReviewComment[]>();
+	for (const item of comments) {
+		const list = byFile.get(item.fileName) ?? [];
+		list.push(item);
+		byFile.set(item.fileName, list);
+	}
+
+	const blocks: string[] = [];
+	let idx = 0;
+	for (const [groupFile, groupItems] of byFile.entries()) {
+		if (uniqueFiles.length > 1) {
+			blocks.push(`## Arquivo: \`${groupFile}\``);
+		}
+		for (const item of groupItems) {
+			idx++;
+			const range = item.startLine === item.endLine
+				? `L${item.startLine}`
+				: `L${item.startLine}-L${item.endLine}`;
+			blocks.push(
+				`### Comentário ${idx} (${item.fileName}:${range})\n` +
+				`Trecho selecionado:\n` +
+				`> ${item.excerpt.replace(/\r?\n/g, '\n> ')}\n\n` +
+				`Ajuste solicitado: ${item.comment}`,
+			);
+		}
+	}
+
+	const scopeDesc = uniqueFiles.length > 1
+		? `nos documentos \`${uniqueFiles.join('`, `')}\``
+		: `no documento \`${fileName}\``;
 
 	return (
-		`[Tarot Markdown Review — ${fileName}]\n` +
-		`Aplique todos os ${comments.length} comentários de revisão abaixo no documento \`${fileName}\`, mantendo consistência com a notação EARS e com os demais arquivos da Spec:\n\n` +
+		`[Tarot Markdown Review — ${headerLabel}]\n` +
+		`Aplique todos os ${comments.length} comentários de revisão abaixo ${scopeDesc}, mantendo consistência com a notação EARS e com os demais arquivos da Spec:\n\n` +
 		blocks.join('\n\n')
 	);
 }
