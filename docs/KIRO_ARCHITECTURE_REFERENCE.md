@@ -197,3 +197,59 @@ Síntese dos 10 princípios operacionais do Kiro e como cada um se traduz em pri
 - **Fast Feedback Loop & AI Reviewer Pré-PR** (*Princípios 3, 4, 7*): módulos de lógica pura testáveis em milissegundos (`node --test`, sem `vscode`), documentação de decisões como memória persistente entre sessões e ação **Pre-PR Review (BYOA)** na *Review Queue* usando um CLI diferente do autor + **Evidence Summary** (testes, lint, PBT, diff) antes da revisão humana (M3.8c/M3.9a).
 - **Confiar nas Fronteiras, Não no Agente** (*Princípio 8*): além de `permissions.yaml`, presets built-in de **guardrails determinísticos** via Hooks (*secret/credential scanning*, lint/typecheck) e distinção visual entre ações reversíveis e irreversíveis nos cartões de aprovação (M3.7/M3.8a).
 - **Ajuste Contínuo do Setup** (*Princípios 9, 10*): compartilhar o mesmo steering/tools em tarefas além de código e oferecer **Audit / Prune Steering** (M3.10) para podar regras/workarounds obsoletos quando o usuário troca de modelo ou CLI.
+
+---
+
+## 5. Auditoria Final de Paridade (M7.7 — 2026-12-09)
+
+Varredura item a item da Seção 4 (§4.1–§4.8) contra a implementação real em `extensions/tarot-core/` (sob a filosofia CLI-first / BYOA). Legenda: `✅ Coberto` · `⚠️ Lacuna → Marco M7.x` · `➖ Fora de escopo (BYOA/nuvem)`.
+
+### 5.1 Specs (§4.2)
+| Item de Referência (§4.2) | Evidência no Tarot IDE | Status |
+| :--- | :--- | :---: |
+| Feature Spec (*Requirements-First* e *Design-First*, EARS) | `specs/specService.ts`, `commands/specCommands.ts` | ✅ Coberto |
+| Bugfix Spec (`bugfix.md` Current/Expected/Unchanged → `design.md` → `tasks.md`) | `specs/specService.ts`, `commands/specCommands.ts` | ✅ Coberto |
+| Quick Spec & Generate Spec from Chat | `specs/specService.ts`, `/quick-spec`, `/generate-spec` | ✅ Coberto |
+| Analyze Requirements | `tarot.specs.analyzeRequirements`, `specs/specService.ts` | ✅ Coberto |
+| Run all Tasks (grafo de dependências → ondas, `_Depends:_`) | `specs/taskGraph.ts`, `specs/taskRunner.ts`, `views/panelSpecCoordinator.ts` | ✅ Coberto |
+| Optional `*` & Sync Files | `specs/taskParser.ts`, `views/panelSpecCoordinator.ts::runSyncFiles` | ✅ Coberto |
+| Spec Correctness / Property-Based Testing (PBT + *counter-example* + Save rule) | `specs/pbtService.ts` (`M7.1`), `specs/taskParser.ts`, `media/webview/panel.js` | ✅ Coberto |
+| Markdown Review em Specs (CodeLens *Review*/*Send*/*Clear*, comentários persistidos) | `specs/markdownReview.ts`, `specs/markdownReviewCodeLensProvider.ts` (`M7.2`) | ✅ Coberto |
+| Config de workflow padrão (`tarot.specs.defaultWorkflow`) | `package.json`, `config/tarotConfig.ts` | ✅ Coberto |
+
+### 5.2 Workflows (§4.3)
+| Item de Referência (§4.3) | Evidência no Tarot IDE | Status |
+| :--- | :--- | :---: |
+| Recipes `*.workflow.{json,yaml,yml}` + 3 bundled do Kiro + 4 do Tarot | `workflows/recipeLoader.ts`, `recipes/*.workflow.json` (7 recipes) | ✅ Coberto |
+| Nós `step`, `sequence`, `repeat`, `parallel`, `watch` (`github-pr`, `command`) | `workflows/workflowEngine.ts`, `workflows/watchHandlers.ts` | ✅ Coberto |
+| Limites ≤ 50 steps, profundidade ≤ 8, templates com delimitadores anti-injeção | `workflows/recipeValidator.ts`, `workflows/templateResolver.ts` | ✅ Coberto |
+| `modelId`/`effortLevel` por step, `send_message`, checkpoint/pause/resume/stop | `workflows/workflowEngine.ts`, `workflows/runStore.ts` | ✅ Coberto |
+| `+ Add loops`, revisão do plano restante (`updateWorkflow`), aprovação pré-run | `views/workflowRunEditor.ts`, `workflows/workflowEngine.ts`, `commands/workflowCommands.ts` | ✅ Coberto |
+| UI IDE: `Follow`, `Go to active`, `"Message this step's agent"`, notificações no chat pai | `views/workflowRunEditor.ts`, `views/agentPanelView.ts::postWorkflowNotification` | ✅ Coberto |
+| Setting global opt-in (`tarot.workflows.enabled`) e Workspace Trust | `commands/workflowCommands.ts`, `workflows/recipeLoader.ts` | ✅ Coberto |
+| Execução headless/CI sobre `workflowEngine`/Specs (`ask` = `deny`) | `bin/tarot-cli.mts`, `cli/headlessRunner.ts` (`M7.6`) | ✅ Coberto |
+| **Setting `tarot.workflows.useWorkflows` (3 níveis)** lido em runtime | Declarado em `package.json`, mas não lido em `tarotConfig.ts`/`turnContextBuilder.ts` | ⚠️ Lacuna → **M7.9** |
+
+### 5.3 Hooks, Steering, Agentes, Skills, Powers & Permissões (§4.4)
+| Item de Referência (§4.4) | Evidência no Tarot IDE | Status |
+| :--- | :--- | :---: |
+| Hooks `PromptSubmit`, `Stop`, `SubagentStop`, `Pre/PostToolUse`, `Pre/PostCompaction`, `PostFile*`, `Pre/PostTaskExecution` | `hooks/hookEngine.ts`, `hooks/hookRunner.ts`, `extension.ts`, `views/agentPanelView.ts`, `views/panelSpecCoordinator.ts`, `views/panelSessionOperations.ts`, `views/subagentsPanel.ts` | ✅ Coberto |
+| **Hooks `SessionStart`, `SessionEnd`, `PermissionRequest` + `confirm`/`confirmCommand` em runtime** | Parseados em `hooks/hookTypes.ts` e exibidos no editor visual, mas ainda não disparados/executados em runtime | ⚠️ Lacuna → **M7.8** |
+| Steering (`product.md`/`tech.md`/`structure.md`, 4 modos, `fileMatchPattern` array, `#[[file:...]]`, `AGENTS.md` raiz/global/subdirs, `/comandos`) | `steering/steeringService.ts`, `commands/slashCommandRegistry.ts` | ✅ Coberto |
+| Custom Agents (`.tarot/agents/*.{json,md}`: `tools`, `excludedTools`, `includeMcpJson`, `includePowers`, `resources`, `prompt`, `model`) + Sub-agentes DAG + review loops | `agents/customAgentService.ts`, `agents/subagentManager.ts`, `views/turnContextBuilder.ts`, `views/subagentsPanel.ts` | ✅ Coberto |
+| **Custom Agent `permissions` aplicadas no escopo `'agent'` em runtime** | Parseado em `agents/customAgentService.ts` e escopo reservado em `permissionTypes.ts`, mas não injetado em `TarotPermissionsService` | ⚠️ Lacuna → **M7.10** |
+| Skills (*Agent Skills*, progressive disclosure, `/nome`, `$skill`) & Powers (≥ 20 curados offline, Git import, `doctor`) | `skills/skillsService.ts`, `powers/powersService.ts`, `powers/powersDoctor.ts` (`M7.4`) | ✅ Coberto |
+| Permissões (`permissions.yaml` fora do repo, 6 escopos, presets, shell parser, invariantes, pré-escrita ACP/`claude` + fallback advisory, headless `ask` = `deny`) | `permissions/policyEngine.ts`, `permissions/permissionsService.ts`, `agents/permissionBridge.ts`, `agents/claudePermissionPromptServer.ts` (`M7.3`) | ✅ Coberto |
+
+### 5.4 Chat, Contexto, Sessões & Frontier Engineering (§4.1, §4.5–§4.8)
+| Item de Referência (§4.1, §4.5–§4.8) | Evidência no Tarot IDE | Status |
+| :--- | :--- | :---: |
+| Atalhos `Ctrl+L` (seleção no chat atual) e `Ctrl+Shift+L` (nova sessão) | `package.json` keybindings, `extension.ts` | ✅ Coberto |
+| Todos os 14 provedores `#` (`codebase`, `file`, `folder`, `gitDiff`, `terminal`, `problems`, `url`, `code`, `repository`, `current`, `steering`, `docs`, `spec`, `mcp`) + `#image` | `context/contextProviders.ts` | ✅ Coberto |
+| Compaction ~80% + guided `/compact`, Checkpoints (Restore/Revert), Fork conversation, Export ZIP/MD/JSON, Context meter, Focus Mode, aviso de conflito multi-sessão | `context/compactionService.ts`, `checkpoints/checkpointService.ts`, `views/focusModeView.ts`, `agents/sessionConcurrency.ts`, `context/zipExporter.ts` | ✅ Coberto |
+| Comparador multi-CLI em worktrees isolados ("Run on all") | `agents/multiRun.ts`, `views/multiRunPanel.ts` (`M7.5`) | ✅ Coberto |
+| Pre-PR Review (BYOA), Evidence Summary, Audit / Prune Steering, Crew (Fase 5) | `review/prReviewAgent.ts`, `specs/evidenceSummary.ts`, `steering/lessonsService.ts`, `crew/*` | ✅ Coberto |
+| Modelos gerenciados em nuvem / billing / sandboxes cloud | Explicitamente fora de escopo (arquitetura BYOA CLI-first) | ➖ Fora de escopo |
+
+**Resumo da Auditoria M7.7**: 3 lacunas reais de wiring em runtime identificadas e convertidas nos novos marcos **`M7.8`**, **`M7.9`** e **`M7.10`** — zero lacuna sem marco.
+
