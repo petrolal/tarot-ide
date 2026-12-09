@@ -7,7 +7,7 @@ import * as cp from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import * as vscode from 'vscode';
+import type * as vscode from 'vscode';
 import { checkCommandLineLength } from './commandLineLimits';
 
 const COMMON_EXTRA_PATHS_UNIX = [

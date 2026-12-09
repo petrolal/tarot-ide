@@ -3,7 +3,7 @@
  *  Licensed under the GNU General Public License v3.0 (GPL-3.0). See LICENSE and NOTICE.md.
  *--------------------------------------------------------------------------------------------*/
 
-import * as vscode from 'vscode';
+import type * as vscode from 'vscode';
 
 export type BuiltInAgentId = 'claude' | 'codex' | 'agy';
 export type AgentId = BuiltInAgentId | (string & {});

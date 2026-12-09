@@ -40,7 +40,8 @@
   "scripts": {
     "compile": "gulp compile-extension:tarot-core",
     "watch": "gulp watch-extension:tarot-core",
-    "test-e2e": "playwright test --config e2e/playwright.config.ts"
+    "test-e2e": "playwright test --config e2e/playwright.config.ts",
+    "tarot-cli": "node bin/tarot-cli.mts"
   },
   "contributes": {
     "themes": [
