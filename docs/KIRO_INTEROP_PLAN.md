@@ -1,0 +1,166 @@
+# Tarot IDE — Plano de Interoperabilidade Total com Kiro IDE & Kiro CLI
+
+> **Objetivo**: Tornar o **Tarot IDE** 100% interoperável (*drop-in*) com repositórios e ambientes que utilizam o **Kiro IDE** (`.kiro/` e `~/.kiro/`), o **Kiro CLI** (`kiro-cli acp`) e os padrões abertos adotados pelo ecossistema (**Agent Plugins** `agent-plugins.org`, **Agent Skills** `agentskills.io`, **MCP** e **ACP**), preservando integralmente as invariantes do Tarot (`AGENTS.md` §2: *Extension-First*, BYOA local, *Workspace Trust*, permissões fora do repositório, `shell: false`, CSP estrita e zero telemetria/nuvem).
+>
+> **Referência base**: [`KIRO_ARCHITECTURE_REFERENCE.md`](./KIRO_ARCHITECTURE_REFERENCE.md) · [`STABILITY_CHECKLIST.md`](./STABILITY_CHECKLIST.md) · Pesquisa direta em `kiro.dev/docs` (2026-12-09).
+>
+> Legenda: `📋 Pendente` · `🚧 Em andamento` · `✅ Concluído`.
+
+---
+
+## 1. Diagnóstico Atual
+
+Atualmente o Tarot IDE possui **paridade funcional 100% concluída (`M7.1`–`M7.10`)** sob o namespace `.tarot/` e inclui `kiro-cli` no catálogo declarativo de agentes ACP (`extensions/tarot-core/src/agents/agentCatalog.ts`).
+
+Entretanto, ao abrir um repositório que já contém uma pasta `.kiro/` (Specs, Steering, Hooks, Custom Agents, Skills, Powers, Workflows, `settings/mcp.json`), o Tarot ainda **não descobre automaticamente esses artefatos** — diferentemente do que já faz para `CLAUDE.md`, `.cursor/rules/*.mdc`, `.windsurfrules` e `.github/copilot-instructions.md` (`M6.20`).
+
+---
+
+## 2. Arquitetura de Interoperabilidade (5 Camadas)
+
+### Camada 1 — Descoberta Dual em Tempo Real (`.tarot/` > `.kiro/` e `~/.tarot/` > `~/.kiro/`)
+
+Permitir que cada serviço de descoberta leia `.kiro/` (workspace) e `~/.kiro/` (global) como fallback compatível lado a lado com `.tarot/`, sempre sob o controle da configuração **`tarot.interop.kiro.enabled`** (padrão `true`) e respeitando rigorosamente **Workspace Trust** e **Safe Mode**:
+
+- **Precedência determinística**: quando um artefato com o mesmo ID/nome existir em `.tarot/` e em `.kiro/`, **`.tarot/` sempre vence**.
+- **Escopo global vs. workspace**: `~/.kiro/` funciona como fallback global; `.kiro/` do workspace só é lido quando `vscode.workspace.isTrusted === true` e Safe Mode está inativo.
+- **Escrita segura**: comandos de criação continuam gravando em `.tarot/` por padrão, exceto ao editar arquivos já existentes em `.kiro/` (ex.: marcar checkbox em `.kiro/specs/<slug>/tasks.md`).
+
+| Artefato | Diretório Kiro | Serviço-alvo no Tarot (`extensions/tarot-core/src/`) |
+| :--- | :--- | :--- |
+| **Specs** | `.kiro/specs/<slug>/{requirements,bugfix,design,tasks}.md` | `specs/specService.ts`, `specs/taskCodeLensProvider.ts`, `specs/taskDecorations.ts`, `specs/markdownReviewCodeLensProvider.ts`, `cli/headlessRunner.ts` |
+| **Steering** | `.kiro/steering/*.md`, `~/.kiro/steering/*.md` | `steering/steeringService.ts` (4 modos de inclusão + `#[[file:...]]`) |
+| **Hooks** | `.kiro/hooks/*.json`, `~/.kiro/hooks/*.json`, legado `*.kiro.hook` | `hooks/hookEngine.ts`, `hooks/hookTypes.ts` |
+| **Custom Agents** | `.kiro/agents/*.{json,md}`, `~/.kiro/agents/*.{json,md}` | `agents/customAgentService.ts` *(invariante M7.10 mantida: agentes de repo nunca injetam `allow`)* |
+| **Skills** | `.kiro/skills/<id>/SKILL.md`, `~/.kiro/skills/<id>/SKILL.md` | `skills/skillsService.ts` (`agentskills.io`) |
+| **Powers** | `.kiro/powers/<id>/`, `~/.kiro/powers/<id>/` | `powers/powersService.ts`, `powers/powersDoctor.ts` (`agent-plugins.org` + legado `POWER.md`) |
+| **Workflows** | `.kiro/workflows/*.workflow.{json,yaml,yml}`, `~/.kiro/workflows/` | `workflows/recipeLoader.ts`, `cli/headlessRunner.ts` |
+| **MCP** | `.kiro/settings/mcp.json`, `~/.kiro/settings/mcp.json` | `mcp/mcpConfigService.ts` |
+
+---
+
+### Camada 2 — Compatibilidade de Schemas & Formatos (`kiro.dev/docs`)
+
+Correções pontuais nos parsers do Tarot para aceitar 100% dos arquivos reais gerados pelo Kiro IDE / Kiro CLI sem descarte silencioso de campos:
+
+1. **Powers / Agent Plugins (`plugin.json` v1.0 & v1.1)**:
+   - Aceitar `author` tanto como `string` quanto como objeto `{ "name": "..." }` (schema `agent-plugins.org`).
+   - Carregar arquivos de steering opcionais em **`dev.kiro/*.md`** dentro de um Power bundle.
+   - Carregar **`hooks.json`** (Agent Plugins 1.1) opcional de Powers ativos, respeitando Workspace Trust e política de permissões.
+   - Suportar seção legada `Powers` em `~/.kiro/settings/mcp.json`.
+2. **Hooks (`v1` & legado `.kiro.hook`)**:
+   - Adicionar aliases de gatilho `PreTaskExec` → `PreTaskExecution` e `PostTaskExec` → `PostTaskExecution`.
+   - Expandir a variável de template **`{{filePath}}`** em conjunto com `{{file}}` em `hookRunner.ts`.
+   - Suportar leitura/normalização de arquivos legados `*.kiro.hook` (JSON de hook único pré-`v1`).
+3. **Custom Agents (`.kiro/agents/*.{json,md}`)**:
+   - Aceitar tanto `permissions: [...]` quanto `permissions: { rules: [...] }` (formato oficial documentado em `kiro.dev/docs/custom-agents`).
+   - Resolver referências `resources: ["file://.kiro/..."]` confinadas ao `workspaceRoot`.
+4. **Permissões (`~/.kiro/settings/permissions.yaml`)**:
+   - **Nunca** mesclar automaticamente regras `allow` de outra ferramenta de forma silenciosa.
+   - Oferecer comando explícito **`Tarot: Import Kiro Permissions`** com prévia/confirmação do usuário gravando no escopo externo do Tarot (`~/.tarot/settings/permissions.yaml`).
+
+---
+
+### Camada 3 — Interoperabilidade Profunda com `kiro-cli acp`
+
+Evoluções no adaptador universal ACP (`agents/adapters/acpAdapter.ts` e `acpParser.ts`):
+
+1. **Persistência de sessão (`loadSession: true`)**: detectar `agentCapabilities.loadSession` no handshake `initialize` e reutilizar `session/load` entre turnos quando suportado.
+2. **Anexos de imagem nativos (`promptCapabilities.image: true`)**: encaminhar anexos `#image` como blocos nativos de conteúdo no payload `session/prompt` quando o servidor ACP anunciar suporte.
+3. **Extensões ACP do Kiro (`_kiro.dev/*` v2 e `agentCapabilities._meta.kiro.extensionMethods` v3)**:
+   - Consumir notificações `_kiro.dev/metadata` para alimentar o medidor real de uso de janela de contexto.
+   - Consumir `_kiro.dev/commands/available` e encaminhar comandos slash do `kiro-cli` via `_kiro.dev/commands/execute` (e autocomplete via `_kiro.dev/commands/options`) quando `kiro-cli` for o agente ativo.
+
+---
+
+### Camada 4 — Migração Bidirecional & Colaboração em Equipe (`.kiro/` ↔ `.tarot/`)
+
+1. **`Tarot: Import Kiro Workspace (.kiro → .tarot)`**: copia e normaliza Specs, Steering, Hooks, Custom Agents, Skills, Powers, Workflows e `settings/mcp.json` para `.tarot/`, reescrevendo ponteiros `file://.kiro/` quando apropriado e validando via `powersDoctor` / `recipeValidator` / `parseHookFile`.
+2. **`Tarot: Export Workspace to Kiro (.tarot → .kiro)`**: exporta artefatos compatíveis para `.kiro/` para equipes que combinam desenvolvedores em Tarot IDE e Kiro IDE no mesmo repositório.
+
+---
+
+### Camada 5 — Privacidade de Contexto, Padrão `agent-plugins.org`, Sandbox Local & Memória
+
+Itens adicionais identificados na 2ª rodada de pesquisa sobre `kiro.dev/docs` e as especificações abertas `agent-plugins.org` 1.0/1.1 e `agentskills.io`:
+
+1. **Enforcement real de `.kiroignore` & `.tarotignore` (Privacidade de Contexto)**:
+   - Hoje `permissions/policyEngine.ts` apenas protege `.tarotignore` contra escrita, mas **nenhum provedor de contexto ainda lê `.tarotignore` ou `.kiroignore`** (nem os equivalentes globais `~/.tarot/settings/tarotignore` e `~/.kiro/settings/kiroignore`).
+   - Implementar um matcher de ignore compartilhado para filtrar arquivos privados/segredos de `#Codebase`, `#File`, `#Folder`, `#Git Diff`, chip de arquivo ativo (`activeFileContext.ts`) e avaliações de `fs_read`, além de incluir `**/.kiroignore` e `**/.kiro/settings/**` em `TAROT_INVARIANT_RULES`.
+2. **MCP `disabledTools`, `streamable-http` e Tokens `${PLUGIN_ROOT}` / `${PLUGIN_DATA}`**:
+   - `mcpConfigService.ts` já suporta `autoApprove` e `disabled`, mas ainda **não suporta `disabledTools`** (bloqueio granular de ferramentas perigosas como `delete_repository` ou `force_push` sem desativar o servidor MCP inteiro).
+   - Adicionar suporte explícito ao transporte `"type": "streamable-http"` e resolução confinada de `${PLUGIN_ROOT}` e `${PLUGIN_DATA}` (confinado ao diretório do plugin e `~/.tarot/plugin-data/<id>`), garantindo compatibilidade plena com plugins `agent-plugins.org` 1.0/1.1 (Kiro, Cursor, Copilot, OpenAI, Google).
+3. **Compatibilidade & Migração de Agentes Legados Kiro 2.x (`toolsSettings` / `allowedTools` / `toolAliases`)**:
+   - Repositórios antigos do Kiro CLI 2.x ainda usam `toolsSettings` (`allowedPaths`/`deniedPaths`), `allowedTools` e `toolAliases` em `.kiro/agents/*.json`.
+   - Adicionar normalizador em leitura (convertendo `deniedPaths` em regras `deny` de `fs_read`/`fs_write`) e comando `/upgrade-agent` para migrar agentes legados para `permissions.rules` preservando a invariante `M7.10` (nunca conceder `allow` vindo de arquivo do repositório).
+4. **Expansão de Globs em `resources` e Ponte `knowledge://`**:
+   - Expandir globs confinados ao `workspaceRoot` em `turnContextBuilder.ts` (`file://.kiro/steering/**/*.md`, `skill://.kiro/skills/**/SKILL.md`) em vez de aceitar apenas caminhos literais.
+   - Conectar o esquema `knowledge://` à Knowledge Library local do Tarot Crew (`crew/crewService.ts`), mantendo busca 100% local.
+5. **Sandbox Local via OS no Linux (`bwrap` / Bubblewrap — Opt-in)**:
+   - O Kiro usa isolamento em nível de SO (`bwrap` no Linux, `sandbox-exec` no macOS) controlado por `sandbox.required`, `sandbox.fs_mode` e `sandbox.network_mode`.
+   - Como o Linux é o alvo **Stable** do Tarot e `permissionTypes.ts` já declara a capability `sandbox_network`, um wrapper opt-in com `bwrap` (`shell: false`) para comandos de hooks, watch handlers e servidores MCP `stdio` transforma restrições de filesystem e rede em isolamento real pelo kernel.
+6. **Memória Local Cross-Session (`/memory`)**:
+   - O Kiro IDE passou a separar **Memory** (convenções aprendidas, achados de debug e preferências com controle de recall) do Steering estático.
+   - Unificar `lessonsService.ts` em um store Markdown 100% local e auditável (`.tarot/memory/` + `~/.tarot/memory/`, zero nuvem) com comando `/memory` e controle opt-in de recall.
+
+---
+
+## 3. Fora de Escopo (Invariantes `AGENTS.md` §2c)
+
+Permanecem explicitamente **fora de escopo**:
+- Login em conta cloud Kiro / AWS Builder ID / sincronização de memória em nuvem entre dispositivos.
+- Políticas centralizadas AWS IAM Identity Center / Enterprise Console.
+- Billing, créditos e modelos gerenciados em nuvem (o Tarot permanece 100% local e BYOA).
+
+---
+
+## 4. Checklist de Implementação
+
+### Camada 1 — Descoberta Dual (`.tarot/` > `.kiro/`)
+- [ ] **KI-01 (P1) Configuração `tarot.interop.kiro.enabled`** — flag global (padrão `true`) em `package.json`, `package.nls.json` e `config/tarotConfig.ts`, respeitando Workspace Trust e Safe Mode.
+- [ ] **KI-02 (P1) Specs em `.kiro/specs/`** — `specService.ts`, `taskCodeLensProvider.ts`, `taskDecorations.ts`, `markdownReviewCodeLensProvider.ts` e `cli/headlessRunner.ts` descobrem, exibem e executam Specs de `.kiro/specs/` com precedência `.tarot/specs/` > `.kiro/specs/`.
+- [ ] **KI-03 (P1) Steering em `.kiro/steering/` e `~/.kiro/steering/`** — `steeringService.ts` descobre regras Kiro preservando os 4 modos (`always|fileMatch|manual|auto`) e `#[[file:...]]`, com suporte em *Import External Rules*.
+- [ ] **KI-04 (P1) Hooks em `.kiro/hooks/` e `~/.kiro/hooks/`** — `hookEngine.ts` carrega `*.json` e legado `*.kiro.hook` de `.kiro/hooks/` e `~/.kiro/hooks/` (respeitando Workspace Trust).
+- [ ] **KI-05 (P1) Custom Agents, Skills, Powers, Workflows e MCP em `.kiro/` e `~/.kiro/`** — descoberta dual em `customAgentService.ts`, `skillsService.ts`, `powersService.ts`, `recipeLoader.ts` e `mcpConfigService.ts` (precedência `.tarot/` > `.kiro/`; agentes de repo nunca escalam `allow`).
+
+### Camada 2 — Compatibilidade de Schemas & Formatos
+- [ ] **KI-06 (P1) Powers Agent Plugins 1.0/1.1 (`plugin.json`, `dev.kiro/`, `hooks.json`)** — aceitar `author` como objeto `{ name }`, carregar steering de `dev.kiro/*.md` e hooks opcionais de `hooks.json`, além da seção `Powers` em `~/.kiro/settings/mcp.json`.
+- [ ] **KI-07 (P1) Aliases & Variáveis de Hooks Kiro** — aliases `PreTaskExec`/`PostTaskExec`, expansão de `{{filePath}}` em `hookRunner.ts` e parser para arquivos legados `*.kiro.hook`.
+- [ ] **KI-08 (P1) Schema de Custom Agents Kiro** — suportar `permissions: { rules: [...] }` em `customAgentService.ts` e resolução confinada de `file://.kiro/...`.
+- [ ] **KI-09 (P2) Comando `Tarot: Import Kiro Permissions`** — importação explícita com prévia/confirmação de `~/.kiro/settings/permissions.yaml` para `~/.tarot/settings/permissions.yaml` (nunca automática).
+
+### Camada 3 — Protocolo `kiro-cli acp`
+- [ ] **KI-10 (P1) ACP `loadSession` & `promptCapabilities.image`** — reaproveitamento de sessão via `session/load` e envio nativo de imagens em `acpAdapter.ts`.
+- [ ] **KI-11 (P2) Extensões ACP Kiro (`_kiro.dev/*` v2 e `_meta.kiro.extensionMethods` v3)** — consumo de `_kiro.dev/metadata` para medidor de contexto e ponte para `_kiro.dev/commands/{available,options,execute}`.
+
+### Camada 4 — Migração Bidirecional & Validação
+- [ ] **KI-12 (P2) `Tarot: Import Kiro Workspace (.kiro → .tarot)`** — cópia/normalização segura + relatório de validação (`powersDoctor`, `recipeValidator`, `parseHookFile`).
+- [ ] **KI-13 (P2) `Tarot: Export Workspace to Kiro (.tarot → .kiro)`** — exportação limpa de artefatos compatíveis para colaboração em equipes híbridas.
+- [ ] **KI-14 (P1) Suíte de Testes de Interoperabilidade & Validação ao Vivo** — testes unitários cobrindo todas as camadas (`KI-01`–`KI-13`) + smoke test de `kiro-cli acp` (`TAROT_REAL_CLI=1`) quando instalado.
+
+### Camada 5 — Descobertas Adicionais da 2ª Pesquisa (`kiro.dev/docs` + `agent-plugins.org`)
+- [ ] **KI-15 (P1) Enforcement de `.kiroignore` & `.tarotignore` (Privacidade de Contexto)** — carregar `.tarotignore`, `.kiroignore`, `~/.tarot/settings/tarotignore` e `~/.kiro/settings/kiroignore` para filtrar arquivos privados/segredos de `#Codebase`, `#File`, `#Folder`, `#Git Diff`, chip de arquivo ativo e `fs_read`; adicionar `**/.kiroignore` e `**/.kiro/settings/**` em `TAROT_INVARIANT_RULES` (`permissions/policyEngine.ts`).
+- [ ] **KI-16 (P1) MCP `disabledTools`, `streamable-http` e Tokens `${PLUGIN_ROOT}` / `${PLUGIN_DATA}`** — suportar `disabledTools` (bloqueio por ferramenta MCP no `mcpConfigService.ts` e `permissionBridge.ts`), transporte explícito `"type": "streamable-http"` e resolução confinada de `${PLUGIN_ROOT}` / `${PLUGIN_DATA}` (padrão `agent-plugins.org` 1.0/1.1, compatível com plugins Kiro/Cursor/Copilot/OpenAI/Google).
+- [ ] **KI-17 (P2) Suporte e Upgrade de Agentes Legados Kiro 2.x (`toolsSettings` / `allowedTools`)** — traduzir `toolsSettings.*.deniedPaths` (e comando `/upgrade-agent` para migrar agentes 2.x legados para `permissions.rules` sem conceder `allow` vindo de repo).
+- [ ] **KI-18 (P2) Globs em `resources` (`file://.../**/*.md`, `skill://.../**/SKILL.md`) e Ponte `knowledge://`** — expandir globs confinados ao `workspaceRoot` em `turnContextBuilder.ts` e conectar `knowledge://` à Knowledge Library local do Tarot Crew.
+- [ ] **KI-19 (P2) Sandbox Local via OS no Linux (`bwrap` / Bubblewrap — Opt-in)** — wrapper opcional com `bwrap` (`shell: false`) para comandos de hooks, watch handlers e servidores MCP `stdio` honrando `sandbox.required`, `sandbox.fs_mode`, `sandbox.network_mode` e a capability `sandbox_network` já declarada em `permissionTypes.ts`.
+- [ ] **KI-20 (P3) Memória Local Cross-Session (`/memory`)** — store Markdown local e auditável (zero nuvem) unificando lições aprendidas (`lessonsService.ts`) e preferências recorrentes com controle de escopo (global/workspace) e opt-in de recall.
+
+---
+
+## 5. Ordem Recomendada de Execução
+
+1. **Lote P1 — Drop-in Core & Privacidade**: `KI-01 → KI-15 → KI-02 → KI-03 → KI-04 → KI-05 → KI-06 → KI-07 → KI-08 → KI-16`
+2. **Lote P1 — Protocolo ACP & Validação**: `KI-10 → KI-14`
+3. **Lote P2/P3 — Extensões Avançadas & Migração**: `KI-09 → KI-11 → KI-12 → KI-13 → KI-17 → KI-18 → KI-19 → KI-20`
+
+---
+
+## 6. Critérios de Verificação (DoD)
+
+1. `pnpm exec gulp compile-extension:tarot-core` sem erros e `node --test "extensions/tarot-core/out/test/**/*.test.js"` 100% verde.
+2. `node extensions/tarot-core/esbuild.mts` limpo; manifestos JSON válidos.
+3. Nenhuma violação de `AGENTS.md` §2 (`! rg -n "innerHTML|shell:\s*true" extensions/tarot-core/src extensions/tarot-core/media extensions/tarot-core/bin`).
+4. Workspace não confiável (`trusted = false`) e Safe Mode **nunca** leem nem executam nada de `.kiro/`.
+5. Agentes de `.kiro/agents/` nunca podem injetar regras `allow` (apenas `deny`/`ask`).
+6. Arquivos cobertos por `.tarotignore` / `.kiroignore` nunca vazam para contexto de prompt nem são sobrescritos por agentes.
