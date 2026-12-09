@@ -267,11 +267,17 @@ export function buildInlineDiffPreviewHunks(
  * pre-turn Git HEAD diffs show the real Before content instead of an empty file.
  */
 export function parsePorcelainStatusLine(line: string): { readonly relativePath: string; readonly status: 'added' | 'modified' | 'deleted' } | undefined {
-	if (line.length < 4) {
+	// `execSimple()` trims stdout, which strips the leading space on the first porcelain line
+	// when the index column is blank (e.g. " M app.ts" becomes "M app.ts"). Valid porcelain always
+	// has a space at index 2 ("XY path"), so restore the missing leading space before slicing.
+	const normalized = (line.length >= 3 && line[0] !== ' ' && line[1] === ' ' && line[2] !== ' ')
+		? ` ${line}`
+		: line;
+	if (normalized.length < 4) {
 		return undefined;
 	}
-	const code = line.slice(0, 2);
-	let raw = line.slice(3).trim();
+	const code = normalized.slice(0, 2);
+	let raw = normalized.slice(3).trim();
 	if (!raw) {
 		return undefined;
 	}

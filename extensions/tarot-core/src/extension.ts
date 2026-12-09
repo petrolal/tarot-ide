@@ -9,6 +9,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { TarotCustomAgentService } from './agents/customAgentService';
 import { buildDoctorReportMarkdown, DoctorReportEnvironment } from './agents/doctorReport';
+import { MultiRunCandidateInput, TarotMultiRunCoordinator } from './agents/multiRun';
 import { execSimple, resolveBinaryPath } from './agents/processRunner';
 import { AgentRuntimeManager } from './agents/runtimeManager';
 import { TarotSessionStore } from './agents/sessionStore';
@@ -27,7 +28,7 @@ import { registerPowersAndSkillsCommands } from './commands/powersAndSkillsComma
 import { registerScheduleAndLessonsCommands } from './commands/scheduleAndLessonsCommands';
 import { registerSpecCommands } from './commands/specCommands';
 import { registerWorkflowCommands } from './commands/workflowCommands';
-import { getAutocompleteConfig } from './config/tarotConfig';
+import { getAutocompleteConfig, getTarotConfig } from './config/tarotConfig';
 import { TarotAppsAndRemoteService } from './crew/appsAndRemoteService';
 import { TarotCrewService } from './crew/crewService';
 import { TarotDevServerService } from './crew/devServerService';
@@ -103,6 +104,7 @@ import { RecipesTreeProvider, TarotRecipePreviewPanel } from './views/recipesVie
 import { SessionsTreeProvider } from './views/sessionsView';
 import { CustomAgentsTreeProvider, SkillsTreeProvider } from './views/skillsAndAgentsView';
 import { TarotSubagentsDagPanel } from './views/subagentsPanel';
+import { TarotMultiRunPanel } from './views/multiRunPanel';
 import { HooksTreeProvider, LocalAgentsTreeProvider, McpServersTreeProvider, SpecsTreeProvider, SteeringTreeProvider } from './views/tarotSidebarViews';
 import {
 	TAROT_CHECKPOINT_BEFORE_SCHEME,
@@ -432,6 +434,8 @@ export function activate(context: vscode.ExtensionContext): void {
 	context.subscriptions.push(safeModeStatusBar);
 
 	const subagentsDagPanel = new TarotSubagentsDagPanel(runtimeManager, outputChannel, checkpointService, permissionsService, hookEngine, steeringService);
+	const multiRunCoordinator = new TarotMultiRunCoordinator(worktreeManager);
+	const multiRunPanel = new TarotMultiRunPanel(multiRunCoordinator, permissionsService, outputChannel);
 	const recipePreviewPanel = new TarotRecipePreviewPanel(() => recipesProvider.refresh());
 	const hookVisualEditor = new TarotHookVisualEditorPanel(() => hooksProvider.refresh());
 	const scheduleVisualEditor = new TarotScheduleVisualEditorPanel(scheduleService, () => crewSchedulesProvider.refresh());
@@ -675,6 +679,7 @@ export function activate(context: vscode.ExtensionContext): void {
 		...(terminalQuickFixRegistration ? [terminalQuickFixRegistration] : []),
 		registerNlToShellCommand({ runtimeManager, permissionsService, outputChannel }),
 		subagentsDagPanel,
+		multiRunPanel,
 		recipePreviewPanel,
 		hookVisualEditor,
 		scheduleVisualEditor,
@@ -975,6 +980,77 @@ export function activate(context: vscode.ExtensionContext): void {
 				return;
 			}
 			await runtimeManager.setActiveAgent(agentId);
+		}),
+
+		vscode.commands.registerCommand('tarot.agents.runOnAll', async (initialPrompt?: string) => {
+			const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+			if (!workspaceRoot) {
+				vscode.window.showWarningMessage(vscode.l10n.t('Open a Git workspace folder to compare multiple CLIs in isolated worktrees.'));
+				return;
+			}
+			if (runtimeManager.getStatuses().length === 0) {
+				await runtimeManager.refresh();
+			}
+			const available = runtimeManager.getStatuses().filter(s => s.available);
+			if (available.length < 2) {
+				vscode.window.showWarningMessage(
+					vscode.l10n.t('At least 2 installed local AI CLIs are required for multi-CLI comparison (detected: {0}).', available.length),
+				);
+				return;
+			}
+			const pickedAgents = await vscode.window.showQuickPick(
+				available.map((s, idx) => ({
+					label: s.displayName,
+					description: s.version ?? s.id,
+					detail: s.resolvedPath,
+					agentId: s.id,
+					picked: idx < 3,
+				})),
+				{
+					canPickMany: true,
+					title: vscode.l10n.t('Tarot IDE — Select 2–3 CLIs to Compare'),
+					placeHolder: vscode.l10n.t('Pick 2 or 3 installed CLIs to run in parallel worktrees'),
+				},
+			);
+			if (!pickedAgents || pickedAgents.length < 2) {
+				if (pickedAgents && pickedAgents.length === 1) {
+					vscode.window.showWarningMessage(vscode.l10n.t('Select at least 2 CLIs to compare.'));
+				}
+				return;
+			}
+			const promptText = (typeof initialPrompt === 'string' && initialPrompt.trim().length > 0)
+				? initialPrompt.trim()
+				: (await vscode.window.showInputBox({
+					title: vscode.l10n.t('Tarot IDE — Compare CLIs (Run on All)'),
+					prompt: vscode.l10n.t('Enter the prompt to execute across the selected CLIs in isolated worktrees'),
+					placeHolder: vscode.l10n.t('e.g., Refactor parseConfig to validate empty keys and add unit tests'),
+				}))?.trim();
+			if (!promptText) {
+				return;
+			}
+			const candidates: MultiRunCandidateInput[] = [];
+			for (const p of pickedAgents.slice(0, 3)) {
+				const adapter = runtimeManager.getAdapter(p.agentId);
+				if (adapter) {
+					candidates.push({
+						agentId: p.agentId,
+						displayName: p.label,
+						adapter,
+					});
+				}
+			}
+			if (candidates.length < 2) {
+				vscode.window.showWarningMessage(vscode.l10n.t('Could not resolve adapters for at least 2 selected CLIs.'));
+				return;
+			}
+			await multiRunPanel.startComparison({
+				workspaceRoot,
+				prompt: promptText,
+				mode: agentPanelProvider.getMode(),
+				autonomy: agentPanelProvider.getAutonomy(),
+				timeoutMs: getTarotConfig().timeoutMs,
+				candidates,
+			});
 		}),
 
 		vscode.commands.registerCommand('tarot.doctor', async () => {

@@ -1295,6 +1295,9 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			executeCommand: async (commandId: string) => {
 				await vscode.commands.executeCommand(commandId);
 			},
+			runMultiCliCompare: async (prompt?: string) => {
+				await vscode.commands.executeCommand('tarot.agents.runOnAll', prompt);
+			},
 			generateSpecFromActiveSession: () => this.generateSpecFromActiveSession(),
 			setMode: (mode: AgentMode) => this.setMode(mode),
 			toggleAgentFocusMode: () => this.toggleAgentFocusMode(),

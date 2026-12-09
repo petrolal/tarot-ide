@@ -66,6 +66,7 @@ export interface SlashCommandHost {
 	showHelp?(markdown: string): Promise<void>;
 	pickModel?(modelArg?: string): Promise<void>;
 	selectOutputStyle?(styleArg?: string): Promise<void>;
+	runMultiCliCompare?(prompt?: string): Promise<void>;
 }
 
 /**
@@ -118,6 +119,14 @@ export async function dispatchSlashCommand(rawCmd: string, host: SlashCommandHos
 			return true;
 		case '/focus':
 			await host.toggleAgentFocusMode();
+			return true;
+		case '/compare':
+		case '/run-on-all':
+			if (host.runMultiCliCompare) {
+				await host.runMultiCliCompare(args || undefined);
+			} else {
+				await host.executeCommand('tarot.agents.runOnAll');
+			}
 			return true;
 
 		// Code & Review

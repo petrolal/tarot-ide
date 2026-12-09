@@ -16,14 +16,23 @@ export interface TarotWorktree {
 	readonly baseRef: string;
 }
 
+export interface WorktreeChangedFile {
+	readonly relativePath: string;
+	readonly status: 'added' | 'modified' | 'deleted';
+	readonly diff: string;
+}
+
 interface WorktreeManifest {
 	readonly id: string;
 	readonly branch: string;
 	readonly baseRef: string;
 }
 
+const WORKTREE_MANIFEST_FILENAME = '.tarot-worktree.json';
+const MAX_DIFF_PREVIEW_BYTES = 64 * 1024;
+
 function manifestPath(worktreePath: string): string {
-	return path.join(worktreePath, '.tarot-worktree.json');
+	return path.join(worktreePath, WORKTREE_MANIFEST_FILENAME);
 }
 
 /**
@@ -93,6 +102,98 @@ export class TarotWorktreeManager {
 		return worktrees;
 	}
 
+	private async collectWorktreeChanges(gitPath: string, worktree: TarotWorktree): Promise<Map<string, 'added' | 'modified' | 'deleted'> | undefined> {
+		const changes = new Map<string, 'added' | 'modified' | 'deleted'>();
+
+		const diffRes = await execSimple(gitPath, ['-C', worktree.path, 'diff', '--name-status', worktree.baseRef]).catch(() => undefined);
+		if (diffRes?.exitCode === 0) {
+			for (const line of diffRes.stdout.split('\n')) {
+				const trimmed = line.trim();
+				if (!trimmed) {
+					continue;
+				}
+				const [status, ...rest] = trimmed.split('\t');
+				const relativePath = rest[rest.length - 1];
+				if (relativePath && relativePath !== WORKTREE_MANIFEST_FILENAME) {
+					const kind = status.startsWith('D') ? 'deleted' : status.startsWith('A') ? 'added' : 'modified';
+					changes.set(relativePath, kind);
+				}
+			}
+		}
+
+		const statusRes = await execSimple(gitPath, ['-C', worktree.path, 'status', '--porcelain']).catch(() => undefined);
+		if (statusRes?.exitCode === 0) {
+			for (const line of statusRes.stdout.split('\n')) {
+				if (!line.trim()) {
+					continue;
+				}
+				// TD-13: a plain `line.slice(3).trim()` left a rename's "old -> new" porcelain
+				// format as one bogus path, silently dropping the rename; parsePorcelainStatusLine
+				// (already used by gitReviewService.ts/checkpointService.ts) handles it correctly.
+				const parsed = parsePorcelainStatusLine(line);
+				if (parsed && parsed.relativePath !== WORKTREE_MANIFEST_FILENAME && !changes.has(parsed.relativePath)) {
+					const kind = parsed.status === 'deleted' ? 'deleted' : parsed.status === 'added' ? 'added' : 'modified';
+					changes.set(parsed.relativePath, kind);
+				}
+			}
+		}
+
+		if (diffRes?.exitCode !== 0 && statusRes?.exitCode !== 0) {
+			return undefined;
+		}
+		return changes;
+	}
+
+	/**
+	 * Lists every file added, modified, or deleted in `worktree` relative to `worktree.baseRef`,
+	 * together with a unified diff preview (including synthesized unified diffs for untracked files).
+	 */
+	async getWorktreeChanges(worktree: TarotWorktree): Promise<WorktreeChangedFile[]> {
+		const gitPath = await resolveBinaryPath('git');
+		if (!gitPath) {
+			return [];
+		}
+		const changes = await this.collectWorktreeChanges(gitPath, worktree);
+		if (!changes) {
+			return [];
+		}
+
+		const results: WorktreeChangedFile[] = [];
+		const sortedPaths = Array.from(changes.keys()).sort((a, b) => a.localeCompare(b));
+		const worktreeRootAbs = path.resolve(worktree.path);
+
+		for (const relativePath of sortedPaths) {
+			const status = changes.get(relativePath)!;
+			let diffText = '';
+			const trackedDiff = await execSimple(gitPath, ['-C', worktree.path, 'diff', worktree.baseRef, '--', relativePath], 15_000).catch(() => undefined);
+			if (trackedDiff?.exitCode === 0 && trackedDiff.stdout.trim().length > 0) {
+				diffText = trackedDiff.stdout.slice(0, MAX_DIFF_PREVIEW_BYTES);
+			} else if (status === 'added') {
+				const absPath = path.resolve(worktreeRootAbs, relativePath);
+				if (absPath.startsWith(worktreeRootAbs + path.sep)) {
+					const buf = await fs.readFile(absPath).catch(() => undefined);
+					if (buf) {
+						const isBinary = buf.subarray(0, 8192).includes(0);
+						if (isBinary) {
+							diffText = `--- /dev/null\n+++ b/${relativePath}\nBinary file (${buf.length} bytes)`;
+						} else {
+							const text = buf.subarray(0, MAX_DIFF_PREVIEW_BYTES).toString('utf8');
+							const lines = text.split('\n');
+							diffText = [
+								'--- /dev/null',
+								`+++ b/${relativePath}`,
+								`@@ -0,0 +1,${lines.length} @@`,
+								...lines.map(l => `+${l}`),
+							].join('\n');
+						}
+					}
+				}
+			}
+			results.push({ relativePath, status, diff: diffText });
+		}
+		return results;
+	}
+
 	/**
 	 * Copies every file that differs between the worktree's base ref and its current working
 	 * tree back into `workspaceRoot`. Uses a plain copy (like `checkpointService`'s restore)
@@ -110,53 +211,27 @@ export class TarotWorktreeManager {
 			return false;
 		}
 
-		const changes = new Map<string, 'modified' | 'deleted'>();
-
-		const diffRes = await execSimple(gitPath, ['-C', worktree.path, 'diff', '--name-status', worktree.baseRef]).catch(() => undefined);
-		if (diffRes?.exitCode === 0) {
-			for (const line of diffRes.stdout.split('\n')) {
-				const trimmed = line.trim();
-				if (!trimmed) {
-					continue;
-				}
-				const [status, ...rest] = trimmed.split('\t');
-				const relativePath = rest[rest.length - 1];
-				if (relativePath) {
-					changes.set(relativePath, status.startsWith('D') ? 'deleted' : 'modified');
-				}
-			}
-		}
-
-		const statusRes = await execSimple(gitPath, ['-C', worktree.path, 'status', '--porcelain']).catch(() => undefined);
-		if (statusRes?.exitCode === 0) {
-			for (const line of statusRes.stdout.split('\n')) {
-				if (!line.trim()) {
-					continue;
-				}
-				// TD-13: a plain `line.slice(3).trim()` left a rename's "old -> new" porcelain
-				// format as one bogus path, silently dropping the rename; parsePorcelainStatusLine
-				// (already used by gitReviewService.ts/checkpointService.ts) handles it correctly.
-				const parsed = parsePorcelainStatusLine(line);
-				if (parsed && !changes.has(parsed.relativePath)) {
-					changes.set(parsed.relativePath, parsed.status === 'deleted' ? 'deleted' : 'modified');
-				}
-			}
-		}
-
-		if (diffRes?.exitCode !== 0 && statusRes?.exitCode !== 0) {
+		const changes = await this.collectWorktreeChanges(gitPath, worktree);
+		if (!changes) {
 			return false;
 		}
 
+		const workspaceRootAbs = path.resolve(workspaceRoot);
+		const worktreeRootAbs = path.resolve(worktree.path);
 		for (const [relativePath, kind] of changes) {
 			if (shouldApply && !(await shouldApply(relativePath))) {
 				continue;
 			}
-			const targetAbs = path.join(workspaceRoot, relativePath);
+			const targetAbs = path.resolve(workspaceRootAbs, relativePath);
+			const sourceAbs = path.resolve(worktreeRootAbs, relativePath);
+			if (!targetAbs.startsWith(workspaceRootAbs + path.sep) || !sourceAbs.startsWith(worktreeRootAbs + path.sep)) {
+				continue;
+			}
 			if (kind === 'deleted') {
 				await fs.rm(targetAbs, { force: true }).catch(() => undefined);
 			} else {
 				await fs.mkdir(path.dirname(targetAbs), { recursive: true });
-				await fs.copyFile(path.join(worktree.path, relativePath), targetAbs).catch(() => undefined);
+				await fs.copyFile(sourceAbs, targetAbs).catch(() => undefined);
 			}
 		}
 

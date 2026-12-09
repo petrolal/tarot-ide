@@ -61,6 +61,7 @@ export const BUILT_IN_SLASH_COMMANDS: readonly SlashCommandItem[] = [
 	{ command: '/vibe', name: 'vibe', description: 'Switch to Vibe Mode (direct iterative coding)', category: 'workflow', categoryLabel: SLASH_CATEGORY_LABELS.workflow },
 	{ command: '/workflow', name: 'workflow', description: 'Run a multi-agent Workflow Recipe', category: 'workflow', categoryLabel: SLASH_CATEGORY_LABELS.workflow, aliases: ['/workflow-run'] },
 	{ command: '/focus', name: 'focus', description: 'Toggle 3-pane Agent Focus Mode', category: 'workflow', categoryLabel: SLASH_CATEGORY_LABELS.workflow },
+	{ command: '/compare', name: 'compare', description: 'Run the same prompt across 2–3 local CLIs in isolated worktrees and compare diffs', category: 'workflow', categoryLabel: SLASH_CATEGORY_LABELS.workflow, aliases: ['/run-on-all'], takesArgs: true },
 
 	// Code & Review
 	{ command: '/review', name: 'review', description: 'Review current #Git Diff and #Problems', category: 'code', categoryLabel: SLASH_CATEGORY_LABELS.code },

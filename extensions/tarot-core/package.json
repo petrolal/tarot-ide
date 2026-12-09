@@ -1039,6 +1039,12 @@
         "icon": "$(check)"
       },
       {
+        "command": "tarot.agents.runOnAll",
+        "title": "%command.agents.runOnAll.title%",
+        "category": "Tarot IDE",
+        "icon": "$(git-compare)"
+      },
+      {
         "command": "tarot.doctor",
         "title": "%command.doctor.title%",
         "category": "Tarot IDE",
