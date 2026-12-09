@@ -8,6 +8,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { CustomAgentProfile } from '../agents/customAgentService';
 import { AttachedContext } from '../agents/types';
+import { loadTarotIgnoreMatcher } from '../context/ignoreService';
 import { McpDeferredOAuthManager, partitionReadyAndPendingMcpServers, TarotMcpConfigService } from '../mcp/mcpConfigService';
 import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { matchPowersForPrompt, TarotPowersService } from '../powers/powersService';
@@ -124,6 +125,12 @@ export async function assembleTurnSystemContext(
 
 	if (steeringResolution.formattedContext) {
 		systemContextSections.push(steeringResolution.formattedContext);
+	}
+
+	const ignoreMatcher = await loadTarotIgnoreMatcher(wsRoot);
+	const ignoreNotice = ignoreMatcher.formatAdvisoryIgnoreNotice();
+	if (ignoreNotice) {
+		systemContextSections.push(ignoreNotice);
 	}
 
 	if (activeOutputStyle) {

@@ -38,6 +38,7 @@ import {
 	buildAutoActiveFileAttachment,
 	buildAutoActiveFileChip,
 } from '../context/activeFileContext';
+import { loadTarotIgnoreMatcher } from '../context/ignoreService';
 import {
 	computeContextMeter,
 	estimateTurnCostUsd,
@@ -1826,7 +1827,8 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			const requestAttachments = [...this.attachments];
 			const activeSnap = this.captureActiveFileSnapshot();
 			if (activeSnap && this.autoContextDismissedForPath !== activeSnap.fsPath) {
-				const autoAtt = buildAutoActiveFileAttachment(activeSnap, requestAttachments);
+				const ignoreMatcher = await loadTarotIgnoreMatcher(workspaceRoot);
+				const autoAtt = buildAutoActiveFileAttachment(activeSnap, requestAttachments, rel => ignoreMatcher.isIgnored(rel, workspaceRoot));
 				if (autoAtt) {
 					requestAttachments.unshift(autoAtt);
 				}

@@ -796,6 +796,11 @@
           ],
           "description": "%config.specs.defaultWorkflow.description%"
         },
+        "tarot.interop.kiro.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.interop.kiro.enabled.description%"
+        },
         "tarot.agents.default": {
           "type": "string",
           "default": "auto",

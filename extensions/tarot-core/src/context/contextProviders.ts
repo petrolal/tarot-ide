@@ -11,6 +11,7 @@ import { AttachedContext, ContextProviderKind } from '../agents/types';
 import { formatMcpContext, TarotMcpConfigService } from '../mcp/mcpConfigService';
 import { TarotSpecService } from '../specs/specService';
 import { TarotSteeringService } from '../steering/steeringService';
+import { loadTarotIgnoreMatcher } from './ignoreService';
 import { validateSafeHttpsUrlWithDns } from './urlSafety';
 
 const MAX_CONTENT_CHARS = 12_000;
@@ -32,20 +33,22 @@ function getWorkspaceRoot(): string | undefined {
 
 export async function resolveContextProvider(kind: ContextProviderKind): Promise<AttachedContext | undefined> {
 	const root = getWorkspaceRoot();
+	const ignoreMatcher = await loadTarotIgnoreMatcher(root);
 
 	switch (kind) {
 		case 'file': {
 			const uris = await vscode.workspace.findFiles('**/*', '**/{node_modules,.git,out,dist,.build}/**', 500);
-			if (uris.length === 0) {
-				vscode.window.showInformationMessage(vscode.l10n.t('No file found in the workspace.'));
-				return undefined;
-			}
 			const items = uris
 				.map(uri => ({
 					label: vscode.workspace.asRelativePath(uri, false),
 					uri,
 				}))
+				.filter(item => !ignoreMatcher.isIgnored(item.label, root))
 				.sort((a, b) => a.label.localeCompare(b.label));
+			if (items.length === 0) {
+				vscode.window.showInformationMessage(vscode.l10n.t('No file found in the workspace.'));
+				return undefined;
+			}
 
 			const picked = await vscode.window.showQuickPick(items, {
 				title: vscode.l10n.t('#File — Pick a file for the context'),
@@ -69,7 +72,7 @@ export async function resolveContextProvider(kind: ContextProviderKind): Promise
 			}
 			const entries = await fs.readdir(root, { withFileTypes: true });
 			const dirs = entries
-				.filter(e => e.isDirectory() && !['node_modules', '.git', 'out', 'dist', '.build'].includes(e.name))
+				.filter(e => e.isDirectory() && !['node_modules', '.git', 'out', 'dist', '.build'].includes(e.name) && !ignoreMatcher.isIgnored(`${e.name}/`, root))
 				.map(e => e.name)
 				.sort();
 			const picked = await vscode.window.showQuickPick(dirs, {
@@ -81,7 +84,10 @@ export async function resolveContextProvider(kind: ContextProviderKind): Promise
 			}
 			const folderPath = path.join(root, picked);
 			const subEntries = await fs.readdir(folderPath, { withFileTypes: true }).catch(() => []);
-			const listing = subEntries.map(e => `${e.isDirectory() ? '[dir] ' : ''}${e.name}`).join('\n');
+			const listing = subEntries
+				.filter(e => !ignoreMatcher.isIgnored(e.isDirectory() ? `${picked}/${e.name}/` : `${picked}/${e.name}`, root))
+				.map(e => `${e.isDirectory() ? '[dir] ' : ''}${e.name}`)
+				.join('\n');
 			return {
 				kind: 'folder',
 				label: `${picked}/`,
@@ -95,6 +101,9 @@ export async function resolveContextProvider(kind: ContextProviderKind): Promise
 			const lines: string[] = [];
 			for (const [uri, diags] of all) {
 				const rel = vscode.workspace.asRelativePath(uri, false);
+				if (ignoreMatcher.isIgnored(rel, root)) {
+					continue;
+				}
 				for (const d of diags) {
 					if (d.severity === vscode.DiagnosticSeverity.Error || d.severity === vscode.DiagnosticSeverity.Warning) {
 						const sev = d.severity === vscode.DiagnosticSeverity.Error ? 'ERROR' : 'WARN';
@@ -126,18 +135,20 @@ export async function resolveContextProvider(kind: ContextProviderKind): Promise
 			// just like a genuinely clean tree would — the old fallback could not tell them apart
 			// and reported "Working tree clean." either way, feeding the agent active
 			// misinformation instead of surfacing that the command actually failed.
+			const filteredStatus = statusRes.exitCode === 0 ? ignoreMatcher.filterGitShortStatus(statusRes.stdout) : '';
+			const filteredDiff = diffRes.exitCode === 0 ? ignoreMatcher.filterGitDiff(diffRes.stdout) : '';
 			const parts: string[] = [];
 			if (statusRes.exitCode !== 0) {
 				parts.push(`## git status\n(git status failed: ${statusRes.stderr.trim() || `exit code ${statusRes.exitCode}`})`);
-			} else if (statusRes.stdout) {
-				parts.push(`## git status --short\n${statusRes.stdout}`);
+			} else if (filteredStatus) {
+				parts.push(`## git status --short\n${filteredStatus}`);
 			} else {
 				parts.push('## git status\nWorking tree clean.');
 			}
 			if (diffRes.exitCode !== 0) {
 				parts.push(`## git diff HEAD\n(git diff failed: ${diffRes.stderr.trim() || `exit code ${diffRes.exitCode}`})`);
-			} else if (diffRes.stdout) {
-				parts.push(`## git diff HEAD\n${diffRes.stdout}`);
+			} else if (filteredDiff) {
+				parts.push(`## git diff HEAD\n${filteredDiff}`);
 			}
 			const combined = parts.join('\n\n');
 			return {
@@ -175,12 +186,16 @@ export async function resolveContextProvider(kind: ContextProviderKind): Promise
 				return undefined;
 			}
 			const uris = await vscode.workspace.findFiles('**/*', '**/{node_modules,.git,out,dist,.build}/**', 250);
-			const tree = uris.map(u => vscode.workspace.asRelativePath(u, false)).sort().join('\n');
+			const visiblePaths = uris
+				.map(u => vscode.workspace.asRelativePath(u, false))
+				.filter(rel => !ignoreMatcher.isIgnored(rel, root))
+				.sort();
+			const tree = visiblePaths.join('\n');
 			return {
 				kind: 'codebase',
-				label: `Codebase (${uris.length} files)`,
+				label: `Codebase (${visiblePaths.length} files)`,
 				path: root,
-				content: truncate(`Workspace files (${uris.length} sampled):\n${tree}`),
+				content: truncate(`Workspace files (${visiblePaths.length} sampled):\n${tree}`),
 			};
 		}
 
@@ -292,6 +307,10 @@ export async function resolveContextProvider(kind: ContextProviderKind): Promise
 				return undefined;
 			}
 			const rel = vscode.workspace.asRelativePath(editor.document.uri, false);
+			if (ignoreMatcher.isIgnored(rel, root)) {
+				vscode.window.showWarningMessage(vscode.l10n.t('"{0}" is excluded by .tarotignore / .kiroignore.', rel));
+				return undefined;
+			}
 			const selection = editor.selection.isEmpty ? undefined : editor.document.getText(editor.selection);
 			return {
 				kind: 'current',

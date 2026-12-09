@@ -18,8 +18,14 @@ export const TAROT_INVARIANT_RULES: readonly PermissionRule[] = [
 	{
 		capability: 'fs_write',
 		effect: 'deny',
-		match: ['**/permissions.yaml', '**/.tarot/settings/**', '**/.tarotignore'],
-		reason: 'Tarot invariant: the agent never writes permission/settings files.',
+		match: [
+			'**/permissions.yaml',
+			'**/.tarot/settings/**',
+			'**/.tarotignore',
+			'**/.kiro/settings/**',
+			'**/.kiroignore',
+		],
+		reason: 'Tarot invariant: the agent never writes permission/settings/ignore files.',
 	},
 	{
 		capability: 'fs_write',
@@ -27,6 +33,7 @@ export const TAROT_INVARIANT_RULES: readonly PermissionRule[] = [
 		match: [
 			'**/.git/**', '**/.vscode/**', '**/*.code-workspace',
 			'**/.tarot/agents/**', '**/.tarot/hooks/**', '**/.tarot/workflows/**', '**/.tarot/powers/**',
+			'**/.kiro/agents/**', '**/.kiro/hooks/**', '**/.kiro/workflows/**', '**/.kiro/powers/**',
 		],
 		reason: 'Tarot invariant: always ask before writing here.',
 	},

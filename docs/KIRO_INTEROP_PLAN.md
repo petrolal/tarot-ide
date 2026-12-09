@@ -104,6 +104,10 @@ Itens adicionais identificados na 2ª rodada de pesquisa sobre `kiro.dev/docs` e
 6. **Memória Local Cross-Session (`/memory` — BYOA)**:
    - O Kiro IDE passou a separar **Memory** (convenções aprendidas, achados de debug e preferências com controle de recall) do Steering estático.
    - Unificar `lessonsService.ts` em um store Markdown 100% local e auditável (`.tarot/memory/` + `~/.tarot/memory/`, zero nuvem) injetado no `systemContext` de **qualquer CLI local instalado na máquina** (`claude`, `codex`, `agy`, ACP), com captura explícita (`/memory`, botão *Save rule*) ou via o próprio CLI local ativo — nunca via API de LLM direta.
+7. **Metadados de Spec (`.config.kiro`), Expansão Segura `${VAR}` no MCP (`approvedEnvVars`) e Saída JSON Estruturada de Hooks**:
+   - **`.config.kiro`**: Specs criados pelo Kiro IDE v0.10+ incluem `.kiro/specs/<slug>/.config.kiro` com `specId`, `specType` (`"feature"` | `"bugfix"`) e `workflowType` (`"requirements-first"` | `"design-first"`). Ler esse arquivo permite ao Tarot exibir exatamente a ordem correta do stepper (`Design > Requirements > Task list` em `design-first`) sem adivinhar por heurística.
+   - **MCP `${VAR_NAME}` + `tarot.mcp.approvedEnvVars` + `timeout`**: `mcp.json` do Kiro usa `${VAR_NAME}` em `env` e `headers` com **allowlist explícita de variáveis aprovadas** (impedindo exfiltração de `${AWS_SECRET_ACCESS_KEY}` ou `${GITHUB_TOKEN}` por repositórios clonados) além de `timeout` em ms — sem jamais logar valores expandidos.
+   - **STDOUT JSON estruturado em Hooks**: suportar retorno JSON opcional (`continue`, `suppressOutput`, `systemMessage`, `additionalContext`) além de STDOUT texto puro e `exit 2`, roteando `additionalContext` para o CLI de IA local ativo e `systemMessage` para a UI.
 
 ---
 
@@ -121,7 +125,7 @@ Permanecem explicitamente **fora de escopo**:
 ## 4. Checklist de Implementação
 
 ### Camada 1 — Descoberta Dual (`.tarot/` > `.kiro/`)
-- [ ] **KI-01 (P1) Configuração `tarot.interop.kiro.enabled`** — flag global (padrão `true`) em `package.json`, `package.nls.json` e `config/tarotConfig.ts`, respeitando Workspace Trust e Safe Mode.
+- [x] **KI-01 (P1) Configuração `tarot.interop.kiro.enabled`** — flag global (padrão `true`) em `package.json`, `package.nls.json` e `config/tarotConfig.ts`, respeitando Workspace Trust e Safe Mode. ✅ Concluído em 2026-12-09: setting `tarot.interop.kiro.enabled` declarado em `package.json`/`package.nls.json`, exposto em `tarotConfig.ts`, sincronizado em `extension.ts` com o gate puro [`config/kiroInterop.ts`](../extensions/tarot-core/src/config/kiroInterop.ts) (`isKiroInteropEnabled`, `canReadWorkspaceKiro`, `canReadGlobalKiro`), testado em [`kiroInteropAndIgnore.test.ts`](../extensions/tarot-core/src/test/kiroInteropAndIgnore.test.ts).
 - [ ] **KI-02 (P1) Specs em `.kiro/specs/`** — `specService.ts`, `taskCodeLensProvider.ts`, `taskDecorations.ts`, `markdownReviewCodeLensProvider.ts` e `cli/headlessRunner.ts` descobrem, exibem e executam Specs de `.kiro/specs/` com precedência `.tarot/specs/` > `.kiro/specs/`.
 - [ ] **KI-03 (P1) Steering em `.kiro/steering/` e `~/.kiro/steering/`** — `steeringService.ts` descobre regras Kiro preservando os 4 modos (`always|fileMatch|manual|auto`) e `#[[file:...]]`, com suporte em *Import External Rules*.
 - [ ] **KI-04 (P1) Hooks em `.kiro/hooks/` e `~/.kiro/hooks/`** — `hookEngine.ts` carrega `*.json` e legado `*.kiro.hook` de `.kiro/hooks/` e `~/.kiro/hooks/` (respeitando Workspace Trust).
@@ -143,20 +147,23 @@ Permanecem explicitamente **fora de escopo**:
 - [ ] **KI-14 (P1) Suíte de Testes de Interoperabilidade & Validação ao Vivo** — testes unitários cobrindo todas as camadas (`KI-01`–`KI-13`) + smoke test de `kiro-cli acp` (`TAROT_REAL_CLI=1`) quando instalado.
 
 ### Camada 5 — Descobertas Adicionais da 2ª Pesquisa (`kiro.dev/docs` + `agent-plugins.org`)
-- [ ] **KI-15 (P1) Enforcement de `.kiroignore` & `.tarotignore` (Privacidade de Contexto)** — carregar `.tarotignore`, `.kiroignore`, `~/.tarot/settings/tarotignore` e `~/.kiro/settings/kiroignore` para filtrar arquivos privados/segredos de `#Codebase`, `#File`, `#Folder`, `#Git Diff`, chip de arquivo ativo e `fs_read`; adicionar `**/.kiroignore` e `**/.kiro/settings/**` em `TAROT_INVARIANT_RULES` (`permissions/policyEngine.ts`).
+- [x] **KI-15 (P1) Enforcement de `.kiroignore` & `.tarotignore` (Privacidade de Contexto)** — carregar `.tarotignore`, `.kiroignore`, `~/.tarot/settings/tarotignore` e `~/.kiro/settings/kiroignore` para filtrar arquivos privados/segredos de `#Codebase`, `#File`, `#Folder`, `#Git Diff`, chip de arquivo ativo e `fs_read`; adicionar `**/.kiroignore` e `**/.kiro/settings/**` em `TAROT_INVARIANT_RULES` (`permissions/policyEngine.ts`). ✅ Concluído em 2026-12-09: [`context/ignoreService.ts`](../extensions/tarot-core/src/context/ignoreService.ts) (negação do repo nunca sobrescreve regra global), integrado em `contextProviders.ts`, `activeFileContext.ts`, `agentPanelView.ts`, `turnContextBuilder.ts` (guardrail *advisory* para o CLI local), `permissionsService.ts` (`fs_read` *enforced*) e `policyEngine.ts` (`TAROT_INVARIANT_RULES`); testado em [`kiroInteropAndIgnore.test.ts`](../extensions/tarot-core/src/test/kiroInteropAndIgnore.test.ts).
 - [ ] **KI-16 (P1) MCP `disabledTools`, `streamable-http` e Tokens `${PLUGIN_ROOT}` / `${PLUGIN_DATA}`** — suportar `disabledTools` (bloqueio por ferramenta MCP no `mcpConfigService.ts` e `permissionBridge.ts`), transporte explícito `"type": "streamable-http"` e resolução confinada de `${PLUGIN_ROOT}` / `${PLUGIN_DATA}` (padrão `agent-plugins.org` 1.0/1.1, compatível com plugins Kiro/Cursor/Copilot/OpenAI/Google).
 - [ ] **KI-17 (P2) Suporte e Upgrade de Agentes Legados Kiro 2.x (`toolsSettings` / `allowedTools`)** — traduzir `toolsSettings.*.deniedPaths` (e comando `/upgrade-agent` para migrar agentes 2.x legados para `permissions.rules` sem conceder `allow` vindo de repo).
 - [ ] **KI-18 (P2) Globs em `resources` (`file://.../**/*.md`, `skill://.../**/SKILL.md`) e Ponte `knowledge://`** — expandir globs confinados ao `workspaceRoot` em `turnContextBuilder.ts` e conectar `knowledge://` à Knowledge Library local do Tarot Crew.
 - [ ] **KI-19 (P2) Sandbox Local via OS no Linux (`bwrap` / Bubblewrap — Opt-in)** — wrapper opcional com `bwrap` (`shell: false`) para comandos de hooks, watch handlers e servidores MCP `stdio` honrando `sandbox.required`, `sandbox.fs_mode`, `sandbox.network_mode` e a capability `sandbox_network` já declarada em `permissionTypes.ts`.
 - [ ] **KI-20 (P3) Memória Local Cross-Session (`/memory`)** — store Markdown local e auditável (zero nuvem) unificando lições aprendidas (`lessonsService.ts`) e preferências recorrentes com controle de escopo (global/workspace) e opt-in de recall.
+- [ ] **KI-21 (P1) Metadados de Spec `.config.kiro`** — ler `.kiro/specs/<slug>/.config.kiro` (`specId`, `specType`, `workflowType`: `requirements-first` vs `design-first`) em `specService.ts` para preservar a ordem exata do stepper e gravar `.config.kiro` ao exportar para `.kiro/`.
+- [ ] **KI-22 (P1) MCP `${VAR_NAME}` com Allowlist (`tarot.mcp.approvedEnvVars`) & `timeout`** — expandir `${VAR_NAME}` em `env`/`headers` do `mcp.json` exclusivamente para variáveis explicitamente aprovadas pelo usuário (nunca logar valores expandidos) e honrar `timeout` (ms).
+- [ ] **KI-23 (P2) Saída JSON Estruturada em Hooks (`continue`, `suppressOutput`, `systemMessage`, `additionalContext`)** — interpretar JSON estruturado no STDOUT de hooks `command` em `hookEngine.ts` (além de texto puro e `exit 2`), mantendo total compatibilidade com hooks Kiro/Claude sobre qualquer CLI local.
 
 ---
 
 ## 5. Ordem Recomendada de Execução
 
-1. **Lote P1 — Drop-in Core & Privacidade**: `KI-01 → KI-15 → KI-02 → KI-03 → KI-04 → KI-05 → KI-06 → KI-07 → KI-08 → KI-16`
+1. **Lote P1 — Drop-in Core & Privacidade**: `KI-01 → KI-15 → KI-02 (+ KI-21) → KI-03 → KI-04 → KI-05 → KI-06 → KI-07 → KI-08 → KI-16 (+ KI-22)`
 2. **Lote P1 — Protocolo ACP & Validação**: `KI-10 → KI-14`
-3. **Lote P2/P3 — Extensões Avançadas & Migração**: `KI-09 → KI-11 → KI-12 → KI-13 → KI-17 → KI-18 → KI-19 → KI-20`
+3. **Lote P2/P3 — Extensões Avançadas & Migração**: `KI-09 → KI-11 → KI-12 → KI-13 → KI-17 → KI-18 → KI-19 → KI-20 → KI-23`
 
 ---
 

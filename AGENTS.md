@@ -50,9 +50,9 @@ O **Tarot IDE** é um fork do `microsoft/vscode` (Code - OSS `1.148.0`, branch d
 | `docs/STABILITY_CHECKLIST.md` | **Release Gate "Stable" (`G1–G6`), matriz de CLIs, checklist de estabilização (`TD-41`–`TD-48`) e paridade com Kiro (`M7.1`–`M7.10`, 100% concluída)**: ler antes de qualquer trabalho de release/estabilidade. Versão atual `0.x-beta`. |
 | `docs/MIGRATION_PLAN.md` | Registro concluído das Fases 1–5 (`M3.1–M3.10`, Fase 4 `.deb`/CI e Fase 5 Tarot Crew) e **matriz de conflitos de sincronização com o upstream**. |
 | `docs/KIRO_ARCHITECTURE_REFERENCE.md` | Ao tocar Specs, Steering, Hooks, Permissões, Workflows, Sessions ou UX do painel: referência validada da doc oficial do Kiro (Seção 4), auditoria final `M7.7` (Seção 5) e tabela Kiro × Tarot. |
-| `docs/KIRO_INTEROP_PLAN.md` | **Plano & checklist de interoperabilidade total com Kiro (`KI-01`–`KI-20`)**: descoberta dual `.kiro/` + `~/.kiro/`, schemas `agent-plugins.org` 1.0/1.1, `.kiroignore`/`.tarotignore`, MCP `disabledTools`, extensões `kiro-cli acp`, migração bidirecional, sandbox Linux (`bwrap`) e memória local. |
+| `docs/KIRO_INTEROP_PLAN.md` | **Plano & checklist de interoperabilidade total com Kiro (`KI-01`–`KI-23`, 100% BYOA)**: descoberta dual `.kiro/` + `~/.kiro/`, `.config.kiro`, schemas `agent-plugins.org` 1.0/1.1, `.kiroignore`/`.tarotignore`, MCP `disabledTools`/`approvedEnvVars`, hooks JSON estruturados, extensões `kiro-cli acp`, migração bidirecional, sandbox Linux (`bwrap`) e memória local. |
 
-**Status do plano**: **Fases 1–6 e trilha de paridade da Fase 7 (`M7.1`–`M7.10`) 100% concluídas** (`MIGRATION_PLAN.md` + `docs/EVOLUTION_PLAN_V2.md` + `docs/STABILITY_CHECKLIST.md`). Próxima trilha planejada: interoperabilidade total com Kiro em `docs/KIRO_INTEROP_PLAN.md` (`KI-01`–`KI-20`).
+**Status do plano**: **Fases 1–6 e trilha de paridade da Fase 7 (`M7.1`–`M7.10`) 100% concluídas** (`MIGRATION_PLAN.md` + `docs/EVOLUTION_PLAN_V2.md` + `docs/STABILITY_CHECKLIST.md`). Próxima trilha planejada: interoperabilidade total com Kiro em `docs/KIRO_INTEROP_PLAN.md` (`KI-01`–`KI-23`).
 Se este status divergir do `docs/EVOLUTION_PLAN_V2.md`, **o `EVOLUTION_PLAN_V2.md` vence**; atualize este arquivo.
 
 ## 4. Mapa Rápido do Repositório

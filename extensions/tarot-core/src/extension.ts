@@ -28,6 +28,7 @@ import { registerPowersAndSkillsCommands } from './commands/powersAndSkillsComma
 import { registerScheduleAndLessonsCommands } from './commands/scheduleAndLessonsCommands';
 import { registerSpecCommands } from './commands/specCommands';
 import { registerWorkflowCommands } from './commands/workflowCommands';
+import { setKiroInteropEnabled } from './config/kiroInterop';
 import { getAutocompleteConfig, getTarotConfig } from './config/tarotConfig';
 import { TarotAppsAndRemoteService } from './crew/appsAndRemoteService';
 import { TarotCrewService } from './crew/crewService';
@@ -239,6 +240,17 @@ export function activate(context: vscode.ExtensionContext): void {
 	if (safeModeController.isActive()) {
 		outputChannel.appendLine(`[SafeMode] Booted in Safe Mode (source=${safeModeController.getState().source}). AGENTS.md, Steering, Hooks, MCP, and Skills are disabled.`);
 	}
+
+	// KI-01: Sync `tarot.interop.kiro.enabled` mirror for pure discovery services.
+	setKiroInteropEnabled(getTarotConfig().kiroInteropEnabled);
+	context.subscriptions.push(
+		vscode.workspace.onDidChangeConfiguration(e => {
+			if (e.affectsConfiguration('tarot.interop.kiro.enabled')) {
+				setKiroInteropEnabled(getTarotConfig().kiroInteropEnabled);
+			}
+		}),
+		new vscode.Disposable(() => setKiroInteropEnabled(true)),
+	);
 
 	const trustService = new TarotTrustService();
 	const permissionsService = new TarotPermissionsService(trustService, outputChannel, safeModeController);

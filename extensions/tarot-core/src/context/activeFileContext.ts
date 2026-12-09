@@ -84,8 +84,9 @@ export function isFileAlreadyAttached(
 export function buildAutoActiveFileChip(
 	snapshot: ActiveFileSnapshot | undefined,
 	existingAttachments: readonly AttachedContext[],
+	isIgnored?: (relativePath: string) => boolean,
 ): AutoActiveFileChip | undefined {
-	if (!snapshot || !isAutoContextEligiblePath(snapshot.relativePath)) {
+	if (!snapshot || !isAutoContextEligiblePath(snapshot.relativePath) || isIgnored?.(snapshot.relativePath)) {
 		return undefined;
 	}
 	if (isFileAlreadyAttached(snapshot.fsPath, snapshot.relativePath, existingAttachments)) {
@@ -110,8 +111,9 @@ export function buildAutoActiveFileChip(
 export function buildAutoActiveFileAttachment(
 	snapshot: ActiveFileSnapshot | undefined,
 	existingAttachments: readonly AttachedContext[],
+	isIgnored?: (relativePath: string) => boolean,
 ): AttachedContext | undefined {
-	const chip = buildAutoActiveFileChip(snapshot, existingAttachments);
+	const chip = buildAutoActiveFileChip(snapshot, existingAttachments, isIgnored);
 	if (!chip || !snapshot) {
 		return undefined;
 	}

@@ -6,6 +6,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { loadTarotIgnoreMatcher } from '../context/ignoreService';
 import { HookRunContext, HookCommandOutcome, runHookCommand } from '../hooks/hookRunner';
 import { Capability, parsePermissionsDocument, PermissionRule, PermissionScope } from './permissionTypes';
 import { EvaluationOptions, evaluateCapability, evaluateShellCommand, PermissionDecision, TAROT_INVARIANT_RULES } from './policyEngine';
@@ -200,6 +201,18 @@ export class TarotPermissionsService implements vscode.Disposable {
 	}
 
 	async evaluate(capability: Capability, value?: string, options?: EvaluationOptions): Promise<PermissionDecision> {
+		if (capability === 'fs_read' && value) {
+			const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+			const matcher = await loadTarotIgnoreMatcher(workspaceRoot);
+			if (matcher.isIgnored(value, workspaceRoot)) {
+				return {
+					effect: 'deny',
+					scope: 'tarot',
+					reason: 'Blocked by .tarotignore / .kiroignore privacy rules.',
+					defaulted: false,
+				};
+			}
+		}
 		const scopes = await this.loadScopes();
 		return evaluateCapability(scopes, capability, value, options);
 	}
