@@ -133,3 +133,30 @@ export function flattenRecipeTree(nodes: readonly WorkflowNode[], depth = 0): Fl
 	}
 	return items;
 }
+
+export type UseWorkflowsPolicyValue = 'onlyWhenAsked' | 'onlyForLargeTasks' | 'asMuchAsPossible';
+
+/**
+ * M7.9 — Builds the per-turn PT-BR workflow guidance injected into `systemContext` according to
+ * `tarot.workflows.enabled` and `tarot.workflows.useWorkflows` (3 levels). Pure — unit-testable.
+ */
+export function buildUseWorkflowsContext(options: {
+	readonly workflowsEnabled: boolean;
+	readonly useWorkflows: UseWorkflowsPolicyValue;
+	readonly recipes: readonly { readonly name: string; readonly description?: string }[];
+}): string | undefined {
+	if (!options.workflowsEnabled || options.useWorkflows === 'onlyWhenAsked' || options.recipes.length === 0) {
+		return undefined;
+	}
+	const recipeList = options.recipes
+		.map(r => `- \`${r.name}\`${r.description ? `: ${r.description}` : ''}`)
+		.join('\n');
+	const directive = options.useWorkflows === 'asMuchAsPossible'
+		? 'Política `useWorkflows: asMuchAsPossible`: sempre que a solicitação do usuário se encaixar em uma das recipes abaixo, recomende proativamente executá-la via `/workflow` explicando o plano antes de executar.'
+		: 'Política `useWorkflows: onlyForLargeTasks`: para tarefas amplas, multi-etapa ou que exijam revisão adversarial/pipeline completo, sugira executar a recipe adequada via `/workflow`.';
+	return [
+		'### Workflows Disponíveis (`/workflow`)',
+		directive,
+		recipeList,
+	].join('\n');
+}

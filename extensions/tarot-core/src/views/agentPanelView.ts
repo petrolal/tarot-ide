@@ -25,6 +25,7 @@ import { CheckpointDiffEntry, TarotCheckpointService } from '../checkpoints/chec
 import { reviewFileWritesForTurn } from '../review/fileWriteReviewGate';
 import { buildFixReviewDiagnosticsPrompt } from '../review/reviewSessionModel';
 import { TarotReviewSessionService } from '../review/reviewSessionService';
+import { TarotRecipeLoader } from '../workflows/recipeLoader';
 import { BUILT_IN_SLASH_COMMANDS, SlashCommandItem } from '../commands/slashCommandRegistry';
 import {
 	buildShellOutputFollowUpPrompt,
@@ -108,6 +109,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	private readonly sessionOps: TarotPanelSessionOperations;
 	private readonly attachmentCoordinator: TarotPanelAttachmentCoordinator;
 	private reviewSessionService: TarotReviewSessionService | undefined;
+	private recipeLoader: TarotRecipeLoader | undefined;
 	private lastActiveFileEditor: vscode.TextEditor | undefined;
 	private autoContextDismissedForPath: string | undefined;
 	private lastAutoActiveChipKey: string | undefined;
@@ -118,6 +120,10 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		this.disposables.push(service.onDidChangeState(() => {
 			void this.handleReviewSessionStateChanged();
 		}));
+	}
+
+	setRecipeLoader(loader: TarotRecipeLoader): void {
+		this.recipeLoader = loader;
 	}
 
 	private async handleReviewSessionStateChanged(): Promise<void> {
@@ -1847,6 +1853,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			let runSucceeded = false;
 
 			try {
+				const tarotCfg = getTarotConfig();
 				const ctx = await assembleTurnSystemContext(
 					{
 						steeringService: this.steeringService,
@@ -1855,6 +1862,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 						mcpConfigService: this.mcpConfigService,
 						mcpOAuthManager: this.mcpOAuthManager,
 						discoveryCache: this.turnDiscoveryCache,
+						recipeLoader: this.recipeLoader,
 					},
 					{
 						workspaceRoot,
@@ -1864,6 +1872,8 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 						attachments: requestAttachments,
 						explicitSkillIds: options?.explicitSkillIds,
 						outputStyleId: session.outputStyleId,
+						workflowsEnabled: tarotCfg.workflowsEnabled,
+						useWorkflows: tarotCfg.useWorkflows,
 					},
 				);
 				const steeringContext = ctx.systemContext;

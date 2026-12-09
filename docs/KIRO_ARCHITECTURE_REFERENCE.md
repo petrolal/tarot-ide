@@ -228,7 +228,7 @@ Varredura item a item da Seção 4 (§4.1–§4.8) contra a implementação real
 | UI IDE: `Follow`, `Go to active`, `"Message this step's agent"`, notificações no chat pai | `views/workflowRunEditor.ts`, `views/agentPanelView.ts::postWorkflowNotification` | ✅ Coberto |
 | Setting global opt-in (`tarot.workflows.enabled`) e Workspace Trust | `commands/workflowCommands.ts`, `workflows/recipeLoader.ts` | ✅ Coberto |
 | Execução headless/CI sobre `workflowEngine`/Specs (`ask` = `deny`) | `bin/tarot-cli.mts`, `cli/headlessRunner.ts` (`M7.6`) | ✅ Coberto |
-| **Setting `tarot.workflows.useWorkflows` (3 níveis)** lido em runtime | Declarado em `package.json`, mas não lido em `tarotConfig.ts`/`turnContextBuilder.ts` | ⚠️ Lacuna → **M7.9** |
+| **Setting `tarot.workflows.useWorkflows` (3 níveis)** lido em runtime | `config/tarotConfig.ts`, `workflows/workflowViewHelpers.ts::buildUseWorkflowsContext`, `views/turnContextBuilder.ts` (`M7.9`) | ✅ Coberto |
 
 ### 5.3 Hooks, Steering, Agentes, Skills, Powers & Permissões (§4.4)
 | Item de Referência (§4.4) | Evidência no Tarot IDE | Status |

@@ -13,6 +13,7 @@ export interface TarotAgentPathsConfig {
 }
 
 export type DefaultSpecWorkflow = 'ask' | 'spec' | 'plan' | 'bugfix' | 'quick-spec';
+export type UseWorkflowsPolicy = 'onlyWhenAsked' | 'onlyForLargeTasks' | 'asMuchAsPossible';
 
 export interface TarotConfig {
 	readonly defaultAgent: AgentId | 'auto';
@@ -20,6 +21,8 @@ export interface TarotConfig {
 	readonly timeoutMs: number;
 	readonly customAgents: readonly CustomAgentConfig[];
 	readonly defaultSpecWorkflow: DefaultSpecWorkflow;
+	readonly workflowsEnabled: boolean;
+	readonly useWorkflows: UseWorkflowsPolicy;
 }
 
 /** Local Fill-in-the-Middle backend for Tab Autocomplete (`M6.22`). */
@@ -49,6 +52,8 @@ export function getTarotConfig(): TarotConfig {
 		timeoutMs: Math.max(10_000, cfg.get<number>('agents.timeoutMs', 300_000)),
 		customAgents: Array.isArray(rawCustom) ? rawCustom.filter(c => Boolean(c && c.id && c.binary)) : [],
 		defaultSpecWorkflow: cfg.get<DefaultSpecWorkflow>('specs.defaultWorkflow', 'ask'),
+		workflowsEnabled: cfg.get<boolean>('workflows.enabled', false),
+		useWorkflows: cfg.get<UseWorkflowsPolicy>('workflows.useWorkflows', 'onlyWhenAsked'),
 	};
 }
 

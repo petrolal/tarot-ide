@@ -13,6 +13,8 @@ import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { matchPowersForPrompt, TarotPowersService } from '../powers/powersService';
 import { resolveSkillsForPrompt, TarotSkillsService } from '../skills/skillsService';
 import { formatOutputStyleContext, TarotSteeringService } from '../steering/steeringService';
+import { TarotRecipeLoader } from '../workflows/recipeLoader';
+import { buildUseWorkflowsContext, UseWorkflowsPolicyValue } from '../workflows/workflowViewHelpers';
 import { TurnDiscoveryCache } from './turnDiscoveryCache';
 
 export interface TurnContextDependencies {
@@ -22,6 +24,7 @@ export interface TurnContextDependencies {
 	readonly mcpConfigService: TarotMcpConfigService;
 	readonly mcpOAuthManager?: McpDeferredOAuthManager;
 	readonly discoveryCache?: TurnDiscoveryCache;
+	readonly recipeLoader?: TarotRecipeLoader;
 }
 
 export interface TurnContextInput {
@@ -33,6 +36,9 @@ export interface TurnContextInput {
 	readonly explicitSkillIds?: readonly string[];
 	/** Active session Output Style ID (`M6.32`, resolved from `.tarot/steering/output-styles/`). */
 	readonly outputStyleId?: string;
+	/** M7.9: Runtime values of `tarot.workflows.enabled` and `tarot.workflows.useWorkflows`. */
+	readonly workflowsEnabled?: boolean;
+	readonly useWorkflows?: UseWorkflowsPolicyValue;
 }
 
 export interface TurnContextResult {
@@ -166,6 +172,19 @@ export async function assembleTurnSystemContext(
 			const waiting = [...partitioned.pendingSignIn, ...partitioned.expired];
 			if (waiting.length > 0) {
 				systemContextSections.push(`MCP Servers Pending OAuth Sign-In (non-blocking, unavailable until signed in): ${waiting.map(s => s.name).join(', ')}`);
+			}
+		}
+		if (deps.recipeLoader && input.workflowsEnabled && input.useWorkflows && input.useWorkflows !== 'onlyWhenAsked') {
+			const discoveredRecipes = await deps.recipeLoader.discover(wsRoot, isTrusted).catch(() => undefined);
+			const wfGuidance = discoveredRecipes
+				? buildUseWorkflowsContext({
+					workflowsEnabled: input.workflowsEnabled,
+					useWorkflows: input.useWorkflows,
+					recipes: discoveredRecipes.recipes.map(r => ({ name: r.name, description: r.recipe.description })),
+				})
+				: undefined;
+			if (wfGuidance) {
+				systemContextSections.push(wfGuidance);
 			}
 		}
 	}

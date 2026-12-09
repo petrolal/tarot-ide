@@ -6,7 +6,7 @@
 import * as assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { WorkflowNode, WorkflowRunState } from '../workflows/workflowTypes';
-import { classifyRunGroup, filterWorkflowRuns, flattenRecipeTree } from '../workflows/workflowViewHelpers';
+import { buildUseWorkflowsContext, classifyRunGroup, filterWorkflowRuns, flattenRecipeTree } from '../workflows/workflowViewHelpers';
 
 describe('workflows.workflowViewHelpers', () => {
 	it('classifies runs into status groups with Needs you first', () => {
@@ -86,5 +86,39 @@ describe('workflows.workflowViewHelpers', () => {
 				{ id: 'pr-watch', depth: 1, badge: '[watch:github-pr]' },
 			],
 		);
+	});
+
+	it('builds per-turn workflow guidance according to workflows.enabled and workflows.useWorkflows (M7.9)', () => {
+		const recipes = [
+			{ name: 'feature-pipeline', description: 'Design, implement, and review a feature.' },
+			{ name: 'investigate', description: 'Root-cause investigation.' },
+		];
+
+		// Disabled -> never injects guidance
+		assert.equal(
+			buildUseWorkflowsContext({ workflowsEnabled: false, useWorkflows: 'asMuchAsPossible', recipes }),
+			undefined,
+		);
+		// onlyWhenAsked -> never injects unsolicited guidance
+		assert.equal(
+			buildUseWorkflowsContext({ workflowsEnabled: true, useWorkflows: 'onlyWhenAsked', recipes }),
+			undefined,
+		);
+		// Empty recipe catalog -> omitted
+		assert.equal(
+			buildUseWorkflowsContext({ workflowsEnabled: true, useWorkflows: 'asMuchAsPossible', recipes: [] }),
+			undefined,
+		);
+
+		const large = buildUseWorkflowsContext({ workflowsEnabled: true, useWorkflows: 'onlyForLargeTasks', recipes });
+		assert.ok(large);
+		assert.match(large!, /onlyForLargeTasks/);
+		assert.match(large!, /feature-pipeline/);
+		assert.match(large!, /investigate/);
+
+		const proactive = buildUseWorkflowsContext({ workflowsEnabled: true, useWorkflows: 'asMuchAsPossible', recipes });
+		assert.ok(proactive);
+		assert.match(proactive!, /asMuchAsPossible/);
+		assert.match(proactive!, /\/workflow/);
 	});
 });
