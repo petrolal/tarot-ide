@@ -106,7 +106,9 @@ export function makeTestCancellationToken(): TestCancellationToken {
  */
 export async function withClearedPath<T>(fn: () => Promise<T>): Promise<T> {
 	const previousPath = process.env.PATH;
+	const previousDisableExtra = process.env.TAROT_DISABLE_EXTRA_BINARY_PATHS;
 	delete process.env.PATH;
+	process.env.TAROT_DISABLE_EXTRA_BINARY_PATHS = '1';
 	try {
 		return await fn();
 	} finally {
@@ -114,6 +116,11 @@ export async function withClearedPath<T>(fn: () => Promise<T>): Promise<T> {
 			delete process.env.PATH;
 		} else {
 			process.env.PATH = previousPath;
+		}
+		if (previousDisableExtra === undefined) {
+			delete process.env.TAROT_DISABLE_EXTRA_BINARY_PATHS;
+		} else {
+			process.env.TAROT_DISABLE_EXTRA_BINARY_PATHS = previousDisableExtra;
 		}
 	}
 }

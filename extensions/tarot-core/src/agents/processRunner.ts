@@ -59,7 +59,7 @@ export async function resolveBinaryPath(binaryName: string, configuredPath?: str
 
 	const pathEntries = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
 	const home = os.homedir();
-	const extraDirs = process.platform === 'win32'
+	const extraDirs = (process.platform === 'win32' || process.env.TAROT_DISABLE_EXTRA_BINARY_PATHS === '1')
 		? []
 		: [
 			...COMMON_EXTRA_PATHS_UNIX.map(rel => path.join(home, rel)),
