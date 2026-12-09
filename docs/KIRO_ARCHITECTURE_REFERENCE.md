@@ -234,7 +234,7 @@ Varredura item a item da Seção 4 (§4.1–§4.8) contra a implementação real
 | Item de Referência (§4.4) | Evidência no Tarot IDE | Status |
 | :--- | :--- | :---: |
 | Hooks `PromptSubmit`, `Stop`, `SubagentStop`, `Pre/PostToolUse`, `Pre/PostCompaction`, `PostFile*`, `Pre/PostTaskExecution` | `hooks/hookEngine.ts`, `hooks/hookRunner.ts`, `extension.ts`, `views/agentPanelView.ts`, `views/panelSpecCoordinator.ts`, `views/panelSessionOperations.ts`, `views/subagentsPanel.ts` | ✅ Coberto |
-| **Hooks `SessionStart`, `SessionEnd`, `PermissionRequest` + `confirm`/`confirmCommand` em runtime** | Parseados em `hooks/hookTypes.ts` e exibidos no editor visual, mas ainda não disparados/executados em runtime | ⚠️ Lacuna → **M7.8** |
+| **Hooks `SessionStart`, `SessionEnd`, `PermissionRequest` + `confirm`/`confirmCommand` em runtime** | `hooks/hookEngine.ts::resolveHookConfirmConfig`, `agents/permissionBridge.ts`, `views/agentPanelView.ts`, `extension.ts` (`M7.8`) | ✅ Coberto |
 | Steering (`product.md`/`tech.md`/`structure.md`, 4 modos, `fileMatchPattern` array, `#[[file:...]]`, `AGENTS.md` raiz/global/subdirs, `/comandos`) | `steering/steeringService.ts`, `commands/slashCommandRegistry.ts` | ✅ Coberto |
 | Custom Agents (`.tarot/agents/*.{json,md}`: `tools`, `excludedTools`, `includeMcpJson`, `includePowers`, `resources`, `prompt`, `model`) + Sub-agentes DAG + review loops | `agents/customAgentService.ts`, `agents/subagentManager.ts`, `views/turnContextBuilder.ts`, `views/subagentsPanel.ts` | ✅ Coberto |
 | **Custom Agent `permissions` aplicadas no escopo `'agent'` em runtime** | Parseado em `agents/customAgentService.ts` e escopo reservado em `permissionTypes.ts`, mas não injetado em `TarotPermissionsService` | ⚠️ Lacuna → **M7.10** |

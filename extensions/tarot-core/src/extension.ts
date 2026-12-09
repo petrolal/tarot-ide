@@ -77,7 +77,7 @@ import { GitHookTrigger, HookTrigger, isGitHookTrigger, normalizeTrigger } from 
 import { TarotMcpCatalogService } from './mcp/mcpCatalogService';
 import { McpDeferredOAuthManager, partitionReadyAndPendingMcpServers, TarotMcpConfigService } from './mcp/mcpConfigService';
 import { TarotPermissionsService } from './permissions/permissionsService';
-import { createAcpApprovalBridge } from './agents/permissionBridge';
+import { createAcpApprovalBridge, PermissionDecisionSource, PermissionRequestHookCallback } from './agents/permissionBridge';
 import { SAFE_MODE_ENV_VAR, setTarotSafeModeController, TarotSafeModeController } from './permissions/safeMode';
 import { TarotTrustService } from './permissions/trustService';
 import { TarotPowersService } from './powers/powersService';
@@ -246,12 +246,47 @@ export function activate(context: vscode.ExtensionContext): void {
 	const mcpCatalogService = new TarotMcpCatalogService();
 	const mcpOAuthManager = new McpDeferredOAuthManager(context.secrets);
 
+	const runPermissionRequestHooks: PermissionRequestHookCallback = async (toolName, _capability, target) => {
+		if (!vscode.workspace.isTrusted) {
+			return { blocked: false };
+		}
+		const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+		if (!cwd) {
+			return { blocked: false };
+		}
+		const hooks = await hookEngine.discover(cwd, true).catch(() => []);
+		if (hooks.length === 0) {
+			return { blocked: false };
+		}
+		const summary = await runHooksForTrigger(
+			hooks,
+			'PermissionRequest',
+			{ cwd, tool_name: toolName, file_path: target },
+			{
+				matchInput: toolName,
+				runCommand: permissionsService.createGatedRunCommand(outputChannel!, { headless: true }),
+			},
+		);
+		for (const w of summary.warnings) {
+			outputChannel!.appendLine(`[Hooks] "${w.hook.name}" (PermissionRequest): ${w.message}`);
+		}
+		if (summary.blocked) {
+			outputChannel!.appendLine(`[Hooks] PermissionRequest "${summary.blockedBy?.name}" denied "${toolName}": ${summary.blockReason ?? ''}`);
+			return { blocked: true, reason: summary.blockReason };
+		}
+		return { blocked: false };
+	};
+
+	const permissionBridgeSource: PermissionDecisionSource = {
+		evaluate: (capability, value) => permissionsService.evaluate(capability, value),
+		evaluateShellCommand: command => permissionsService.evaluateShellCommand(command),
+		promptApproval: (capability, description, matchPatterns) => permissionsService.promptApproval(capability, description, matchPatterns),
+		onPermissionRequest: runPermissionRequestHooks,
+	};
+
 	const runtimeManager = new AgentRuntimeManager(context, outputChannel, {
-		// M7.3: a real pre-write/pre-command approval bridge — ACP's `session/request_permission`
-		// is already async/awaited by `acpAdapter.ts`, so an ambiguous `ask` decision now shows
-		// the same blocking Allow/Deny prompt Tarot's own gated shell hooks use, instead of the
-		// old `{ headless: true }` evaluation silently turning every `ask` into a `deny`.
-		evaluatePermission: createAcpApprovalBridge(permissionsService),
+		// M7.3 + M7.8: real pre-write/pre-command approval bridge with PermissionRequest hooks.
+		evaluatePermission: createAcpApprovalBridge(permissionBridgeSource),
 		getMcpServers: async cwd => {
 			if (!vscode.workspace.isTrusted) {
 				return [];
@@ -268,7 +303,7 @@ export function activate(context: vscode.ExtensionContext): void {
 					env: Object.entries(s.env ?? {}).map(([name, value]) => ({ name, value })),
 				}));
 		},
-	}, permissionsService);
+	}, permissionBridgeSource);
 	const sessionStore = new TarotSessionStore();
 	const checkpointService = new TarotCheckpointService();
 	const steeringService = new TarotSteeringService();

@@ -47,7 +47,7 @@ import { ImageAttachmentPayload } from '../context/imageAttachmentService';
 import { InlineMentionItem, InlineMentionKind } from '../context/inlineMentionService';
 import { ChangedFileInfo, TarotGitReviewService } from '../git/gitReviewService';
 import { TarotWorktreeManager } from '../git/worktreeManager';
-import { runHooksForTrigger, selectHooksForTrigger, TarotHookEngine } from '../hooks/hookEngine';
+import { resolveHookConfirmConfig, runHooksForTrigger, selectHooksForTrigger, TarotHookEngine } from '../hooks/hookEngine';
 import { runHookCommand } from '../hooks/hookRunner';
 import { HookDefinition } from '../hooks/hookTypes';
 import { McpDeferredOAuthManager, TarotMcpConfigService } from '../mcp/mcpConfigService';
@@ -88,6 +88,8 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	private availableModels: readonly AgentModelOption[] = [];
 	private agentProfiles: CustomAgentProfile[] = [...BUILT_IN_AGENT_PROFILES];
 	private activeProfileId = 'default';
+	/** Tracks sessions that already fired their one-time `SessionStart` hook (M7.8). */
+	private readonly startedSessionHookIds = new Set<string>();
 	private manualSteeringCommands: ManualSteeringCommand[] = [];
 	private slashCommands: SlashCommandItem[] = [...BUILT_IN_SLASH_COMMANDS];
 	private attachments: AttachedContext[] = [];
@@ -391,6 +393,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			this.mode = next.mode;
 			this.autonomy = next.autonomy;
 			this.resetActiveProfileForMode(next.mode);
+			void this.runSessionEndHooks(sessionId);
 		}
 		if (vscode.workspace.isTrusted) {
 			await this.sessionStore.deletePersistedSession(sessionId);
@@ -942,6 +945,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 					this.mode = next.mode;
 					this.autonomy = next.autonomy;
 					this.resetActiveProfileForMode(next.mode);
+					void this.runSessionEndHooks(msg.sessionId);
 					this.postState();
 				}
 				break;
@@ -1762,6 +1766,20 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 
 			const workspaceHooks = vscode.workspace.isTrusted ? await this.hookEngine.discover(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath, true) : [];
 			let effectivePrompt = prompt;
+			const lifecycleContextChunks: string[] = [];
+			if (workspaceHooks.length > 0 && !this.startedSessionHookIds.has(session.id)) {
+				this.startedSessionHookIds.add(session.id);
+				const sessionStart = await runHooksForTrigger(
+					workspaceHooks,
+					'SessionStart',
+					{ cwd, session_id: session.id },
+					{ inlineAgentPrompts: true, runCommand: this.runGatedHookCommand },
+				);
+				this.logHookWarnings(sessionStart.warnings);
+				if (sessionStart.contextAppend.length > 0) {
+					lifecycleContextChunks.push(...sessionStart.contextAppend);
+				}
+			}
 			if (workspaceHooks.length > 0) {
 				const promptSubmit = await runHooksForTrigger(
 					workspaceHooks,
@@ -1774,9 +1792,12 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 					return false;
 				}
 				if (promptSubmit.contextAppend.length > 0) {
-					effectivePrompt = `${prompt}\n\n${promptSubmit.contextAppend.join('\n\n')}`;
+					lifecycleContextChunks.push(...promptSubmit.contextAppend);
 				}
 				this.logHookWarnings(promptSubmit.warnings);
+			}
+			if (lifecycleContextChunks.length > 0) {
+				effectivePrompt = `${prompt}\n\n${lifecycleContextChunks.join('\n\n')}`;
 			}
 
 			const historySnapshot = [...session.messages];
@@ -2141,8 +2162,41 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 		await this.runBatchPrompt(next, vscode.l10n.t('🪝 Hook follow-up'));
 	}
 
+	private async runSessionEndHooks(sessionId: string): Promise<void> {
+		this.startedSessionHookIds.delete(sessionId);
+		if (!vscode.workspace.isTrusted) {
+			return;
+		}
+		const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+		if (!cwd) {
+			return;
+		}
+		const hooks = await this.hookEngine.discover(cwd, true).catch(() => []);
+		if (hooks.length === 0) {
+			return;
+		}
+		const result = await runHooksForTrigger(
+			hooks,
+			'SessionEnd',
+			{ cwd, session_id: sessionId },
+			{ runCommand: this.runGatedHookCommand },
+		);
+		this.logHookWarnings(result.warnings);
+	}
+
 	private async runStopHookWithConfirm(hook: HookDefinition, cwd: string, sessionId: string): Promise<void> {
-		const confirm = hook.action.confirm!;
+		const resolved = await resolveHookConfirmConfig(
+			hook,
+			{ cwd, session_id: sessionId, hook_event_name: 'Stop' },
+			this.runGatedHookCommand,
+		);
+		if (resolved.warning) {
+			this.logHookWarnings([{ hook, message: resolved.warning }]);
+		}
+		if (resolved.skip) {
+			return;
+		}
+		const confirm = resolved.confirm;
 		const picked = await vscode.window.showInformationMessage(
 			confirm.question,
 			{ modal: false },

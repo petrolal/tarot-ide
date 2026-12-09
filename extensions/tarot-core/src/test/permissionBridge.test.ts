@@ -95,4 +95,22 @@ describe('agents.permissionBridge (M7.3)', () => {
 		const result = await bridge('delete_file', { path: 'c.ts' });
 		assert.equal(result, 'deny');
 	});
+
+	it('M7.8: PermissionRequest hook returning blocked: true denies immediately without prompting', async () => {
+		const fake = makeFakeSource({ evaluateEffect: 'allow', promptResult: true });
+		const seen: Array<{ toolName: string; capability: string; target: string }> = [];
+		const result = await resolvePermissionRequest(
+			fake.source,
+			'write_file',
+			{ path: 'secrets.ts' },
+			async (toolName, capability, target) => {
+				seen.push({ toolName, capability, target });
+				return { blocked: true, reason: 'Blocked by PermissionRequest hook' };
+			},
+		);
+		assert.equal(result, 'deny');
+		assert.deepEqual(seen, [{ toolName: 'write_file', capability: 'fs_write', target: 'secrets.ts' }]);
+		assert.equal(fake.calls.evaluate.length, 0);
+		assert.equal(fake.calls.promptApproval.length, 0);
+	});
 });

@@ -9,7 +9,7 @@ import * as path from 'node:path';
 import { sanitizeSlug } from '../common/ids';
 import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { HookRunContext, runHookCommand } from './hookRunner';
-import { GitHookTrigger, HookDefinition, HookTrigger, parseHookFile } from './hookTypes';
+import { GitHookTrigger, HookConfirmConfig, HookConfirmOption, HookDefinition, HookTrigger, parseHookFile } from './hookTypes';
 
 /**
  * Snapshot of a Git repository's state used by Git/PR automation hooks (`M6.26`).
@@ -222,6 +222,80 @@ export interface HookRunSummary {
 }
 
 const EMPTY_SUMMARY: HookRunSummary = { blocked: false, contextAppend: [], agentActions: [], warnings: [] };
+
+export type ResolvedHookConfirmResult =
+	| { readonly skip: true; readonly warning?: string }
+	| { readonly skip: false; readonly confirm: HookConfirmConfig; readonly warning?: string };
+
+/**
+ * M7.8 — Resolves `hook.action.confirm` including optional `confirmCommand` whose stdout JSON
+ * (`{"skip": true}` or dynamic `{ question, options }`) overrides the static confirmation prompt.
+ * Pure against an injected `runCommand` so it is unit-testable without VS Code UI.
+ */
+export async function resolveHookConfirmConfig(
+	hook: HookDefinition,
+	context: HookRunContext,
+	runCommand: typeof runHookCommand = runHookCommand,
+): Promise<ResolvedHookConfirmResult> {
+	const staticConfirm = hook.action.confirm;
+	if (!staticConfirm) {
+		return { skip: true };
+	}
+	if (!staticConfirm.confirmCommand) {
+		return { skip: false, confirm: staticConfirm };
+	}
+
+	const outcome = await runCommand(staticConfirm.confirmCommand, context, hook.timeout);
+	if (outcome.kind === 'block') {
+		return { skip: true, warning: outcome.stderr || `confirmCommand for hook "${hook.name}" blocked execution.` };
+	}
+	if (outcome.kind === 'timeout') {
+		return { skip: false, confirm: staticConfirm, warning: `confirmCommand for hook "${hook.name}" timed out after ${hook.timeout}s.` };
+	}
+	if (outcome.kind === 'warn') {
+		return { skip: false, confirm: staticConfirm, warning: outcome.stderr || `confirmCommand for hook "${hook.name}" exited with code ${outcome.exitCode}.` };
+	}
+	if (!outcome.stdout.trim()) {
+		return { skip: false, confirm: staticConfirm };
+	}
+
+	try {
+		const parsed = JSON.parse(outcome.stdout) as Record<string, unknown>;
+		if (parsed && typeof parsed === 'object') {
+			if (parsed.skip === true) {
+				return { skip: true };
+			}
+			const question = typeof parsed.question === 'string' && parsed.question.trim().length > 0
+				? parsed.question.trim()
+				: staticConfirm.question;
+			let options: readonly HookConfirmOption[] = staticConfirm.options;
+			if (Array.isArray(parsed.options)) {
+				const dynamicOptions: HookConfirmOption[] = [];
+				for (const item of parsed.options) {
+					if (item && typeof item === 'object' && typeof (item as Record<string, unknown>).label === 'string') {
+						const rec = item as Record<string, unknown>;
+						const label = String(rec.label).trim();
+						if (label) {
+							const id = typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : `opt-${dynamicOptions.length + 1}`;
+							dynamicOptions.push({
+								id,
+								label,
+								run: typeof rec.run === 'string' && rec.run.trim() ? rec.run.trim() : undefined,
+							});
+						}
+					}
+				}
+				if (dynamicOptions.length > 0) {
+					options = dynamicOptions;
+				}
+			}
+			return { skip: false, confirm: { question, options, confirmCommand: staticConfirm.confirmCommand } };
+		}
+	} catch {
+		return { skip: false, confirm: staticConfirm, warning: `confirmCommand for hook "${hook.name}" returned non-JSON stdout; falling back to static confirm.` };
+	}
+	return { skip: false, confirm: staticConfirm };
+}
 
 /**
  * Runs every enabled, matching hook for `trigger` in a serial queue (per `AGENTS.md` §2d hook

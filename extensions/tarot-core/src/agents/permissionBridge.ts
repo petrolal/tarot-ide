@@ -6,6 +6,12 @@
 import * as vscode from 'vscode';
 import { Capability } from '../permissions/permissionTypes';
 
+export type PermissionRequestHookCallback = (
+	toolName: string,
+	capability: Capability,
+	target: string,
+) => Promise<{ readonly blocked: boolean; readonly reason?: string }>;
+
 /**
  * The slice of `TarotPermissionsService` this module needs — kept as a narrow structural
  * interface (rather than importing the concrete class) so it's unit-testable with a plain fake,
@@ -15,6 +21,8 @@ export interface PermissionDecisionSource {
 	evaluate(capability: Capability, value?: string): Promise<{ readonly effect: string; readonly reason?: string }>;
 	evaluateShellCommand(command: string): Promise<{ readonly decision: { readonly effect: string; readonly reason?: string } }>;
 	promptApproval(capability: Capability, description: string, matchPatterns: readonly string[]): Promise<boolean>;
+	/** M7.8: optional `PermissionRequest` hook runner invoked before evaluating/prompting. */
+	readonly onPermissionRequest?: PermissionRequestHookCallback;
 }
 
 /**
@@ -63,8 +71,16 @@ export async function resolvePermissionRequest(
 	permissionsService: PermissionDecisionSource,
 	toolName: string,
 	params: Record<string, unknown> | undefined,
+	onPermissionRequest?: PermissionRequestHookCallback,
 ): Promise<'allow' | 'deny'> {
 	const { capability, target } = inferCapabilityAndTarget(toolName, params);
+	const hookCallback = onPermissionRequest ?? permissionsService.onPermissionRequest;
+	if (hookCallback) {
+		const hookResult = await hookCallback(toolName, capability, target);
+		if (hookResult.blocked) {
+			return 'deny';
+		}
+	}
 	const decision = capability === 'shell'
 		? (await permissionsService.evaluateShellCommand(target)).decision
 		: await permissionsService.evaluate(capability, target);
@@ -90,6 +106,9 @@ export async function resolvePermissionRequest(
  * `acpParser.ts::resolveAcpPermissionOption`'s mode/autonomy fallback is only ever reached when
  * this dependency is omitted entirely (e.g. in the TD-42 contract tests).
  */
-export function createAcpApprovalBridge(permissionsService: PermissionDecisionSource): (toolName: string, params: Record<string, unknown> | undefined) => Promise<'allow' | 'deny' | 'ask'> {
-	return (toolName, params) => resolvePermissionRequest(permissionsService, toolName, params);
+export function createAcpApprovalBridge(
+	permissionsService: PermissionDecisionSource,
+	onPermissionRequest?: PermissionRequestHookCallback,
+): (toolName: string, params: Record<string, unknown> | undefined) => Promise<'allow' | 'deny' | 'ask'> {
+	return (toolName, params) => resolvePermissionRequest(permissionsService, toolName, params, onPermissionRequest);
 }

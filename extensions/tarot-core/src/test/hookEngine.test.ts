@@ -15,6 +15,7 @@ import {
 	KeyedHookQueue,
 	MAX_INLINE_HOOK_OUTPUT_CHARS,
 	persistLongHookOutputIfNeeded,
+	resolveHookConfirmConfig,
 	runGitEventHooks,
 	runHooksForTrigger,
 	selectHooksForGitEvent,
@@ -291,6 +292,89 @@ describe('hookEngine M6.14 (long output offload) & M6.14b (SubagentStop)', () =>
 		);
 		assert.equal(matching.contextAppend.length, 1);
 		assert.match(matching.contextAppend[0], /validated-by-hook/);
+	});
+
+	it('resolves confirmCommand JSON overrides (skip, dynamic question/options, block, fallback) (M7.8)', async () => {
+		const baseHook = makeHook({
+			name: 'stop-confirm',
+			trigger: 'Stop',
+			action: {
+				type: 'command',
+				command: 'echo fallback',
+				confirm: {
+					question: 'Static question?',
+					options: [{ id: 'run', label: 'Run', run: 'echo static' }],
+					confirmCommand: 'node check.js',
+				},
+			},
+		});
+
+		const skipped = await resolveHookConfirmConfig(
+			baseHook,
+			{ cwd: '/ws', hook_event_name: 'Stop' },
+			async () => ({ kind: 'ok', stdout: JSON.stringify({ skip: true }) }),
+		);
+		assert.equal(skipped.skip, true);
+
+		const dynamic = await resolveHookConfirmConfig(
+			baseHook,
+			{ cwd: '/ws', hook_event_name: 'Stop' },
+			async () => ({
+				kind: 'ok',
+				stdout: JSON.stringify({ question: 'Dynamic deploy?', options: [{ id: 'deploy', label: 'Deploy now', run: 'pnpm deploy' }] }),
+			}),
+		);
+		assert.equal(dynamic.skip, false);
+		if (!dynamic.skip) {
+			assert.equal(dynamic.confirm.question, 'Dynamic deploy?');
+			assert.deepEqual(dynamic.confirm.options, [{ id: 'deploy', label: 'Deploy now', run: 'pnpm deploy' }]);
+		}
+
+		const blocked = await resolveHookConfirmConfig(
+			baseHook,
+			{ cwd: '/ws', hook_event_name: 'Stop' },
+			async () => ({ kind: 'block', stdout: '', stderr: 'blocked by policy' }),
+		);
+		assert.equal(blocked.skip, true);
+
+		const badJson = await resolveHookConfirmConfig(
+			baseHook,
+			{ cwd: '/ws', hook_event_name: 'Stop' },
+			async () => ({ kind: 'ok', stdout: 'not-json' }),
+		);
+		assert.equal(badJson.skip, false);
+		if (!badJson.skip) {
+			assert.equal(badJson.confirm.question, 'Static question?');
+			assert.ok(badJson.warning);
+		}
+	});
+
+	it('executes SessionStart, SessionEnd, and PermissionRequest hooks through runHooksForTrigger (M7.8)', async () => {
+		const hooks = [
+			makeHook({ name: 'on-start', trigger: 'SessionStart', action: { type: 'command', command: 'echo started' } }),
+			makeHook({ name: 'on-end', trigger: 'SessionEnd', action: { type: 'command', command: 'echo ended' } }),
+			makeHook({ name: 'perm-guard', trigger: 'PermissionRequest', matcher: '^write_', action: { type: 'command', command: 'exit 2' } }),
+		];
+
+		const start = await runHooksForTrigger(hooks, 'SessionStart', { cwd: '/ws', session_id: 's1' }, {
+			runCommand: async () => ({ kind: 'ok', stdout: 'env=staging' }),
+		});
+		assert.equal(start.blocked, false);
+		assert.match(start.contextAppend[0], /env=staging/);
+
+		let endCalled = false;
+		const end = await runHooksForTrigger(hooks, 'SessionEnd', { cwd: '/ws', session_id: 's1' }, {
+			runCommand: async () => { endCalled = true; return { kind: 'ok', stdout: '' }; },
+		});
+		assert.equal(end.blocked, false);
+		assert.equal(endCalled, true);
+
+		const permBlocked = await runHooksForTrigger(hooks, 'PermissionRequest', { cwd: '/ws', tool_name: 'write_file' }, {
+			matchInput: 'write_file',
+			runCommand: async () => ({ kind: 'block', stdout: '', stderr: 'Blocked by org hook' }),
+		});
+		assert.equal(permBlocked.blocked, true);
+		assert.match(permBlocked.blockReason ?? '', /Blocked by org hook/);
 	});
 });
 
