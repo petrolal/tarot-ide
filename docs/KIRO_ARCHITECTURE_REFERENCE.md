@@ -237,7 +237,7 @@ Varredura item a item da Seção 4 (§4.1–§4.8) contra a implementação real
 | **Hooks `SessionStart`, `SessionEnd`, `PermissionRequest` + `confirm`/`confirmCommand` em runtime** | `hooks/hookEngine.ts::resolveHookConfirmConfig`, `agents/permissionBridge.ts`, `views/agentPanelView.ts`, `extension.ts` (`M7.8`) | ✅ Coberto |
 | Steering (`product.md`/`tech.md`/`structure.md`, 4 modos, `fileMatchPattern` array, `#[[file:...]]`, `AGENTS.md` raiz/global/subdirs, `/comandos`) | `steering/steeringService.ts`, `commands/slashCommandRegistry.ts` | ✅ Coberto |
 | Custom Agents (`.tarot/agents/*.{json,md}`: `tools`, `excludedTools`, `includeMcpJson`, `includePowers`, `resources`, `prompt`, `model`) + Sub-agentes DAG + review loops | `agents/customAgentService.ts`, `agents/subagentManager.ts`, `views/turnContextBuilder.ts`, `views/subagentsPanel.ts` | ✅ Coberto |
-| **Custom Agent `permissions` aplicadas no escopo `'agent'` em runtime** | Parseado em `agents/customAgentService.ts` e escopo reservado em `permissionTypes.ts`, mas não injetado em `TarotPermissionsService` | ⚠️ Lacuna → **M7.10** |
+| **Custom Agent `permissions` aplicadas no escopo `'agent'` em runtime** | `permissions/policyEngine.ts::buildAgentScopeRules`, `permissions/permissionsService.ts::setActiveAgentPermissions`, `views/agentPanelView.ts` (`M7.10`) | ✅ Coberto |
 | Skills (*Agent Skills*, progressive disclosure, `/nome`, `$skill`) & Powers (≥ 20 curados offline, Git import, `doctor`) | `skills/skillsService.ts`, `powers/powersService.ts`, `powers/powersDoctor.ts` (`M7.4`) | ✅ Coberto |
 | Permissões (`permissions.yaml` fora do repo, 6 escopos, presets, shell parser, invariantes, pré-escrita ACP/`claude` + fallback advisory, headless `ask` = `deny`) | `permissions/policyEngine.ts`, `permissions/permissionsService.ts`, `agents/permissionBridge.ts`, `agents/claudePermissionPromptServer.ts` (`M7.3`) | ✅ Coberto |
 
@@ -251,5 +251,5 @@ Varredura item a item da Seção 4 (§4.1–§4.8) contra a implementação real
 | Pre-PR Review (BYOA), Evidence Summary, Audit / Prune Steering, Crew (Fase 5) | `review/prReviewAgent.ts`, `specs/evidenceSummary.ts`, `steering/lessonsService.ts`, `crew/*` | ✅ Coberto |
 | Modelos gerenciados em nuvem / billing / sandboxes cloud | Explicitamente fora de escopo (arquitetura BYOA CLI-first) | ➖ Fora de escopo |
 
-**Resumo da Auditoria M7.7**: 3 lacunas reais de wiring em runtime identificadas e convertidas nos novos marcos **`M7.8`**, **`M7.9`** e **`M7.10`** — zero lacuna sem marco.
+**Resumo da Auditoria M7.7**: 3 lacunas reais de wiring em runtime identificadas, convertidas nos marcos **`M7.8`**, **`M7.9`** e **`M7.10`** e **100% implementadas e testadas em 2026-12-09** — zero lacuna de paridade pendente.
 

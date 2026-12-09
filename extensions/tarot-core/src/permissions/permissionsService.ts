@@ -73,6 +73,8 @@ export class TarotPermissionsService implements vscode.Disposable {
 
 	private scopesCache: readonly PermissionScope[] | undefined;
 	private sessionRules: PermissionRule[] = [];
+	private activeAgentRules: readonly PermissionRule[] = [];
+	private activeAgentSourceFile: string | undefined;
 	private workspaceWatcherDisposables: vscode.Disposable[] = [];
 	private watchedWorkspacePath: string | undefined;
 	/** Last reported errors per `permissions.yaml` path, so a toast only reappears when the errors actually change (e.g. the user fixed one typo but another rule is still malformed), not on every reload of an already-known-bad file. */
@@ -106,6 +108,16 @@ export class TarotPermissionsService implements vscode.Disposable {
 	invalidate(): void {
 		this.scopesCache = undefined;
 		this.changeEmitter.fire();
+	}
+
+	/**
+	 * M7.10 — Installs the active Custom Agent profile's effective rules into the `'agent'` scope.
+	 * Pass an empty array to clear agent-scoped restrictions when returning to the default profile.
+	 */
+	setActiveAgentPermissions(rules: readonly PermissionRule[], sourceFile?: string): void {
+		this.activeAgentRules = [...rules];
+		this.activeAgentSourceFile = sourceFile;
+		this.invalidate();
 	}
 
 	private watchWorkspacePermissionsFile(workspacePath: string): void {
@@ -176,6 +188,10 @@ export class TarotPermissionsService implements vscode.Disposable {
 			const workspaceFile = await loadPermissionsFile(workspacePath);
 			this.reportLoadErrors(workspacePath, workspaceFile.errors);
 			scopes.push({ id: 'workspace', rules: workspaceFile.rules, sourceFile: workspacePath });
+		}
+
+		if (this.activeAgentRules.length > 0 && !this.isSafeModeActive()) {
+			scopes.push({ id: 'agent', rules: this.activeAgentRules, sourceFile: this.activeAgentSourceFile });
 		}
 
 		scopes.push({ id: 'session', rules: this.sessionRules });

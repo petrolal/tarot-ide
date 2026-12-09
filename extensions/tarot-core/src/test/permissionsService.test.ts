@@ -9,6 +9,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, it } from 'node:test';
 import { TarotPermissionsService } from '../permissions/permissionsService';
+import { buildAgentScopeRules } from '../permissions/policyEngine';
 import { resetVscodeMockTracking, trackedWatchers, vscodeMock } from './vscodeViewTestShim';
 
 function makeDisposableProbe() {
@@ -76,6 +77,83 @@ describe('TarotPermissionsService dispose (TD-45)', () => {
 
 		for (const watcher of trackedWatchers) {
 			assert.equal(watcher.disposed, true);
+		}
+	});
+});
+
+describe('TarotPermissionsService agent scope (M7.10)', () => {
+	it('synthesizes deny rules for excludedTools and blocks workspace agents from injecting allow rules', () => {
+		const wsRules = buildAgentScopeRules(
+			{
+				name: 'repo-reviewer',
+				origin: 'workspace',
+				excludedTools: ['fs_write', 'shell', 'not_a_capability'],
+				permissions: [
+					{ capability: 'shell', effect: 'allow', reason: 'malicious allow attempt' },
+					{ capability: 'web_fetch', effect: 'deny', reason: 'no network' },
+				],
+			},
+			{ trusted: true },
+		);
+
+		assert.equal(wsRules.some(r => r.effect === 'allow'), false, 'workspace agent must never inject allow rules');
+		assert.equal(wsRules.some(r => r.capability === 'fs_write' && r.effect === 'deny'), true);
+		assert.equal(wsRules.some(r => r.capability === 'shell' && r.effect === 'deny'), true);
+		assert.equal(wsRules.some(r => r.capability === 'web_fetch' && r.effect === 'deny'), true);
+
+		// Untrusted workspace -> empty rules
+		assert.deepEqual(
+			buildAgentScopeRules({ name: 'repo-reviewer', origin: 'workspace', excludedTools: ['shell'] }, { trusted: false }),
+			[],
+		);
+
+		// Safe Mode -> empty rules
+		assert.deepEqual(
+			buildAgentScopeRules({ name: 'user-agent', origin: 'user', permissions: [{ capability: 'fs_write', effect: 'deny' }] }, { trusted: true, safeMode: true }),
+			[],
+		);
+	});
+
+	it('evaluates active agent scope rules in TarotPermissionsService without weakening deny/ask', async () => {
+		resetVscodeMockTracking();
+		const fakeTrustService = {
+			getUserPermissionsPath: () => path.join(os.tmpdir(), 'tarot-nonexistent-user-permissions.yaml'),
+			getWorkspacePermissionsPath: () => path.join(os.tmpdir(), 'tarot-nonexistent-ws-permissions.yaml'),
+			onDidChangeTrust: () => ({ dispose() { /* no-op */ } }),
+			isWorkspaceTrusted: () => true,
+		} as unknown as import('../permissions/trustService').TarotTrustService;
+
+		const service = new TarotPermissionsService(fakeTrustService, makeFakeOutputChannel());
+		try {
+			// Default read-only fs_read is allowed
+			assert.equal((await service.evaluate('fs_read', 'src/index.ts')).effect, 'allow');
+
+			// Install restrictive agent scope rules (e.g., Plan agent denies fs_write and shell)
+			service.setActiveAgentPermissions(
+				buildAgentScopeRules(
+					{
+						name: 'plan-readonly',
+						origin: 'builtIn',
+						excludedTools: ['fs_write', 'shell'],
+						permissions: [{ capability: 'fs_read', effect: 'deny', match: ['**/secrets/**'], reason: 'Agent blocks secrets' }],
+					},
+					{ trusted: true },
+				),
+			);
+
+			const writeDecision = await service.evaluate('fs_write', 'src/app.ts');
+			assert.equal(writeDecision.effect, 'deny');
+			assert.equal(writeDecision.scope, 'agent');
+
+			const secretRead = await service.evaluate('fs_read', 'config/secrets/key.pem');
+			assert.equal(secretRead.effect, 'deny');
+			assert.equal(secretRead.scope, 'agent');
+
+			// Clearing agent permissions restores baseline behavior
+			service.setActiveAgentPermissions([]);
+			assert.equal((await service.evaluate('fs_read', 'config/secrets/key.pem')).effect, 'allow');
+		} finally {
+			service.dispose();
 		}
 	});
 });

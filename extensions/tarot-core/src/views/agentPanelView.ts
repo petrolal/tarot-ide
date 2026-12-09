@@ -53,6 +53,7 @@ import { runHookCommand } from '../hooks/hookRunner';
 import { HookDefinition } from '../hooks/hookTypes';
 import { McpDeferredOAuthManager, TarotMcpConfigService } from '../mcp/mcpConfigService';
 import { TarotPermissionsService } from '../permissions/permissionsService';
+import { buildAgentScopeRules } from '../permissions/policyEngine';
 import { describeAdvisoryTranslation, getEnforcementKind } from '../permissions/policyEngine';
 import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { TarotPowersService } from '../powers/powersService';
@@ -331,6 +332,20 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	 */
 	private resetActiveProfileForMode(mode: AgentMode): void {
 		this.activeProfileId = mode === 'vibe' ? 'default' : mode;
+		this.syncActiveAgentPermissions();
+	}
+
+	/** M7.10 — Keeps `permissionsService`'s `'agent'` scope aligned with `activeProfileId`. */
+	private syncActiveAgentPermissions(): void {
+		if (typeof this.permissionsService.setActiveAgentPermissions !== 'function') {
+			return;
+		}
+		const activeProfile = this.agentProfiles.find(p => p.id === this.activeProfileId);
+		const rules = buildAgentScopeRules(activeProfile, {
+			trusted: vscode.workspace.isTrusted,
+			safeMode: isTarotSafeModeActive(),
+		});
+		this.permissionsService.setActiveAgentPermissions(rules, activeProfile?.sourceFile);
 	}
 
 	async setMode(mode: AgentMode): Promise<void> {
@@ -1508,6 +1523,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			return;
 		}
 		this.activeProfileId = profile.id;
+		this.syncActiveAgentPermissions();
 		if (profile.id === 'default') {
 			this.mode = 'vibe';
 		} else if (profile.id === 'spec') {
@@ -1839,6 +1855,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			this.postMessage({ type: 'streamStart', agentId, agentName: adapter.displayName, sessionId: session.id });
 
 			const activeProfile = this.agentProfiles.find(p => p.id === this.activeProfileId);
+			this.syncActiveAgentPermissions();
 			let appliedSteering: readonly string[] = [];
 			let accumulatedText = '';
 			let accumulatedThought = '';

@@ -5,7 +5,7 @@
 
 import * as path from 'node:path';
 import { parseShellCommand, ShellSegment } from './shellParser';
-import { Capability, Effect, effectIsMoreRestrictive, PermissionRule, PermissionScope, ruleAppliesTo } from './permissionTypes';
+import { CAPABILITIES, Capability, Effect, effectIsMoreRestrictive, PermissionRule, PermissionScope, ruleAppliesTo } from './permissionTypes';
 
 /**
  * Fixed, non-overridable rules (AGENTS.md §2d / MIGRATION_PLAN.md M3.8a invariants): the agent
@@ -320,4 +320,57 @@ export function getEnforcementKind(actorId: string): EnforcementKind {
 
 export function describeAdvisoryTranslation(agentId: string): string | undefined {
 	return AGENT_FLAG_TRANSLATION[agentId];
+}
+
+export interface AgentProfilePermissionInput {
+	readonly name: string;
+	readonly origin: 'builtIn' | 'user' | 'workspace';
+	readonly excludedTools?: readonly string[];
+	readonly permissions?: readonly PermissionRule[];
+}
+
+/**
+ * M7.10 — Builds the effective rules placed in the `'agent'` permission scope for an active
+ * Custom Agent profile.
+ *
+ * Security invariant (AGENTS.md §2d):
+ * - Untrusted workspace or Safe Mode -> returns `[]`.
+ * - Workspace-scoped agents (`.tarot/agents/*` committed inside a repo) may ONLY **restrict**
+ *   permissions (`deny` / `ask`); any `allow` rule declared inside a repo agent file is stripped
+ *   so a cloned repository can never escalate privileges.
+ * - Valid capabilities listed in `excludedTools` (e.g. `['fs_write', 'shell']` on `plan`) are
+ *   synthesized into explicit `deny` rules.
+ */
+export function buildAgentScopeRules(
+	profile: AgentProfilePermissionInput | undefined,
+	options: { readonly trusted: boolean; readonly safeMode?: boolean },
+): readonly PermissionRule[] {
+	if (!profile || options.safeMode) {
+		return [];
+	}
+	if (profile.origin === 'workspace' && !options.trusted) {
+		return [];
+	}
+
+	const rules: PermissionRule[] = [];
+	const capabilitySet = new Set<string>(CAPABILITIES);
+	for (const tool of profile.excludedTools ?? []) {
+		if (capabilitySet.has(tool)) {
+			rules.push({
+				capability: tool as Capability,
+				effect: 'deny',
+				reason: `Excluded by custom agent profile "${profile.name}".`,
+			});
+		}
+	}
+
+	for (const rule of profile.permissions ?? []) {
+		if (profile.origin === 'workspace' && rule.effect === 'allow') {
+			// Repo-committed agent files can only tighten permissions, never grant `allow`.
+			continue;
+		}
+		rules.push(rule);
+	}
+
+	return rules;
 }
