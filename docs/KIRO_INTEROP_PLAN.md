@@ -1,6 +1,8 @@
 # Tarot IDE — Plano de Interoperabilidade Total com Kiro IDE & Kiro CLI
 
-> **Objetivo**: Tornar o **Tarot IDE** 100% interoperável (*drop-in*) com repositórios e ambientes que utilizam o **Kiro IDE** (`.kiro/` e `~/.kiro/`), o **Kiro CLI** (`kiro-cli acp`) e os padrões abertos adotados pelo ecossistema (**Agent Plugins** `agent-plugins.org`, **Agent Skills** `agentskills.io`, **MCP** e **ACP**), preservando integralmente as invariantes do Tarot (`AGENTS.md` §2: *Extension-First*, BYOA local, *Workspace Trust*, permissões fora do repositório, `shell: false`, CSP estrita e zero telemetria/nuvem).
+> **Objetivo**: Tornar o **Tarot IDE** 100% interoperável (*drop-in*) com repositórios e ambientes que utilizam o **Kiro IDE** (`.kiro/` e `~/.kiro/`), o **Kiro CLI** (`kiro-cli acp`) e os padrões abertos adotados pelo ecossistema (**Agent Plugins** `agent-plugins.org`, **Agent Skills** `agentskills.io`, **MCP** e **ACP**), preservando integralmente as invariantes do Tarot (`AGENTS.md` §2: *Extension-First*, **100% BYOA sobre os CLIs de IA instalados na máquina**, *Workspace Trust*, permissões fora do repositório, `shell: false`, CSP estrita e zero telemetria/nuvem).
+>
+> **Regra Inegociável (BYOA — Local AI CLI First)**: O Tarot IDE **sempre** executa IA exclusivamente através dos CLIs já instalados na máquina do usuário (`claude`, `codex`, `agy`, ou agentes ACP opcionais como `kiro-cli`, `opencode`, `goose`). Nenhum item deste plano pode chamar APIs de LLM diretamente, exigir chaves de API gerenciadas pelo Tarot ou exigir `kiro-cli` instalado: **todo artefato `.kiro/` deve funcionar sobre qualquer CLI local configurado na máquina**.
 >
 > **Referência base**: [`KIRO_ARCHITECTURE_REFERENCE.md`](./KIRO_ARCHITECTURE_REFERENCE.md) · [`STABILITY_CHECKLIST.md`](./STABILITY_CHECKLIST.md) · Pesquisa direta em `kiro.dev/docs` (2026-12-09).
 >
@@ -61,9 +63,9 @@ Correções pontuais nos parsers do Tarot para aceitar 100% dos arquivos reais g
 
 ---
 
-### Camada 3 — Interoperabilidade Profunda com `kiro-cli acp`
+### Camada 3 — Interoperabilidade Profunda com `kiro-cli acp` *(opcional — quando `kiro-cli` estiver instalado na máquina)*
 
-Evoluções no adaptador universal ACP (`agents/adapters/acpAdapter.ts` e `acpParser.ts`):
+Evoluções no adaptador universal ACP (`agents/adapters/acpAdapter.ts` e `acpParser.ts`). `kiro-cli` permanece apenas **um CLI opcional** no pool BYOA (igual a `claude`, `codex`, `agy`, `opencode`, `goose`) — nenhuma outra camada depende dele:
 
 1. **Persistência de sessão (`loadSession: true`)**: detectar `agentCapabilities.loadSession` no handshake `initialize` e reutilizar `session/load` entre turnos quando suportado.
 2. **Anexos de imagem nativos (`promptCapabilities.image: true`)**: encaminhar anexos `#image` como blocos nativos de conteúdo no payload `session/prompt` quando o servidor ACP anunciar suporte.
@@ -84,30 +86,32 @@ Evoluções no adaptador universal ACP (`agents/adapters/acpAdapter.ts` e `acpPa
 
 Itens adicionais identificados na 2ª rodada de pesquisa sobre `kiro.dev/docs` e as especificações abertas `agent-plugins.org` 1.0/1.1 e `agentskills.io`:
 
-1. **Enforcement real de `.kiroignore` & `.tarotignore` (Privacidade de Contexto)**:
+1. **Enforcement real de `.kiroignore` & `.tarotignore` (Privacidade de Contexto — BYOA)**:
    - Hoje `permissions/policyEngine.ts` apenas protege `.tarotignore` contra escrita, mas **nenhum provedor de contexto ainda lê `.tarotignore` ou `.kiroignore`** (nem os equivalentes globais `~/.tarot/settings/tarotignore` e `~/.kiro/settings/kiroignore`).
-   - Implementar um matcher de ignore compartilhado para filtrar arquivos privados/segredos de `#Codebase`, `#File`, `#Folder`, `#Git Diff`, chip de arquivo ativo (`activeFileContext.ts`) e avaliações de `fs_read`, além de incluir `**/.kiroignore` e `**/.kiro/settings/**` em `TAROT_INVARIANT_RULES`.
+   - Implementar um matcher de ignore compartilhado com separação honesta **enforced vs. advisory**: *enforced* nos provedores de contexto do Tarot (`#Codebase`, `#File`, `#Folder`, `#Git Diff`, chip de arquivo ativo) e na ponte de permissão (`permissionBridge.ts` para `claude` Supervised + ACP); *advisory* via instrução explícita no `systemContext` para leituras internas de CLIs sem ponte (`codex`, `agy`), além de incluir `**/.kiroignore` e `**/.kiro/settings/**` em `TAROT_INVARIANT_RULES`.
 2. **MCP `disabledTools`, `streamable-http` e Tokens `${PLUGIN_ROOT}` / `${PLUGIN_DATA}`**:
    - `mcpConfigService.ts` já suporta `autoApprove` e `disabled`, mas ainda **não suporta `disabledTools`** (bloqueio granular de ferramentas perigosas como `delete_repository` ou `force_push` sem desativar o servidor MCP inteiro).
-   - Adicionar suporte explícito ao transporte `"type": "streamable-http"` e resolução confinada de `${PLUGIN_ROOT}` e `${PLUGIN_DATA}` (confinado ao diretório do plugin e `~/.tarot/plugin-data/<id>`), garantindo compatibilidade plena com plugins `agent-plugins.org` 1.0/1.1 (Kiro, Cursor, Copilot, OpenAI, Google).
+   - Adicionar suporte explícito ao transporte `"type": "streamable-http"` e resolução confinada de `${PLUGIN_ROOT}` e `${PLUGIN_DATA}` (confinado ao diretório do plugin e `~/.tarot/plugin-data/<id>`), repassando configuração e restrições (`--disallowedTools` no `claude`, `mcpServers` no ACP, `permissionBridge.ts` e contexto para demais CLIs locais) sem jamais rodar um loop de LLM próprio na IDE.
 3. **Compatibilidade & Migração de Agentes Legados Kiro 2.x (`toolsSettings` / `allowedTools` / `toolAliases`)**:
    - Repositórios antigos do Kiro CLI 2.x ainda usam `toolsSettings` (`allowedPaths`/`deniedPaths`), `allowedTools` e `toolAliases` em `.kiro/agents/*.json`.
-   - Adicionar normalizador em leitura (convertendo `deniedPaths` em regras `deny` de `fs_read`/`fs_write`) e comando `/upgrade-agent` para migrar agentes legados para `permissions.rules` preservando a invariante `M7.10` (nunca conceder `allow` vindo de arquivo do repositório).
+   - Adicionar normalizador determinístico em leitura (convertendo `deniedPaths` em regras `deny` de `fs_read`/`fs_write`) e comando `/upgrade-agent` (migração determinística de schema, sem chamadas externas de LLM) preservando a invariante `M7.10` (nunca conceder `allow` vindo de arquivo do repositório).
 4. **Expansão de Globs em `resources` e Ponte `knowledge://`**:
    - Expandir globs confinados ao `workspaceRoot` em `turnContextBuilder.ts` (`file://.kiro/steering/**/*.md`, `skill://.kiro/skills/**/SKILL.md`) em vez de aceitar apenas caminhos literais.
-   - Conectar o esquema `knowledge://` à Knowledge Library local do Tarot Crew (`crew/crewService.ts`), mantendo busca 100% local.
+   - Conectar o esquema `knowledge://` à Knowledge Library local do Tarot Crew (`crew/crewService.ts`), injetando os trechos recuperados no prompt enviado ao CLI de IA ativo na máquina.
 5. **Sandbox Local via OS no Linux (`bwrap` / Bubblewrap — Opt-in)**:
    - O Kiro usa isolamento em nível de SO (`bwrap` no Linux, `sandbox-exec` no macOS) controlado por `sandbox.required`, `sandbox.fs_mode` e `sandbox.network_mode`.
-   - Como o Linux é o alvo **Stable** do Tarot e `permissionTypes.ts` já declara a capability `sandbox_network`, um wrapper opt-in com `bwrap` (`shell: false`) para comandos de hooks, watch handlers e servidores MCP `stdio` transforma restrições de filesystem e rede em isolamento real pelo kernel.
-6. **Memória Local Cross-Session (`/memory`)**:
+   - Como o Linux é o alvo **Stable** do Tarot e `permissionTypes.ts` já declara a capability `sandbox_network`, um wrapper opt-in com `bwrap` (`shell: false`) para comandos de hooks, watch handlers e servidores MCP `stdio` transforma restrições de filesystem e rede em isolamento real pelo kernel (sem interferir na autenticação/execução dos CLIs `claude`/`codex`/`agy` da máquina).
+6. **Memória Local Cross-Session (`/memory` — BYOA)**:
    - O Kiro IDE passou a separar **Memory** (convenções aprendidas, achados de debug e preferências com controle de recall) do Steering estático.
-   - Unificar `lessonsService.ts` em um store Markdown 100% local e auditável (`.tarot/memory/` + `~/.tarot/memory/`, zero nuvem) com comando `/memory` e controle opt-in de recall.
+   - Unificar `lessonsService.ts` em um store Markdown 100% local e auditável (`.tarot/memory/` + `~/.tarot/memory/`, zero nuvem) injetado no `systemContext` de **qualquer CLI local instalado na máquina** (`claude`, `codex`, `agy`, ACP), com captura explícita (`/memory`, botão *Save rule*) ou via o próprio CLI local ativo — nunca via API de LLM direta.
 
 ---
 
-## 3. Fora de Escopo (Invariantes `AGENTS.md` §2c)
+## 3. Fora de Escopo (Invariantes `AGENTS.md` §2c & BYOA)
 
 Permanecem explicitamente **fora de escopo**:
+- Chamadas diretas a APIs de LLM / provedores em nuvem dentro da extensão (toda inferência continua passando exclusivamente pelos CLIs de IA instalados na máquina do usuário).
+- Dependência obrigatória de `kiro-cli` para usar artefatos `.kiro/` (tudo em `.kiro/` deve funcionar com `claude`, `codex`, `agy` ou qualquer agente ACP).
 - Login em conta cloud Kiro / AWS Builder ID / sincronização de memória em nuvem entre dispositivos.
 - Políticas centralizadas AWS IAM Identity Center / Enterprise Console.
 - Billing, créditos e modelos gerenciados em nuvem (o Tarot permanece 100% local e BYOA).
@@ -163,4 +167,5 @@ Permanecem explicitamente **fora de escopo**:
 3. Nenhuma violação de `AGENTS.md` §2 (`! rg -n "innerHTML|shell:\s*true" extensions/tarot-core/src extensions/tarot-core/media extensions/tarot-core/bin`).
 4. Workspace não confiável (`trusted = false`) e Safe Mode **nunca** leem nem executam nada de `.kiro/`.
 5. Agentes de `.kiro/agents/` nunca podem injetar regras `allow` (apenas `deny`/`ask`).
-6. Arquivos cobertos por `.tarotignore` / `.kiroignore` nunca vazam para contexto de prompt nem são sobrescritos por agentes.
+6. Arquivos cobertos por `.tarotignore` / `.kiroignore` nunca vazam para contexto de prompt montado pelo Tarot nem são sobrescritos por agentes.
+7. **Invariante BYOA preservada**: nenhuma funcionalidade introduz chamadas diretas a SDKs/APIs de LLM nem exige `kiro-cli` — todos os artefatos `.kiro/` funcionam sobre `claude`, `codex`, `agy` ou qualquer agente ACP instalado na máquina.
