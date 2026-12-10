@@ -5,6 +5,7 @@
 
 import * as vscode from 'vscode';
 import { AgentId, CustomAgentConfig } from '../agents/types';
+import { LinuxSandboxConfig, SandboxFsMode, SandboxNetworkMode } from '../permissions/sandboxRunner';
 
 export interface TarotAgentPathsConfig {
 	readonly claude: string;
@@ -25,6 +26,7 @@ export interface TarotConfig {
 	readonly useWorkflows: UseWorkflowsPolicy;
 	readonly externalToolsInteropEnabled: boolean;
 	readonly approvedMcpEnvVars: readonly string[];
+	readonly sandbox: LinuxSandboxConfig;
 }
 
 /** Local Fill-in-the-Middle backend for Tab Autocomplete (`M6.22`). */
@@ -60,6 +62,12 @@ export function getTarotConfig(): TarotConfig {
 		approvedMcpEnvVars: (cfg.get<readonly string[]>('mcp.approvedEnvVars', []) ?? [])
 			.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
 			.map(v => v.trim()),
+		sandbox: {
+			enabled: cfg.get<boolean>('sandbox.enabled', false),
+			required: cfg.get<boolean>('sandbox.required', false),
+			fsMode: cfg.get<SandboxFsMode>('sandbox.fsMode', 'workspace-write'),
+			networkMode: cfg.get<SandboxNetworkMode>('sandbox.networkMode', 'none'),
+		},
 	};
 }
 

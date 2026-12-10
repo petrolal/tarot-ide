@@ -5,6 +5,7 @@
 
 import { spawn } from 'node:child_process';
 import { execSimple, resolveBinaryPath } from '../agents/processRunner';
+import { buildBwrapSpawnSpec } from '../permissions/sandboxRunner';
 import { WatchOutcomeKind, WorkflowWatchNode } from './workflowTypes';
 
 export interface WatchPollResult {
@@ -35,13 +36,17 @@ export async function runCommandWatchPoll(
 	const isWin = process.platform === 'win32';
 	const bin = isWin ? (process.env.ComSpec || 'cmd.exe') : '/bin/sh';
 	const args = isWin ? ['/d', '/s', '/c', command] : ['-c', command];
+	const wrapped = buildBwrapSpawnSpec(bin, args, { cwd: ctx.workspacePath });
+	if (wrapped.blocked) {
+		return { outcome: 'idle', cursor: ctx.cursor, error: wrapped.reason };
+	}
 
 	const MAX_WATCH_BUFFER = 2 * 1024 * 1024;
 	const appendWatchCapped = (cur: string, chunk: string) =>
 		cur.length >= MAX_WATCH_BUFFER ? cur : cur + chunk.slice(0, MAX_WATCH_BUFFER - cur.length);
 
 	return new Promise<WatchPollResult>(resolve => {
-		const child = spawn(bin, args, {
+		const child = spawn(wrapped.bin, [...wrapped.args], {
 			cwd: ctx.workspacePath,
 			shell: false,
 			detached: !isWin,

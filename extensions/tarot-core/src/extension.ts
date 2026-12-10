@@ -87,6 +87,7 @@ import {
 import { TarotPermissionsService } from './permissions/permissionsService';
 import { createAcpApprovalBridge, PermissionDecisionSource, PermissionRequestHookCallback } from './agents/permissionBridge';
 import { SAFE_MODE_ENV_VAR, setTarotSafeModeController, TarotSafeModeController } from './permissions/safeMode';
+import { buildBwrapSpawnSpec, DEFAULT_LINUX_SANDBOX_CONFIG, setLinuxSandboxConfig } from './permissions/sandboxRunner';
 import { TarotTrustService } from './permissions/trustService';
 import { TarotPowersService } from './powers/powersService';
 import { TarotScheduleService } from './schedule/scheduleService';
@@ -248,9 +249,10 @@ export function activate(context: vscode.ExtensionContext): void {
 		outputChannel.appendLine(`[SafeMode] Booted in Safe Mode (source=${safeModeController.getState().source}). AGENTS.md, Steering, Hooks, MCP, and Skills are disabled.`);
 	}
 
-	// KI-01 & KI-22: Sync `tarot.interop.externalTools.enabled` and `tarot.mcp.approvedEnvVars` mirrors for pure discovery services.
+	// KI-01, KI-19 & KI-22: Sync pure config mirrors for external interop, MCP env allowlist, and Linux OS sandbox.
 	setKiroInteropEnabled(getTarotConfig().externalToolsInteropEnabled);
 	setApprovedMcpEnvVars(getTarotConfig().approvedMcpEnvVars);
+	setLinuxSandboxConfig(getTarotConfig().sandbox);
 	context.subscriptions.push(
 		vscode.workspace.onDidChangeConfiguration(e => {
 			if (e.affectsConfiguration('tarot.interop.externalTools.enabled')) {
@@ -259,10 +261,14 @@ export function activate(context: vscode.ExtensionContext): void {
 			if (e.affectsConfiguration('tarot.mcp.approvedEnvVars')) {
 				setApprovedMcpEnvVars(getTarotConfig().approvedMcpEnvVars);
 			}
+			if (e.affectsConfiguration('tarot.sandbox')) {
+				setLinuxSandboxConfig(getTarotConfig().sandbox);
+			}
 		}),
 		new vscode.Disposable(() => {
 			setKiroInteropEnabled(true);
 			setApprovedMcpEnvVars([]);
+			setLinuxSandboxConfig(DEFAULT_LINUX_SANDBOX_CONFIG);
 		}),
 	);
 
@@ -326,13 +332,23 @@ export function activate(context: vscode.ExtensionContext): void {
 			// M6.28: Exclude OAuth servers still awaiting sign-in so they never block ready MCPs.
 			const { ready } = partitionReadyAndPendingMcpServers(servers, s => mcpOAuthManager.getStatus(s));
 			const acpServers: Record<string, unknown>[] = [];
+			const sandboxNetworkDecision = await permissionsService.evaluate('sandbox_network', cwd).catch(() => ({ effect: 'ask' }));
+			const allowSandboxNet = sandboxNetworkDecision.effect === 'allow';
 			for (const s of ready) {
 				if (s.transport === 'stdio' && s.command) {
 					const envExpanded = expandApprovedMcpEnvVars(s.env);
+					const wrapped = buildBwrapSpawnSpec(s.command, s.args ?? [], {
+						cwd,
+						allowNetwork: allowSandboxNet,
+					});
+					if (wrapped.blocked) {
+						outputChannel?.appendLine(`[Sandbox] Skipping MCP server "${s.name}": ${wrapped.reason}`);
+						continue;
+					}
 					acpServers.push({
 						name: s.name,
-						command: s.command,
-						args: s.args ?? [],
+						command: wrapped.bin,
+						args: [...wrapped.args],
 						env: Object.entries(envExpanded.resolved).map(([name, value]) => ({ name, value })),
 						...(s.timeoutMs ? { timeout: s.timeoutMs } : {}),
 					});

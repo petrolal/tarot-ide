@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as cp from 'node:child_process';
+import { buildBwrapSpawnSpec } from '../permissions/sandboxRunner';
 
 export interface HookRunContext {
 	readonly hook_event_name: string;
@@ -90,8 +91,13 @@ export function runHookCommand(command: string, context: HookRunContext, timeout
 		const expandedCommand = expandHookCommandTemplate(command, context, isWindows);
 		const shellBin = isWindows ? (process.env.ComSpec || 'cmd.exe') : '/bin/sh';
 		const shellArgs = isWindows ? ['/d', '/s', '/c', expandedCommand] : ['-c', expandedCommand];
+		const wrapped = buildBwrapSpawnSpec(shellBin, shellArgs, { cwd: context.cwd });
+		if (wrapped.blocked) {
+			resolve({ kind: 'block', stderr: wrapped.reason });
+			return;
+		}
 
-		const child = cp.spawn(shellBin, shellArgs, {
+		const child = cp.spawn(wrapped.bin, [...wrapped.args], {
 			cwd: context.cwd,
 			shell: false,
 			detached: !isWindows,

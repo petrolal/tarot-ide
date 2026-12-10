@@ -809,6 +809,34 @@
           "default": [],
           "description": "%config.mcp.approvedEnvVars.description%"
         },
+        "tarot.sandbox.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "%config.sandbox.enabled.description%"
+        },
+        "tarot.sandbox.required": {
+          "type": "boolean",
+          "default": false,
+          "description": "%config.sandbox.required.description%"
+        },
+        "tarot.sandbox.fsMode": {
+          "type": "string",
+          "default": "workspace-write",
+          "enum": [
+            "workspace-write",
+            "read-only"
+          ],
+          "description": "%config.sandbox.fsMode.description%"
+        },
+        "tarot.sandbox.networkMode": {
+          "type": "string",
+          "default": "none",
+          "enum": [
+            "none",
+            "host"
+          ],
+          "description": "%config.sandbox.networkMode.description%"
+        },
         "tarot.agents.default": {
           "type": "string",
           "default": "auto",
