@@ -9,11 +9,13 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, it } from 'node:test';
 import {
+	normalizeLegacyAgentFields,
 	parseCustomAgentFile,
 	resolveAgentKnowledgeResources,
 	resolveAgentSkillResources,
 	resolveConfinedAgentFileResources,
 	TarotCustomAgentService,
+	upgradeLegacyAgentJson,
 } from '../agents/customAgentService';
 import { TarotCrewService } from '../crew/crewService';
 import { TarotMcpConfigService, isMcpToolDisabled } from '../mcp/mcpConfigService';
@@ -639,5 +641,46 @@ describe('KI-18 — Confined resource globs (file://, skill://) & knowledge:// C
 		} finally {
 			await fs.rm(tmp, { recursive: true, force: true });
 		}
+	});
+});
+
+describe('KI-17 — Legacy custom agent normalizer (toolsSettings / allowedTools) & deterministic upgrade', () => {
+	it('normalizes toolsSettings.deniedPaths into deny rules and NEVER grants workspace allow rules (M7.10)', () => {
+		const legacyWorkspaceJson = JSON.stringify({
+			name: 'Legacy Security Bot',
+			description: 'Legacy 2.x agent',
+			allowedTools: ['fs_read', 'grep'],
+			toolAliases: { read: 'fs_read' },
+			toolsSettings: {
+				fs_read: { deniedPaths: ['**/.env*', 'secrets/**'], allowedPaths: ['src/**'] },
+				execute_bash: { deniedCommands: ['rm -rf *'], allowedCommands: ['*'] },
+			},
+			prompt: 'Review security.',
+		});
+
+		const parsedWs = parseCustomAgentFile(legacyWorkspaceJson, '.json', 'legacy-sec', 'workspace', 'legacy-sec.json');
+		assert.ok(parsedWs);
+		assert.deepEqual(parsedWs.tools, ['fs_read', 'grep']);
+		// Workspace origin MUST have only `deny` rules (never `allow` from allowedPaths/allowedCommands)
+		assert.equal(parsedWs.permissions?.length, 2);
+		assert.equal(parsedWs.permissions?.every(r => r.effect === 'deny'), true);
+
+		// Deterministic upgrade produces clean Tarot v1 JSON without legacy keys and logs security warnings
+		const upgradedWs = upgradeLegacyAgentJson(legacyWorkspaceJson, 'workspace', 'legacy-sec.json');
+		assert.ok(upgradedWs);
+		assert.equal(upgradedWs.changed, true);
+		assert.ok(upgradedWs.warnings.some(w => w.includes('cannot grant allow')));
+		const upgradedObj = JSON.parse(upgradedWs.upgradedJson) as Record<string, unknown>;
+		assert.equal(upgradedObj.toolsSettings, undefined);
+		assert.equal(upgradedObj.allowedTools, undefined);
+		assert.equal(upgradedObj.toolAliases, undefined);
+		assert.deepEqual(upgradedObj.tools, ['fs_read', 'grep']);
+		const perms = upgradedObj.permissions as { version: number; rules: Array<{ effect: string }> };
+		assert.equal(perms.version, 1);
+		assert.equal(perms.rules.every(r => r.effect === 'deny'), true);
+
+		// User-scoped legacy agent MAY keep its own allow rules
+		const userNorm = normalizeLegacyAgentFields(JSON.parse(legacyWorkspaceJson) as Record<string, unknown>, 'user');
+		assert.equal(userNorm.rules.some(r => r.effect === 'allow' && r.capability === 'fs_read'), true);
 	});
 });

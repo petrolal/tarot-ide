@@ -52,6 +52,7 @@
 	"command.agents.refresh.title": "Refresh Local Agents",
 	"command.agents.selectById.title": "Select Agent by Id",
 	"command.agents.runOnAll.title": "Compare Multiple CLIs (Run on All)",
+	"command.agents.upgradeLegacy.title": "Upgrade Legacy Custom Agent Schema",
 	"command.doctor.title": "Doctor: Diagnose Local Agent CLIs",
 	"command.specs.create.title": "New Spec",
 	"command.specs.runTask.title": "Run Task",

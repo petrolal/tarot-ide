@@ -231,6 +231,9 @@ export async function dispatchSlashCommand(rawCmd: string, host: SlashCommandHos
 		case '/steering':
 			await host.executeCommand('tarot.steering.generate');
 			return true;
+		case '/upgrade-agent':
+			await host.executeCommand('tarot.agents.upgradeLegacy');
+			return true;
 
 		// Dynamic Discovery: /<agent-profile>, /<skill-id>, /<steering-id>
 		default: {

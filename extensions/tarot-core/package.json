@@ -1087,6 +1087,12 @@
         "icon": "$(git-compare)"
       },
       {
+        "command": "tarot.agents.upgradeLegacy",
+        "title": "%command.agents.upgradeLegacy.title%",
+        "category": "Tarot IDE",
+        "icon": "$(wand)"
+      },
+      {
         "command": "tarot.doctor",
         "title": "%command.doctor.title%",
         "category": "Tarot IDE",

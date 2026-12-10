@@ -7,7 +7,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { TarotCustomAgentService } from './agents/customAgentService';
+import { TarotCustomAgentService, upgradeLegacyAgentJson } from './agents/customAgentService';
 import { buildDoctorReportMarkdown, DoctorReportEnvironment } from './agents/doctorReport';
 import { MultiRunCandidateInput, TarotMultiRunCoordinator } from './agents/multiRun';
 import { execSimple, resolveBinaryPath } from './agents/processRunner';
@@ -1085,6 +1085,70 @@ export function activate(context: vscode.ExtensionContext): void {
 				return;
 			}
 			await runtimeManager.setActiveAgent(agentId);
+		}),
+
+		vscode.commands.registerCommand('tarot.agents.upgradeLegacy', async (filterId?: string) => {
+			if (!vscode.workspace.isTrusted) {
+				void vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before upgrading workspace custom agent files.'));
+				return;
+			}
+			const workspaceRoot = await ensureWorkspaceFolder();
+			if (!workspaceRoot) {
+				return;
+			}
+			const profiles = await customAgentService.discover(workspaceRoot, true);
+			const candidates: Array<{ id: string; sourceFile: string; origin: 'user' | 'workspace'; raw: string; legacyFields: readonly string[]; upgradedJson: string; warnings: readonly string[] }> = [];
+			for (const p of profiles) {
+				if (p.origin === 'builtIn' || !p.sourceFile || !p.sourceFile.toLowerCase().endsWith('.json')) {
+					continue;
+				}
+				if (filterId && p.id.toLowerCase() !== filterId.trim().toLowerCase()) {
+					continue;
+				}
+				const raw = await fs.readFile(p.sourceFile, 'utf8').catch(() => undefined);
+				if (!raw) {
+					continue;
+				}
+				const upgraded = upgradeLegacyAgentJson(raw, p.origin, p.sourceFile);
+				if (upgraded && upgraded.changed) {
+					candidates.push({
+						id: p.id,
+						sourceFile: p.sourceFile,
+						origin: p.origin,
+						raw,
+						legacyFields: upgraded.legacyFields,
+						upgradedJson: upgraded.upgradedJson,
+						warnings: upgraded.warnings,
+					});
+				}
+			}
+			if (candidates.length === 0) {
+				void vscode.window.showInformationMessage(vscode.l10n.t('No legacy custom agent JSON files requiring schema upgrade were found.'));
+				return;
+			}
+			const picked = candidates.length === 1
+				? candidates[0]
+				: (await vscode.window.showQuickPick(
+					candidates.map(c => ({
+						label: c.id,
+						description: c.legacyFields.join(', '),
+						detail: c.sourceFile,
+						candidate: c,
+					})),
+					{ placeHolder: vscode.l10n.t('Select a legacy custom agent to upgrade into .tarot/agents/') },
+				))?.candidate;
+			if (!picked) {
+				return;
+			}
+			const safeRelId = picked.id.replace(/\\/g, '/').split('/').filter(seg => seg && seg !== '.' && seg !== '..').join('/');
+			const targetPath = path.join(customAgentService.getWorkspaceAgentsDir(workspaceRoot), `${safeRelId || 'upgraded-agent'}.json`);
+			await fs.mkdir(path.dirname(targetPath), { recursive: true });
+			await fs.writeFile(targetPath, picked.upgradedJson, 'utf8');
+			customAgentsProvider.refresh();
+			const doc = await vscode.workspace.openTextDocument(targetPath);
+			await vscode.window.showTextDocument(doc);
+			const warnNote = picked.warnings.length > 0 ? ` (${picked.warnings.join(' ')})` : '';
+			void vscode.window.showInformationMessage(vscode.l10n.t('Upgraded custom agent "{0}" to .tarot/agents/.{1}', picked.id, warnNote));
 		}),
 
 		vscode.commands.registerCommand('tarot.agents.runOnAll', async (initialPrompt?: string) => {

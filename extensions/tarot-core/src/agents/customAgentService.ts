@@ -8,7 +8,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { getGlobalKiroDir, getWorkspaceKiroDir, isKiroInteropEnabled } from '../config/kiroInterop';
 import { isTarotSafeModeActive } from '../permissions/safeMode';
-import { parsePermissionsDocument, PermissionRule } from '../permissions/permissionTypes';
+import { Capability, parsePermissionsDocument, PermissionRule } from '../permissions/permissionTypes';
 import { parseYamlLite } from '../permissions/yamlLite';
 
 export type CustomAgentOrigin = 'builtIn' | 'user' | 'workspace';
@@ -83,6 +83,160 @@ function asStringArray(value: unknown): string[] | undefined {
 	return out.length > 0 ? out : undefined;
 }
 
+export interface LegacyAgentNormalizationResult {
+	readonly rules: readonly PermissionRule[];
+	readonly tools?: readonly string[];
+	readonly legacyFields: readonly string[];
+	readonly warnings: readonly string[];
+}
+
+const LEGACY_TOOL_CAPABILITY_MAP: Readonly<Record<string, Capability>> = {
+	fs_read: 'fs_read',
+	read: 'fs_read',
+	file_read: 'fs_read',
+	fs_write: 'fs_write',
+	write: 'fs_write',
+	file_write: 'fs_write',
+	execute_bash: 'shell',
+	bash: 'shell',
+	shell: 'shell',
+	web_fetch: 'web_fetch',
+	web_search: 'web_search',
+};
+
+/**
+ * KI-17: Deterministically translates legacy custom-agent `toolsSettings` (`deniedPaths`,
+ * `allowedPaths`, `deniedCommands`, `allowedCommands`) and `allowedTools` into Tarot
+ * `PermissionRule`s while strictly enforcing M7.10 (repo-committed `workspace` agents NEVER
+ * receive `allow` rules from legacy settings). Pure — unit-testable.
+ */
+export function normalizeLegacyAgentFields(
+	meta: Record<string, unknown>,
+	origin: 'user' | 'workspace',
+): LegacyAgentNormalizationResult {
+	const rules: PermissionRule[] = [];
+	const legacyFields: string[] = [];
+	const warnings: string[] = [];
+
+	const rawToolsSettings = meta.toolsSettings;
+	if (rawToolsSettings && typeof rawToolsSettings === 'object' && !Array.isArray(rawToolsSettings)) {
+		legacyFields.push('toolsSettings');
+		for (const [toolKey, rawSettings] of Object.entries(rawToolsSettings as Record<string, unknown>)) {
+			if (!rawSettings || typeof rawSettings !== 'object' || Array.isArray(rawSettings)) {
+				continue;
+			}
+			const cap = LEGACY_TOOL_CAPABILITY_MAP[toolKey.trim().toLowerCase()];
+			if (!cap) {
+				warnings.push(`Unsupported legacy toolsSettings entry "${toolKey}" was skipped.`);
+				continue;
+			}
+			const sObj = rawSettings as Record<string, unknown>;
+			const denied = asStringArray(sObj.deniedPaths) ?? asStringArray(sObj.deniedCommands);
+			if (denied && denied.length > 0) {
+				rules.push({
+					capability: cap,
+					effect: 'deny',
+					match: denied,
+					reason: `Migrated from legacy toolsSettings.${toolKey} deny list.`,
+				});
+			}
+			const allowed = asStringArray(sObj.allowedPaths) ?? asStringArray(sObj.allowedCommands);
+			if (allowed && allowed.length > 0) {
+				if (origin === 'user') {
+					rules.push({
+						capability: cap,
+						effect: 'allow',
+						match: allowed,
+						reason: `Migrated from legacy user toolsSettings.${toolKey} allow list.`,
+					});
+				} else {
+					warnings.push(`Omitted legacy toolsSettings.${toolKey} allow rules (workspace agent files cannot grant allow permissions).`);
+				}
+			}
+		}
+	}
+
+	const allowedTools = asStringArray(meta.allowedTools);
+	if (allowedTools) {
+		legacyFields.push('allowedTools');
+	}
+	if (meta.toolAliases && typeof meta.toolAliases === 'object' && !Array.isArray(meta.toolAliases)) {
+		legacyFields.push('toolAliases');
+		warnings.push('Legacy toolAliases were removed; Tarot maps tool names natively.');
+	}
+
+	return {
+		rules,
+		tools: allowedTools,
+		legacyFields,
+		warnings,
+	};
+}
+
+export interface UpgradedAgentJsonResult {
+	readonly changed: boolean;
+	readonly upgradedJson: string;
+	readonly legacyFields: readonly string[];
+	readonly warnings: readonly string[];
+}
+
+/**
+ * KI-17: Deterministically upgrades a legacy custom-agent JSON document (`toolsSettings` /
+ * `allowedTools` / `toolAliases`) into canonical Tarot v1 JSON (`permissions.rules`, `tools`)
+ * with zero external LLM calls and full M7.10 security preservation. Pure — unit-testable.
+ */
+export function upgradeLegacyAgentJson(
+	rawJson: string,
+	origin: 'user' | 'workspace',
+	sourceFile = 'agent.json',
+): UpgradedAgentJsonResult | undefined {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(rawJson);
+	} catch {
+		return undefined;
+	}
+	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+		return undefined;
+	}
+	const meta = parsed as Record<string, unknown>;
+	const norm = normalizeLegacyAgentFields(meta, origin);
+	if (norm.legacyFields.length === 0) {
+		return {
+			changed: false,
+			upgradedJson: JSON.stringify(meta, null, 2) + '\n',
+			legacyFields: [],
+			warnings: [],
+		};
+	}
+
+	const existingRules = parseAgentPermissions(meta.permissions, sourceFile) ?? [];
+	const combinedRules = [...existingRules, ...norm.rules];
+	const existingTools = asStringArray(meta.tools) ?? [];
+	const mergedTools = [...new Set([...existingTools, ...(norm.tools ?? [])])];
+
+	const next: Record<string, unknown> = {};
+	for (const [k, v] of Object.entries(meta)) {
+		if (k === 'toolsSettings' || k === 'allowedTools' || k === 'toolAliases' || k === 'permissions' || k === 'tools') {
+			continue;
+		}
+		next[k] = v;
+	}
+	if (mergedTools.length > 0) {
+		next.tools = mergedTools;
+	}
+	if (combinedRules.length > 0) {
+		next.permissions = { version: 1, rules: combinedRules };
+	}
+
+	return {
+		changed: true,
+		upgradedJson: JSON.stringify(next, null, 2) + '\n',
+		legacyFields: norm.legacyFields,
+		warnings: norm.warnings,
+	};
+}
+
 function parseAgentPermissions(rawPermissions: unknown, sourceFile: string): readonly PermissionRule[] | undefined {
 	if (!rawPermissions) {
 		return undefined;
@@ -142,6 +296,11 @@ export function parseCustomAgentFile(
 
 	const name = typeof meta.name === 'string' && meta.name.trim() ? meta.name.trim() : id;
 	const description = typeof meta.description === 'string' ? meta.description.trim() : '';
+	const legacyNorm = normalizeLegacyAgentFields(meta, origin);
+	const explicitPermissions = parseAgentPermissions(meta.permissions, sourceFile) ?? [];
+	const mergedPermissions = [...explicitPermissions, ...legacyNorm.rules];
+	const explicitTools = asStringArray(meta.tools) ?? [];
+	const mergedTools = [...new Set([...explicitTools, ...(legacyNorm.tools ?? [])])];
 
 	return {
 		id,
@@ -149,12 +308,12 @@ export function parseCustomAgentFile(
 		description,
 		origin,
 		sourceFile,
-		tools: asStringArray(meta.tools),
+		tools: mergedTools.length > 0 ? mergedTools : undefined,
 		excludedTools: asStringArray(meta.excludedTools),
 		includeMcpJson: typeof meta.includeMcpJson === 'boolean' ? meta.includeMcpJson : true,
 		includePowers: typeof meta.includePowers === 'boolean' ? meta.includePowers : true,
 		resources: asStringArray(meta.resources),
-		permissions: parseAgentPermissions(meta.permissions, sourceFile),
+		permissions: mergedPermissions.length > 0 ? mergedPermissions : undefined,
 		prompt: promptBody || undefined,
 		model: typeof meta.model === 'string' && meta.model.trim() ? meta.model.trim() : undefined,
 		welcomeMessage: typeof meta.welcomeMessage === 'string' && meta.welcomeMessage.trim() ? meta.welcomeMessage.trim() : undefined,
