@@ -85,6 +85,7 @@ export const BUILT_IN_SLASH_COMMANDS: readonly SlashCommandItem[] = [
 	{ command: '/schedule', name: 'schedule', description: 'Open or create a Scheduled Cron Job', category: 'config', categoryLabel: SLASH_CATEGORY_LABELS.config },
 	{ command: '/mcp', name: 'mcp', description: 'Open MCP servers configuration (mcp.json)', category: 'config', categoryLabel: SLASH_CATEGORY_LABELS.config },
 	{ command: '/steering', name: 'steering', description: 'Generate or update foundational Steering docs', category: 'config', categoryLabel: SLASH_CATEGORY_LABELS.config },
+	{ command: '/memory', name: 'memory', description: 'Save or manage local cross-session Markdown memory (.tarot/memory/)', category: 'config', categoryLabel: SLASH_CATEGORY_LABELS.config, takesArgs: true },
 	{ command: '/upgrade-agent', name: 'upgrade-agent', description: 'Upgrade legacy custom agent JSON files into .tarot/agents/', category: 'config', categoryLabel: SLASH_CATEGORY_LABELS.config, takesArgs: true },
 ];
 

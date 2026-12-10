@@ -26,6 +26,7 @@ export interface TarotConfig {
 	readonly useWorkflows: UseWorkflowsPolicy;
 	readonly externalToolsInteropEnabled: boolean;
 	readonly approvedMcpEnvVars: readonly string[];
+	readonly memoryAutoRecall: boolean;
 	readonly sandbox: LinuxSandboxConfig;
 }
 
@@ -62,6 +63,7 @@ export function getTarotConfig(): TarotConfig {
 		approvedMcpEnvVars: (cfg.get<readonly string[]>('mcp.approvedEnvVars', []) ?? [])
 			.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
 			.map(v => v.trim()),
+		memoryAutoRecall: cfg.get<boolean>('memory.autoRecall', true),
 		sandbox: {
 			enabled: cfg.get<boolean>('sandbox.enabled', false),
 			required: cfg.get<boolean>('sandbox.required', false),

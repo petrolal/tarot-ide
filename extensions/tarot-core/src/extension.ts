@@ -84,6 +84,7 @@ import {
 	setApprovedMcpEnvVars,
 	TarotMcpConfigService,
 } from './mcp/mcpConfigService';
+import { TarotMemoryService } from './memory/memoryService';
 import { TarotPermissionsService } from './permissions/permissionsService';
 import { createAcpApprovalBridge, PermissionDecisionSource, PermissionRequestHookCallback } from './agents/permissionBridge';
 import { SAFE_MODE_ENV_VAR, setTarotSafeModeController, TarotSafeModeController } from './permissions/safeMode';
@@ -380,6 +381,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	const workflowEngine = new TarotWorkflowEngine(workflowRunStore);
 	const scheduleService = new TarotScheduleService();
 	const crewService = new TarotCrewService();
+	const memoryService = new TarotMemoryService();
 	const heartbeatService = new TarotHeartbeatService();
 	const gatewayService = new TarotGatewayService();
 	const appsAndRemoteService = new TarotAppsAndRemoteService();
@@ -546,6 +548,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	agentPanelProvider.setReviewSessionService(reviewSessionService);
 	agentPanelProvider.setRecipeLoader(recipeLoader);
 	agentPanelProvider.setCrewService(crewService);
+	agentPanelProvider.setMemoryService(memoryService);
 	const inlineEditService = new TarotInlineEditService({
 		runtimeManager,
 		checkpointService,
@@ -1149,6 +1152,53 @@ export function activate(context: vscode.ExtensionContext): void {
 			await vscode.window.showTextDocument(doc);
 			const warnNote = picked.warnings.length > 0 ? ` (${picked.warnings.join(' ')})` : '';
 			void vscode.window.showInformationMessage(vscode.l10n.t('Upgraded custom agent "{0}" to .tarot/agents/.{1}', picked.id, warnNote));
+		}),
+
+		vscode.commands.registerCommand('tarot.memory.manage', async () => {
+			const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+			const isTrusted = vscode.workspace.isTrusted;
+			const entries = await memoryService.discover(workspaceRoot, isTrusted);
+
+			const actions: Array<{ label: string; description: string; action: 'addWs' | 'addGlobal' | 'open' | 'delete'; entryPath?: string }> = [
+				{ label: `$(add) ${vscode.l10n.t('Add Workspace Memory')}`, description: '.tarot/memory/', action: 'addWs' },
+				{ label: `$(globe) ${vscode.l10n.t('Add Global Memory')}`, description: '~/.tarot/memory/', action: 'addGlobal' },
+				...entries.map(e => ({
+					label: `$(bookmark) ${e.title}`,
+					description: `${e.scope} · ${e.category} · recall:${e.recall}`,
+					action: 'open' as const,
+					entryPath: e.filePath,
+				})),
+			];
+
+			const pick = await vscode.window.showQuickPick(actions, {
+				placeHolder: vscode.l10n.t('Manage Local Cross-Session Memory ({0} entries)', entries.length),
+			});
+			if (!pick) {
+				return;
+			}
+			if (pick.action === 'open' && pick.entryPath) {
+				const doc = await vscode.workspace.openTextDocument(pick.entryPath);
+				await vscode.window.showTextDocument(doc);
+				return;
+			}
+			if (pick.action === 'addWs' && (!workspaceRoot || !isTrusted)) {
+				void vscode.window.showWarningMessage(vscode.l10n.t('Open and trust a workspace folder to save workspace memory in .tarot/memory/.'));
+				return;
+			}
+			const noteText = await vscode.window.showInputBox({
+				prompt: vscode.l10n.t('Enter a convention, preference, or debugging note to remember across sessions'),
+				placeHolder: vscode.l10n.t('e.g. Always run pnpm test before pushing'),
+			});
+			if (!noteText?.trim()) {
+				return;
+			}
+			const targetDir = pick.action === 'addWs'
+				? memoryService.getWorkspaceMemoryDir(workspaceRoot!)
+				: memoryService.getGlobalMemoryDir();
+			const saved = await memoryService.saveMemory(targetDir, noteText);
+			const doc = await vscode.workspace.openTextDocument(saved.filePath);
+			await vscode.window.showTextDocument(doc);
+			void vscode.window.showInformationMessage(vscode.l10n.t('Saved local memory "{0}".', saved.id));
 		}),
 
 		vscode.commands.registerCommand('tarot.agents.runOnAll', async (initialPrompt?: string) => {

@@ -53,6 +53,7 @@ import { resolveHookConfirmConfig, runHooksForTrigger, selectHooksForTrigger, Ta
 import { runHookCommand } from '../hooks/hookRunner';
 import { HookDefinition } from '../hooks/hookTypes';
 import { McpDeferredOAuthManager, TarotMcpConfigService } from '../mcp/mcpConfigService';
+import { TarotMemoryService } from '../memory/memoryService';
 import { TarotPermissionsService } from '../permissions/permissionsService';
 import { buildAgentScopeRules } from '../permissions/policyEngine';
 import { describeAdvisoryTranslation, getEnforcementKind } from '../permissions/policyEngine';
@@ -115,6 +116,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	private reviewSessionService: TarotReviewSessionService | undefined;
 	private recipeLoader: TarotRecipeLoader | undefined;
 	private crewService: AgentKnowledgeQuerySource | undefined;
+	private memoryService: TarotMemoryService | undefined;
 	private lastActiveFileEditor: vscode.TextEditor | undefined;
 	private autoContextDismissedForPath: string | undefined;
 	private lastAutoActiveChipKey: string | undefined;
@@ -133,6 +135,10 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 
 	setCrewService(service: AgentKnowledgeQuerySource): void {
 		this.crewService = service;
+	}
+
+	setMemoryService(service: TarotMemoryService): void {
+		this.memoryService = service;
 	}
 
 	private async handleReviewSessionStateChanged(): Promise<void> {
@@ -1896,6 +1902,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 						discoveryCache: this.turnDiscoveryCache,
 						recipeLoader: this.recipeLoader,
 						crewService: this.crewService,
+						memoryService: this.memoryService,
 					},
 					{
 						workspaceRoot,
@@ -1907,6 +1914,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 						outputStyleId: session.outputStyleId,
 						workflowsEnabled: tarotCfg.workflowsEnabled,
 						useWorkflows: tarotCfg.useWorkflows,
+						memoryAutoRecall: tarotCfg.memoryAutoRecall,
 					},
 				);
 				const steeringContext = ctx.systemContext;

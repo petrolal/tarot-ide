@@ -19,6 +19,7 @@ import {
 	partitionReadyAndPendingMcpServers,
 	TarotMcpConfigService,
 } from '../mcp/mcpConfigService';
+import { resolveMemoryContext, TarotMemoryService } from '../memory/memoryService';
 import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { matchPowersForPrompt, TarotPowersService } from '../powers/powersService';
 import { resolveSkillsForPrompt, TarotSkillsService } from '../skills/skillsService';
@@ -37,6 +38,8 @@ export interface TurnContextDependencies {
 	readonly recipeLoader?: TarotRecipeLoader;
 	/** KI-18: Optional local Knowledge Library (`TarotCrewService`) for `knowledge://` custom agent resources. */
 	readonly crewService?: AgentKnowledgeQuerySource;
+	/** KI-20: Optional local cross-session Markdown memory store. */
+	readonly memoryService?: TarotMemoryService;
 }
 
 export interface TurnContextInput {
@@ -51,6 +54,8 @@ export interface TurnContextInput {
 	/** M7.9: Runtime values of `tarot.workflows.enabled` and `tarot.workflows.useWorkflows`. */
 	readonly workflowsEnabled?: boolean;
 	readonly useWorkflows?: UseWorkflowsPolicyValue;
+	/** KI-20: Runtime value of `tarot.memory.autoRecall` (defaults to `true`). */
+	readonly memoryAutoRecall?: boolean;
 }
 
 export interface TurnContextResult {
@@ -139,6 +144,14 @@ export async function assembleTurnSystemContext(
 
 	if (steeringResolution.formattedContext) {
 		systemContextSections.push(steeringResolution.formattedContext);
+	}
+
+	if (deps.memoryService && input.memoryAutoRecall !== false) {
+		const memories = await deps.memoryService.discover(wsRoot, isTrusted).catch(() => []);
+		const recalled = resolveMemoryContext(memories, input.prompt);
+		if (recalled.formattedContext) {
+			systemContextSections.push(recalled.formattedContext);
+		}
 	}
 	const ignoreNotice = ignoreMatcher.formatAdvisoryIgnoreNotice();
 	if (ignoreNotice) {

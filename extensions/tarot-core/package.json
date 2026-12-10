@@ -809,6 +809,11 @@
           "default": [],
           "description": "%config.mcp.approvedEnvVars.description%"
         },
+        "tarot.memory.autoRecall": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.memory.autoRecall.description%"
+        },
         "tarot.sandbox.enabled": {
           "type": "boolean",
           "default": false,
@@ -1091,6 +1096,12 @@
         "title": "%command.agents.upgradeLegacy.title%",
         "category": "Tarot IDE",
         "icon": "$(wand)"
+      },
+      {
+        "command": "tarot.memory.manage",
+        "title": "%command.memory.manage.title%",
+        "category": "Tarot IDE",
+        "icon": "$(bookmark)"
       },
       {
         "command": "tarot.doctor",
