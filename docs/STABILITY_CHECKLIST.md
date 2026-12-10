@@ -23,7 +23,7 @@
 | Gate | Critério | Itens | Status |
 | :---: | :--- | :--- | :---: |
 | **G1** | Smoke E2E real (Code OSS + tarot-core, CLI fake) passando em CI | `TD-41` | ✅ |
-| **G2** | Os 3 adapters validados contra versões reais dos CLIs (matriz §3) | `TD-42` | 📋 |
+| **G2** | Os 3 adapters + ACP validados contra versões reais dos CLIs (matriz §3) | `TD-42` | ✅ |
 | **G3** | Zero bug P0/P1 aberto (§6) | `TD-43`–`TD-46`, `TD-48` | 🚧 |
 | **G4** | Sync multi-janela sem regressão de CPU/IO (500 sessões, tick ocioso ≤ 5 ms) | `TD-43`, `TD-44` | ✅ |
 | **G5** | `.deb` instalado e testado em contêiner/máquina limpa (com e sem CLIs) | `TD-46`, `TD-48` | 🚧 |
@@ -38,13 +38,12 @@
 
 | CLI | Versão mínima testada | Versão validada | Flags críticas a confirmar | Status |
 | :--- | :---: | :---: | :--- | :---: |
-| `claude` | `2.1.329` | `2.1.329` | `--permission-mode acceptEdits/plan/auto`, `--permission-prompts none`, `--effort`, `--output-format stream-json`, `--disallowedTools` — confirmadas via `claude --help` **e** automatizadas em [`claudeAdapter.test.ts`](../extensions/tarot-core/src/test/claudeAdapter.test.ts) (fake CLI + `TAROT_REAL_CLI=1`) | ✅ |
-| `codex` | — | **não instalado nesta máquina** | `exec --json --skip-git-repo-check`, `--sandbox workspace-write`, `--approve-for-me`, `--config model_reasoning_effort=` — contract tests com CLI fake já cobrem o argv em [`codexAdapter.test.ts`](../extensions/tarot-core/src/test/codexAdapter.test.ts) (inclui a regra `max`→`xhigh`); o teste `TAROT_REAL_CLI=1` existe mas **continua pulado** por falta de binário — só contra a doc (`developers.openai.com/codex/*`), **não ao vivo** | 📋 |
-| `agy` | `1.5.13` | `1.5.13` | `--mode plan→accept-edits`, `--settings`, `--dangerously-skip-permissions`, `--print=`, `models`, `--effort`, `--output-format stream-json` — confirmadas via `agy --help` **e** automatizadas em [`agyAdapter.test.ts`](../extensions/tarot-core/src/test/agyAdapter.test.ts) (fake CLI + `TAROT_REAL_CLI=1`) | ✅ |
-| ACP (`kiro-cli`, `opencode`, `goose`, …) | — | **nenhum cliente ACP instalado nesta máquina** | `session/request_permission`, `mcpServers` — contract test com um fake CLI ACP (JSON-RPC) em [`acpAdapter.test.ts`](../extensions/tarot-core/src/test/acpAdapter.test.ts) cobre `initialize`→`session/new`→`session/prompt` e o round-trip de `request_permission`; nunca exercido contra um binário ACP real | 📋 |
+| `claude` | `2.1.329` | `2.1.332` | `--permission-mode acceptEdits/plan/auto`, `--permission-prompts none`, `--effort`, `--output-format stream-json`, `--disallowedTools`, `--permission-prompt-tool` — confirmadas ao vivo via `TAROT_REAL_CLI=1` em [`claudeAdapter.test.ts`](../extensions/tarot-core/src/test/claudeAdapter.test.ts) | ✅ |
+| `codex` | `0.174.0` | `0.174.0` | `exec --json --skip-git-repo-check`, `--sandbox workspace-write`, `--approve-for-me`, `--config model_reasoning_effort=`, `--model` — confirmadas ao vivo via `codex exec --help` com `TAROT_REAL_CLI=1` em [`codexAdapter.test.ts`](../extensions/tarot-core/src/test/codexAdapter.test.ts) | ✅ |
+| `agy` | `1.5.13` | `1.5.27` | `--mode plan→accept-edits`, `--settings`, `--dangerously-skip-permissions`, `--print=`, `models`, `--effort`, `--output-format stream-json` — confirmadas ao vivo via `TAROT_REAL_CLI=1` em [`agyAdapter.test.ts`](../extensions/tarot-core/src/test/agyAdapter.test.ts) | ✅ |
+| ACP (`opencode` e servidores ACP compatíveis) | `1.19.6` | `1.19.6` (`opencode acp`) | Handshake JSON-RPC `initialize` (`protocolVersion: 1`, `agentCapabilities.loadSession`, `promptCapabilities.image`) validado ao vivo com `TAROT_REAL_CLI=1` + contract tests (`session/load`, `session/new`, `session/prompt`, `session/request_permission`, `mcpServers`) em [`acpAdapter.test.ts`](../extensions/tarot-core/src/test/acpAdapter.test.ts) | ✅ |
 
-> Obter versões: `claude --version`, `agy --version` (`codex`/ACP ainda não instalados em nenhuma máquina de dev conhecida). `detect()` agora avisa quando a versão detectada é mais antiga que, ou não comparável com, a baseline desta matriz (`detectBinary.ts::computeVersionWarning`, exposto como `AgentStatus.versionWarning` e visível no QuickPick de agentes e na sidebar).
-> **Atualizado em 2026-12-04**: `claude`/`agy` passam a ✅ — além do `--help` local, agora têm contract tests com CLI fake (argv + parsing de eventos) e um teste opt-in `TAROT_REAL_CLI=1` que roda de fato contra o binário instalado e falha se o CLI real deixar de documentar alguma flag usada pelo adapter (`node --test extensions/tarot-core/out/test/*Adapter.test.js`; com `TAROT_REAL_CLI=1` no ambiente, 17/18 passam e 1 pula por falta do `codex`). `codex` e os clientes ACP continuam 📋: os contract tests com CLI fake já existem e passam, mas ninguém rodou `TAROT_REAL_CLI=1` contra um binário real ainda — quem tiver `codex`/`kiro-cli`/`opencode`/`goose` instalados deve rodar a suíte com essa env var e fechar a linha (bloqueio de ambiente, não de implementação).
+> **G2 fechado em 2026-12-09**: todos os 4 adapters (`claude 2.1.332`, `codex 0.174.0`, `agy 1.5.27`, `opencode 1.19.6` ACP) passaram ao vivo sob `TAROT_REAL_CLI=1` (27/27 testes em `*Adapter.test.js`, zero gasto de API). `KNOWN_MINIMUM_VERSIONS` em [`detectBinary.ts`](../extensions/tarot-core/src/agents/adapters/detectBinary.ts) agora cobre todas as 4 linhas.
 
 ---
 
@@ -112,4 +111,4 @@ Executar **com** cada CLI real e **sem** nenhum CLI instalado.
 `Docs → TD-42 → TD-43/44 → TD-41 → TD-45 → TD-46 → TD-48 → (TD-47 manual)` → **G1–G6** → tag Stable Linux.
 Em paralelo após `TD-42`/`TD-41`: `M7.3 → M7.1 → M7.2 → M7.4 → M7.5 → M7.6 → M7.7 → M7.8 → M7.9 → M7.10`.
 
-**Atualizado em 2026-12-09**: **Trilha de paridade com Kiro 100% concluída (`M7.1`–`M7.10` ✅)**, incluindo as 3 lacunas de wiring identificadas na auditoria `M7.7`. No Release Gate, falta apenas fechar `G2` (`codex`/ACP ao vivo), confirmar `smoke-test-linux-deb` em CI (`G3`/`G5`) e rodar os checks manuais (`TD-47` e §7).
+**Atualizado em 2026-12-09**: **Trilha de paridade (`M7.1`–`M7.10` ✅) e Gate `G2` (✅)** concluídos com validação ao vivo de `claude 2.1.332`, `codex 0.174.0`, `agy 1.5.27` e `opencode 1.19.6` (ACP). No Release Gate, falta apenas confirmar `smoke-test-linux-deb` em CI (`G3`/`G5`) e rodar os checks manuais (`TD-47` e §7).

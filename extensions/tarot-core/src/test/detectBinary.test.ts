@@ -94,10 +94,16 @@ describe('agents.adapters.detectAdapterBinary (TD-19)', () => {
 			assert.match(status.versionWarning ?? '', /Could not parse a version number/);
 		});
 
-		it('never warns for an agent id with no baseline in the matrix yet (codex, ACP, custom)', async () => {
-			const status = await detectAdapterBinary(
+		it('never warns for an agent id with no baseline in the matrix yet (custom ACP)', async () => {
+			const codexOk = await detectAdapterBinary(
 				{ id: 'codex', displayName: 'Codex', binary: 'codex', installHint: 'x' },
-				{ resolvePath: async () => '/usr/bin/codex', execVersion: async () => ({ stdout: 'not-a-version', stderr: '', exitCode: 0 }) },
+				{ resolvePath: async () => '/usr/bin/codex', execVersion: async () => ({ stdout: 'codex-cli 0.174.0', stderr: '', exitCode: 0 }) },
+			);
+			assert.equal(codexOk.versionWarning, undefined);
+
+			const status = await detectAdapterBinary(
+				{ id: 'custom-acp', displayName: 'Custom ACP', binary: 'custom-acp', installHint: 'x' },
+				{ resolvePath: async () => '/usr/bin/custom-acp', execVersion: async () => ({ stdout: 'not-a-version', stderr: '', exitCode: 0 }) },
 			);
 			assert.equal(status.versionWarning, undefined);
 		});

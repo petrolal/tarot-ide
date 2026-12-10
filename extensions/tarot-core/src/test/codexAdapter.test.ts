@@ -120,11 +120,15 @@ describe('agents.adapters.CodexAdapter (TD-42 contract tests)', () => {
 	});
 
 	it('TAROT_REAL_CLI=1: the real "codex exec --help" still documents every flag this adapter emits', async t => {
-		const result = await checkRealCliFlags('codex', ['--skip-git-repo-check', '--approve-for-me', '--sandbox', '--config']);
+		const result = await checkRealCliFlags(
+			'codex',
+			['--skip-git-repo-check', '--json', '--approve-for-me', '--sandbox', '--config', '--model'],
+			['exec', '--help'],
+		);
 		if (!result.shouldRun) {
 			t.skip(result.skipReason);
 			return;
 		}
-		assert.deepEqual(result.missingFlags, [], `missing from 'codex --help' (${result.resolvedPath}): ${JSON.stringify(result.missingFlags)}`);
+		assert.deepEqual(result.missingFlags, [], `missing from 'codex exec --help' (${result.resolvedPath}): ${JSON.stringify(result.missingFlags)}`);
 	});
 });

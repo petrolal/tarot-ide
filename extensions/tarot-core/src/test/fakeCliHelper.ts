@@ -139,7 +139,11 @@ export interface RealCliFlagCheckResult {
  * rename/removal without ever actually running a turn (no network call, no API spend, no file
  * writes). Off by default so `node --test` stays hermetic on machines without these CLIs installed.
  */
-export async function checkRealCliFlags(binaryName: string, flags: readonly string[]): Promise<RealCliFlagCheckResult> {
+export async function checkRealCliFlags(
+	binaryName: string,
+	flags: readonly string[],
+	helpArgs: readonly string[] = ['--help'],
+): Promise<RealCliFlagCheckResult> {
 	if (process.env.TAROT_REAL_CLI !== '1') {
 		return { shouldRun: false, skipReason: 'set TAROT_REAL_CLI=1 to check flags against the real CLI' };
 	}
@@ -147,7 +151,7 @@ export async function checkRealCliFlags(binaryName: string, flags: readonly stri
 	if (!resolvedPath) {
 		return { shouldRun: false, skipReason: `'${binaryName}' not found on PATH` };
 	}
-	const helpResult = await execSimple(resolvedPath, ['--help'], 10_000);
+	const helpResult = await execSimple(resolvedPath, [...helpArgs], 10_000);
 	const helpText = `${helpResult.stdout}\n${helpResult.stderr}`;
 	return {
 		shouldRun: true,

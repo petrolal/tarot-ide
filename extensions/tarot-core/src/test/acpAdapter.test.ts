@@ -6,6 +6,7 @@
 import './vscodeTestShim';
 
 import * as assert from 'node:assert/strict';
+import * as cp from 'node:child_process';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -13,6 +14,8 @@ import * as path from 'node:path';
 import { describe, it } from 'node:test';
 import { AcpCatalogEntry } from '../agents/agentCatalog';
 import { AcpAdapterDependencies, AcpAgentAdapter } from '../agents/adapters/acpAdapter';
+import { parseAcpCapabilities } from '../agents/adapters/acpParser';
+import { resolveBinaryPath } from '../agents/processRunner';
 import { AgentEvent, AgentRunRequest } from '../agents/types';
 import { FAKE_ACP_CLI_PATH, makeTestCancellationToken } from './fakeCliHelper';
 
@@ -233,18 +236,59 @@ describe('agents.adapters.AcpAgentAdapter (TD-42 contract tests)', () => {
 		}
 	});
 
-	it('KI-14 (TAROT_REAL_CLI=1): detects kiro-cli acp when installed on host', {
-		skip: process.env.TAROT_REAL_CLI !== '1' ? 'set TAROT_REAL_CLI=1 to run live kiro-cli smoke check' : false,
-	}, async () => {
-		const adapter = new AcpAgentAdapter({
-			id: 'kiro-cli',
-			displayName: 'Kiro CLI',
-			binary: 'kiro-cli',
-			acpArgs: ['acp'],
-			versionArgs: ['--version'],
-			installHint: 'https://kiro.dev/docs/cli/',
+	it('TD-42 / KI-14 (TAROT_REAL_CLI=1): completes live JSON-RPC initialize handshake with installed ACP CLI (opencode)', async t => {
+		if (process.env.TAROT_REAL_CLI !== '1') {
+			t.skip('set TAROT_REAL_CLI=1 to run live ACP initialize smoke check');
+			return;
+		}
+		const resolved = await resolveBinaryPath('opencode');
+		if (!resolved) {
+			t.skip("'opencode' not found on PATH");
+			return;
+		}
+		const initResult = await new Promise<Record<string, unknown>>((resolve, reject) => {
+			const child = cp.spawn(resolved, ['acp'], { shell: false, stdio: ['pipe', 'pipe', 'pipe'] });
+			let buf = '';
+			const timer = setTimeout(() => {
+				try { child.kill('SIGKILL'); } catch { /* ignore */ }
+				reject(new Error('opencode acp initialize timed out'));
+			}, 10_000);
+			child.stdout.on('data', (chunk: Buffer) => {
+				buf += chunk.toString('utf8');
+				for (const line of buf.split('\n')) {
+					const trimmed = line.trim();
+					if (!trimmed.startsWith('{')) {
+						continue;
+					}
+					try {
+						const msg = JSON.parse(trimmed) as { id?: number; result?: Record<string, unknown> };
+						if (msg.id === 1 && msg.result) {
+							clearTimeout(timer);
+							try { child.kill('SIGTERM'); } catch { /* ignore */ }
+							resolve(msg.result);
+							return;
+						}
+					} catch {
+						// wait for complete line
+					}
+				}
+			});
+			child.on('error', err => {
+				clearTimeout(timer);
+				reject(err);
+			});
+			child.stdin.write(
+				JSON.stringify({
+					jsonrpc: '2.0',
+					id: 1,
+					method: 'initialize',
+					params: { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'tarot-ide', version: '0.2.0' } },
+				}) + '\n',
+			);
 		});
-		const status = await adapter.detect();
-		assert.equal(typeof status.available, 'boolean');
+		assert.equal(initResult.protocolVersion, 1);
+		const caps = parseAcpCapabilities(initResult);
+		assert.equal(typeof caps.loadSession, 'boolean');
+		assert.equal(typeof caps.supportsImagePrompt, 'boolean');
 	});
 });

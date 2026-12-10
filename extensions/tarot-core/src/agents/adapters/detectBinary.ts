@@ -7,14 +7,14 @@ import { execSimple, resolveBinaryPath } from '../processRunner';
 import { AgentId, AgentStatus } from '../types';
 
 /**
- * "Versão mínima testada" per `docs/STABILITY_CHECKLIST.md` §3 (TD-42) — the last version of each
- * CLI whose flags were actually confirmed against its own `--help`/contract tests. Only `claude`
- * and `agy` have a baseline yet (the only 2 installed on any dev machine so far); `codex` and the
- * ACP clients stay unchecked here until someone fills their matrix row too.
+ * "Versão mínima testada" per `docs/STABILITY_CHECKLIST.md` §3 (TD-42 / Gate G2) — the last
+ * version of each CLI whose flags/handshake were confirmed live via `TAROT_REAL_CLI=1`.
  */
 const KNOWN_MINIMUM_VERSIONS: Readonly<Partial<Record<AgentId, string>>> = {
 	claude: '2.1.329',
 	agy: '1.5.13',
+	codex: '0.174.0',
+	opencode: '1.19.6',
 };
 
 function parseSemverTriplet(raw: string): readonly [number, number, number] | undefined {
