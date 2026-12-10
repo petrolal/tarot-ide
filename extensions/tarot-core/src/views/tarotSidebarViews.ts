@@ -153,7 +153,7 @@ export class HooksTreeProvider extends BaseTarotTreeProvider {
 		private readonly hookEngine: TarotHookEngine,
 		private readonly extensionUri: vscode.Uri,
 	) {
-		super(['**/.tarot/hooks/*.json']);
+		super(['**/{.tarot,.kiro}/hooks/*.{json,kiro.hook}']);
 	}
 
 	private toHookItem(file: DiscoveredHookFile, hook: HookDefinition): HookTreeItem {
@@ -308,7 +308,7 @@ export class SpecsTreeProvider extends BaseTarotTreeProvider {
 		private readonly specService: TarotSpecService,
 		private readonly extensionUri: vscode.Uri,
 	) {
-		super(['**/.tarot/specs/**', '**/.kiro/specs/**']);
+		super(['**/{.tarot,.kiro}/specs/**']);
 	}
 
 	async getChildren(element?: SimpleTreeItem): Promise<SimpleTreeItem[]> {

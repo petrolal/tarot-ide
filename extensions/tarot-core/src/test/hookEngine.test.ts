@@ -22,7 +22,7 @@ import {
 	selectHooksForTrigger,
 	TarotHookEngine,
 } from '../hooks/hookEngine';
-import { HookCommandOutcome, HookRunContext } from '../hooks/hookRunner';
+import { expandHookCommandTemplate, HookCommandOutcome, HookRunContext } from '../hooks/hookRunner';
 import { HookDefinition, parseHookFile } from '../hooks/hookTypes';
 
 function makeHook(overrides: Partial<HookDefinition>): HookDefinition {
@@ -474,5 +474,95 @@ describe('hookEngine M6.26 (Git/PR event automations: on:pre-commit, on:push, on
 		assert.equal(detectGitPushTransition(beforePush, afterPush), true);
 		assert.equal(detectGitPushTransition(afterPush, afterPush), false);
 		assert.equal(detectGitPushTransition(beforePush, stillBehind), false);
+	});
+});
+
+describe('hookEngine KI-04 & KI-07 (Kiro hooks discovery, legacy .kiro.hook, aliases & {{filePath}})', () => {
+	it('normalizes PreTaskExec/PostTaskExec aliases, parses legacy .kiro.hook, and shell-quotes {{filePath}}/{{file}}', () => {
+		const v1Alias = parseHookFile({
+			version: 'v1',
+			hooks: [
+				{ name: 'pre-task', trigger: 'PreTaskExec', action: { type: 'command', command: 'echo pre' } },
+				{ name: 'post-task', trigger: 'PostTaskExec', action: { type: 'command', command: 'echo post' } },
+			],
+		}, '/ws/.kiro/hooks/tasks.json', 'workspace');
+		assert.equal(v1Alias.errors.length, 0);
+		assert.deepEqual(v1Alias.hooks.map(h => h.trigger), ['PreTaskExecution', 'PostTaskExecution']);
+
+		const legacyKiro = parseHookFile({
+			name: 'Lint TS on save',
+			version: '1',
+			enabled: true,
+			when: { type: 'fileEdited', patterns: ['src/**/*.ts', '*.tsx'] },
+			then: { type: 'runCommand', command: 'prettier --write {{filePath}}' },
+		}, '/ws/.kiro/hooks/lint.kiro.hook', 'workspace');
+		assert.equal(legacyKiro.errors.length, 0);
+		assert.equal(legacyKiro.migrated, true);
+		assert.equal(legacyKiro.hooks.length, 1);
+		assert.equal(legacyKiro.hooks[0].trigger, 'PostFileSave');
+		assert.equal(legacyKiro.hooks[0].action.type, 'command');
+		assert.equal(selectHooksForTrigger(legacyKiro.hooks, 'PostFileSave', 'src/a/b.ts').length, 1);
+		assert.equal(selectHooksForTrigger(legacyKiro.hooks, 'PostFileSave', 'README.md').length, 0);
+
+		// Safe shell-quoting prevents metacharacter injection in {{filePath}} / {{file}}
+		const expanded = expandHookCommandTemplate('prettier --write "{{filePath}}" && echo {{file}}', { file_path: "src/it's;rm -rf.ts" }, false);
+		assert.equal(expanded, `prettier --write 'src/it'\\''s;rm -rf.ts' && echo 'src/it'\\''s;rm -rf.ts'`);
+	});
+
+	it('discovers .kiro/hooks/ and ~/.kiro/hooks/ (*.json + *.kiro.hook) with .tarot/ > .kiro/ precedence and Workspace Trust', async () => {
+		const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-kiro-hooks-'));
+		try {
+			const globalTarot = path.join(tmp, 'home-tarot-hooks');
+			const globalKiro = path.join(tmp, 'home-kiro-hooks');
+			const ws = path.join(tmp, 'ws');
+			await fs.mkdir(globalTarot, { recursive: true });
+			await fs.mkdir(globalKiro, { recursive: true });
+			await fs.mkdir(path.join(ws, '.tarot', 'hooks'), { recursive: true });
+			await fs.mkdir(path.join(ws, '.kiro', 'hooks'), { recursive: true });
+
+			await fs.writeFile(
+				path.join(globalKiro, 'global.json'),
+				JSON.stringify({ version: 'v1', hooks: [{ name: 'global-kiro-hook', trigger: 'Stop', action: { type: 'command', command: 'echo g' } }] }),
+				'utf8',
+			);
+			await fs.writeFile(
+				path.join(ws, '.tarot', 'hooks', 'shared.json'),
+				JSON.stringify({ version: 'v1', hooks: [{ name: 'Shared Lint', trigger: 'PostFileSave', action: { type: 'command', command: 'echo tarot' } }] }),
+				'utf8',
+			);
+			await fs.writeFile(
+				path.join(ws, '.kiro', 'hooks', 'shared.json'),
+				JSON.stringify({ version: 'v1', hooks: [{ name: 'Shared Lint', trigger: 'PostFileSave', action: { type: 'command', command: 'echo kiro' } }] }),
+				'utf8',
+			);
+			await fs.writeFile(
+				path.join(ws, '.kiro', 'hooks', 'legacy.kiro.hook'),
+				JSON.stringify({ name: 'Legacy Kiro', version: '1', when: { type: 'fileCreated', patterns: ['*.ts'] }, then: { type: 'askAgent', prompt: 'Check header' } }),
+				'utf8',
+			);
+
+			class IsolatedHookEngine extends TarotHookEngine {
+				override getGlobalHooksDir(): string { return globalTarot; }
+				override getGlobalKiroHooksDir(): string { return globalKiro; }
+			}
+			const engine = new IsolatedHookEngine();
+
+			const hooks = await engine.discover(ws, true, { includeKiro: true });
+			assert.equal(hooks.some(h => h.name === 'global-kiro-hook' && h.scope === 'global'), true);
+			assert.equal(hooks.some(h => h.name === 'Legacy Kiro' && h.trigger === 'PostFileCreate'), true);
+			const shared = hooks.filter(h => h.name === 'Shared Lint');
+			assert.equal(shared.length, 1);
+			assert.equal(shared[0].action.command, 'echo tarot');
+
+			// Untrusted skips workspace .kiro/hooks/
+			const untrusted = await engine.discover(ws, false, { includeKiro: true });
+			assert.equal(untrusted.some(h => h.scope === 'workspace'), false);
+
+			// includeKiro: false skips all Kiro hooks
+			const tarotOnly = await engine.discover(ws, true, { includeKiro: false });
+			assert.equal(tarotOnly.some(h => h.name === 'global-kiro-hook' || h.name === 'Legacy Kiro'), false);
+		} finally {
+			await fs.rm(tmp, { recursive: true, force: true });
+		}
 	});
 });

@@ -58,6 +58,12 @@ const KNOWN_TRIGGERS = new Set<string>([
 const TRIGGER_ALIASES: Record<string, HookTrigger> = {
 	UserPromptSubmit: 'PromptSubmit',
 	AgentStop: 'Stop',
+	// KI-07: Official Kiro docs trigger aliases
+	PreTaskExec: 'PreTaskExecution',
+	PostTaskExec: 'PostTaskExecution',
+	fileEdited: 'PostFileSave',
+	fileCreated: 'PostFileCreate',
+	fileDeleted: 'PostFileDelete',
 	// Git / PR automation triggers (M6.26)
 	'on:pre-commit': 'on:pre-commit',
 	'pre-commit': 'on:pre-commit',

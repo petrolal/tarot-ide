@@ -7,6 +7,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { sanitizeSlug } from '../common/ids';
+import { getGlobalKiroDir, getWorkspaceKiroDir, isKiroInteropEnabled } from '../config/kiroInterop';
 import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { HookRunContext, runHookCommand } from './hookRunner';
 import { GitHookTrigger, HookConfirmConfig, HookConfirmOption, HookDefinition, HookTrigger, parseHookFile } from './hookTypes';
@@ -522,8 +523,29 @@ export class TarotHookEngine {
 		return path.join(os.homedir(), '.tarot', 'hooks');
 	}
 
+	getGlobalKiroHooksDir(): string {
+		return path.join(getGlobalKiroDir(), 'hooks');
+	}
+
 	getWorkspaceHooksDir(workspaceRoot: string): string {
 		return path.join(workspaceRoot, '.tarot', 'hooks');
+	}
+
+	getWorkspaceKiroHooksDir(workspaceRoot: string): string {
+		return path.join(getWorkspaceKiroDir(workspaceRoot), 'hooks');
+	}
+
+	private filterShadowedKiroHookFiles(
+		tarotFiles: readonly DiscoveredHookFile[],
+		kiroFiles: readonly DiscoveredHookFile[],
+	): DiscoveredHookFile[] {
+		const tarotHookNames = new Set(
+			tarotFiles.flatMap(f => f.hooks.map(h => h.name.toLowerCase())),
+		);
+		return kiroFiles.map(file => ({
+			...file,
+			hooks: file.hooks.filter(h => !tarotHookNames.has(h.name.toLowerCase())),
+		}));
 	}
 
 	/**
@@ -532,17 +554,31 @@ export class TarotHookEngine {
 	 * `undefined` for `workspaceRoot` — this is checked again here even if a caller mistakenly
 	 * passes a real root while `trusted` is `false`, as defense in depth.
 	 */
-	async discoverFiles(workspaceRoot: string | undefined, trusted: boolean): Promise<DiscoveredHookFile[]> {
+	async discoverFiles(
+		workspaceRoot: string | undefined,
+		trusted: boolean,
+		options?: { readonly includeKiro?: boolean },
+	): Promise<DiscoveredHookFile[]> {
 		if (isTarotSafeModeActive()) {
 			return [];
 		}
-		const [globalFiles, workspaceFiles] = await Promise.all([
+		const includeKiro = options?.includeKiro ?? isKiroInteropEnabled();
+		const [tarotGlobal, kiroGlobal, tarotWorkspace, kiroWorkspace] = await Promise.all([
 			this.readHooksDirectory(this.getGlobalHooksDir(), 'global'),
+			includeKiro ? this.readHooksDirectory(this.getGlobalKiroHooksDir(), 'global') : Promise.resolve<DiscoveredHookFile[]>([]),
 			workspaceRoot && trusted
 				? this.readHooksDirectory(this.getWorkspaceHooksDir(workspaceRoot), 'workspace')
 				: Promise.resolve<DiscoveredHookFile[]>([]),
+			workspaceRoot && trusted && includeKiro
+				? this.readHooksDirectory(this.getWorkspaceKiroHooksDir(workspaceRoot), 'workspace')
+				: Promise.resolve<DiscoveredHookFile[]>([]),
 		]);
-		const files = [...globalFiles, ...workspaceFiles];
+		const files = [
+			...tarotGlobal,
+			...this.filterShadowedKiroHookFiles(tarotGlobal, kiroGlobal),
+			...tarotWorkspace,
+			...this.filterShadowedKiroHookFiles(tarotWorkspace, kiroWorkspace),
+		];
 		this.reportFileErrors(files);
 		return files;
 	}
@@ -572,17 +608,23 @@ export class TarotHookEngine {
 		}
 	}
 
-	async discover(workspaceRoot: string | undefined, trusted: boolean): Promise<HookDefinition[]> {
-		const files = await this.discoverFiles(workspaceRoot, trusted);
+	async discover(
+		workspaceRoot: string | undefined,
+		trusted: boolean,
+		options?: { readonly includeKiro?: boolean },
+	): Promise<HookDefinition[]> {
+		const files = await this.discoverFiles(workspaceRoot, trusted, options);
 		return files.flatMap(f => f.hooks);
 	}
 
 	private async readHooksDirectory(dirPath: string, scope: 'workspace' | 'global'): Promise<DiscoveredHookFile[]> {
 		try {
 			const entries = await fs.readdir(dirPath, { withFileTypes: true });
-			const jsonFiles = entries.filter(e => e.isFile() && e.name.endsWith('.json')).sort((a, b) => a.name.localeCompare(b.name));
+			const hookFiles = entries
+				.filter(e => e.isFile() && (e.name.endsWith('.json') || e.name.endsWith('.kiro.hook')))
+				.sort((a, b) => a.name.localeCompare(b.name));
 
-			return await Promise.all(jsonFiles.map(async (entry): Promise<DiscoveredHookFile> => {
+			return await Promise.all(hookFiles.map(async (entry): Promise<DiscoveredHookFile> => {
 				const fullPath = path.join(dirPath, entry.name);
 				try {
 					const raw = JSON.parse(await fs.readFile(fullPath, 'utf8'));

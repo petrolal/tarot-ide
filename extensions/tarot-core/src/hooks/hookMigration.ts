@@ -18,6 +18,17 @@ const LEGACY_TRIGGER_MAP: Record<string, string> = {
 	onSave: 'PostFileSave',
 	onCreate: 'PostFileCreate',
 	onDelete: 'PostFileDelete',
+	fileEdited: 'PostFileSave',
+	fileCreated: 'PostFileCreate',
+	fileDeleted: 'PostFileDelete',
+	promptSubmit: 'PromptSubmit',
+	agentStop: 'Stop',
+	preToolUse: 'PreToolUse',
+	postToolUse: 'PostToolUse',
+	preTaskExecution: 'PreTaskExecution',
+	postTaskExecution: 'PostTaskExecution',
+	preTaskExec: 'PreTaskExecution',
+	postTaskExec: 'PostTaskExecution',
 };
 
 /**
@@ -73,15 +84,69 @@ function migrateLegacyMatcher(glob: string): string {
 }
 
 /**
- * Upconverts a legacy `{ trigger: "onSave", glob, agent, prompt }` hook file (single hook, no
- * `version`/`hooks` wrapper) into the `v1` schema in memory. Returns `undefined` when `raw`
- * doesn't look like the legacy shape at all (including when it is already `v1`).
+ * Upconverts either:
+ * 1. Pre-M3.6.6 Tarot legacy single-hook `{ trigger: "onSave", glob, agent, prompt }`, or
+ * 2. Legacy Kiro `*.kiro.hook` single-hook `{ name, version: "1", when: { type, patterns }, then: { type: "askAgent"|"runCommand", ... } }`
+ * into the `v1` schema in memory. Returns `undefined` when `raw` does not match either shape.
  */
 export function migrateLegacyHookFile(raw: unknown): HookFileV1 | undefined {
 	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
 		return undefined;
 	}
-	const obj = raw as LegacyHookFile & { version?: unknown };
+	const obj = raw as LegacyHookFile & {
+		version?: unknown;
+		enabled?: unknown;
+		description?: unknown;
+		when?: unknown;
+		then?: unknown;
+	};
+
+	// KI-07: Legacy Kiro `.kiro.hook` format (`when` + `then`)
+	if (obj.when && typeof obj.when === 'object' && obj.then && typeof obj.then === 'object') {
+		const whenObj = obj.when as Record<string, unknown>;
+		const thenObj = obj.then as Record<string, unknown>;
+		const rawWhenType = typeof whenObj.type === 'string' ? whenObj.type.trim() : '';
+		const mappedTrigger = LEGACY_TRIGGER_MAP[rawWhenType] ?? rawWhenType;
+		if (!mappedTrigger) {
+			return undefined;
+		}
+		const patterns = Array.isArray(whenObj.patterns)
+			? whenObj.patterns.filter((p): p is string => typeof p === 'string' && p.trim().length > 0).map(p => migrateLegacyMatcher(p.trim()))
+			: [];
+		const matcher = patterns.length > 0
+			? (patterns.length === 1 ? patterns[0] : `(?:${patterns.join('|')})`)
+			: undefined;
+
+		const thenType = typeof thenObj.type === 'string' ? thenObj.type : '';
+		let action: { type: 'command' | 'agent'; command?: string; prompt?: string } | undefined;
+		if (thenType === 'runCommand' || thenType === 'command') {
+			if (typeof thenObj.command === 'string') {
+				action = { type: 'command', command: thenObj.command };
+			}
+		} else if (thenType === 'askAgent' || thenType === 'agent') {
+			if (typeof thenObj.prompt === 'string') {
+				action = { type: 'agent', prompt: thenObj.prompt };
+			}
+		}
+		if (!action) {
+			return undefined;
+		}
+		return {
+			version: 'v1',
+			hooks: [
+				{
+					name: typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : 'kiro-legacy-hook',
+					description: typeof obj.description === 'string' ? obj.description : 'Migrated automatically from legacy .kiro.hook format.',
+					enabled: obj.enabled !== false,
+					trigger: mappedTrigger,
+					matcher,
+					timeout: 60,
+					action,
+				},
+			],
+		};
+	}
+
 	if (obj.version !== undefined) {
 		return undefined;
 	}

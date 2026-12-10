@@ -61,11 +61,35 @@ function killProcessTree(child: cp.ChildProcess, signal: NodeJS.Signals, isWindo
 	}
 }
 
+function shellQuotePath(filePath: string, isWindows: boolean): string {
+	if (isWindows) {
+		return `"${filePath.replace(/"/g, '\\"')}"`;
+	}
+	return `'${filePath.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * KI-07 — Safely expands Kiro/Tarot file template tokens (`{{file}}` and `{{filePath}}`) inside a
+ * hook shell command using shell-quoted functional replacers to prevent metacharacter injection.
+ */
+export function expandHookCommandTemplate(
+	command: string,
+	context: Pick<HookRunContext, 'file_path'>,
+	isWindows = process.platform === 'win32',
+): string {
+	if (!context.file_path || !/\{\{(?:file|filePath)\}\}/.test(command)) {
+		return command;
+	}
+	const quoted = shellQuotePath(context.file_path, isWindows);
+	return command.replace(/["']?\{\{(?:file|filePath)\}\}["']?/g, () => quoted);
+}
+
 export function runHookCommand(command: string, context: HookRunContext, timeoutSeconds: number): Promise<HookCommandOutcome> {
 	return new Promise(resolve => {
 		const isWindows = process.platform === 'win32';
+		const expandedCommand = expandHookCommandTemplate(command, context, isWindows);
 		const shellBin = isWindows ? (process.env.ComSpec || 'cmd.exe') : '/bin/sh';
-		const shellArgs = isWindows ? ['/d', '/s', '/c', command] : ['-c', command];
+		const shellArgs = isWindows ? ['/d', '/s', '/c', expandedCommand] : ['-c', expandedCommand];
 
 		const child = cp.spawn(shellBin, shellArgs, {
 			cwd: context.cwd,
