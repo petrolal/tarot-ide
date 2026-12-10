@@ -6,6 +6,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { AgentRuntimeManager } from '../agents/runtimeManager';
+import { isKiroInteropEnabled } from '../config/kiroInterop';
 import { TarotCheckpointService } from '../checkpoints/checkpointService';
 import { executePendingShellCommand } from './pendingShellCard';
 import { TarotGitReviewService } from '../git/gitReviewService';
@@ -55,7 +56,8 @@ async function resolveSpecDirFromUriOrPick(
 		return path.dirname(uri.fsPath);
 	}
 	const activePath = vscode.window.activeTextEditor?.document.uri.fsPath;
-	if (activePath && activePath.replace(/\\/g, '/').includes('/.tarot/specs/')) {
+	const normActive = activePath?.replace(/\\/g, '/');
+	if (activePath && normActive && (normActive.includes('/.tarot/specs/') || (isKiroInteropEnabled() && normActive.includes('/.kiro/specs/')))) {
 		return path.dirname(activePath);
 	}
 	const root = await ensureWorkspaceFolder();

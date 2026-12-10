@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
+import { isKiroInteropEnabled } from '../config/kiroInterop';
 import { computeTaskCheckpointKey } from './specTaskCheckpoints';
 import { parseTasksMarkdown } from './taskParser';
 
@@ -16,6 +17,9 @@ export class SpecTaskCodeLensProvider implements vscode.CodeLensProvider, vscode
 	}
 
 	provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {
+		if (document.uri.fsPath.replace(/\\/g, '/').includes('/.kiro/specs/') && !isKiroInteropEnabled()) {
+			return [];
+		}
 		const summary = parseTasksMarkdown(document.getText());
 		const lenses: vscode.CodeLens[] = [];
 

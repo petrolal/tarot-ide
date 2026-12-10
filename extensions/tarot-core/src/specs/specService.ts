@@ -5,11 +5,56 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { getWorkspaceKiroDir, isKiroInteropEnabled } from '../config/kiroInterop';
 import { parseTasksMarkdown, SpecTask, SpecTaskSummary } from './taskParser';
 
 export type SpecCreationKind = 'feature-requirements-first' | 'feature-design-first' | 'bugfix' | 'quick-spec';
 export type SpecKind = 'feature' | 'bugfix';
 export type SpecPhase = 'requirements' | 'bugfix' | 'design' | 'tasks';
+export type SpecSource = 'tarot' | 'kiro';
+export type SpecWorkflowType = 'requirements-first' | 'design-first';
+
+/**
+ * KI-21 — Metadata stored in Kiro IDE v0.10+ `.kiro/specs/<slug>/.config.kiro`.
+ */
+export interface KiroSpecConfig {
+	readonly specId?: string;
+	readonly specType?: SpecKind;
+	readonly workflowType?: SpecWorkflowType;
+}
+
+/** Parses `.config.kiro` JSON payload safely. Pure — unit-testable. */
+export function parseKiroSpecConfig(raw: string): KiroSpecConfig | undefined {
+	try {
+		const parsed = JSON.parse(raw) as Record<string, unknown>;
+		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+			return undefined;
+		}
+		const specId = typeof parsed.specId === 'string' && parsed.specId.trim() ? parsed.specId.trim() : undefined;
+		const specType: SpecKind | undefined = parsed.specType === 'bugfix' || parsed.specType === 'feature'
+			? parsed.specType
+			: undefined;
+		const workflowType: SpecWorkflowType | undefined = parsed.workflowType === 'design-first' || parsed.workflowType === 'requirements-first'
+			? parsed.workflowType
+			: undefined;
+		if (!specId && !specType && !workflowType) {
+			return undefined;
+		}
+		return { specId, specType, workflowType };
+	} catch {
+		return undefined;
+	}
+}
+
+export async function readKiroSpecConfig(specDir: string): Promise<KiroSpecConfig | undefined> {
+	const raw = await fs.readFile(path.join(specDir, '.config.kiro'), 'utf8').catch(() => undefined);
+	return raw ? parseKiroSpecConfig(raw) : undefined;
+}
+
+export function detectSpecSourceFromPath(specDir: string): SpecSource {
+	const normalized = specDir.replace(/\\/g, '/');
+	return normalized.includes('/.kiro/specs/') || normalized.endsWith('/.kiro/specs') ? 'kiro' : 'tarot';
+}
 
 export interface SpecStepperStep {
 	readonly index: number;
@@ -93,6 +138,9 @@ export interface SpecInfo {
 	readonly kind: SpecKind;
 	readonly files: readonly string[];
 	readonly taskSummary: SpecTaskSummary;
+	readonly source?: SpecSource;
+	readonly specId?: string;
+	readonly workflowType?: SpecWorkflowType;
 }
 
 export interface LoadedSpecContext {
@@ -101,6 +149,13 @@ export interface LoadedSpecContext {
 	readonly kind: SpecKind;
 	readonly contextText: string;
 	readonly taskSummary: SpecTaskSummary;
+	readonly source?: SpecSource;
+	readonly specId?: string;
+	readonly workflowType?: SpecWorkflowType;
+}
+
+function getSpecRelDir(spec: Pick<LoadedSpecContext, 'slug' | 'source'>): string {
+	return `${spec.source === 'kiro' ? '.kiro' : '.tarot'}/specs/${spec.slug}`;
 }
 
 export class TarotSpecService {
@@ -108,8 +163,11 @@ export class TarotSpecService {
 		return path.join(workspaceRoot, '.tarot', 'specs');
 	}
 
-	async listSpecs(workspaceRoot: string): Promise<SpecInfo[]> {
-		const root = this.getSpecsRoot(workspaceRoot);
+	getKiroSpecsRoot(workspaceRoot: string): string {
+		return path.join(getWorkspaceKiroDir(workspaceRoot), 'specs');
+	}
+
+	private async readSpecsFromRoot(root: string, source: SpecSource): Promise<SpecInfo[]> {
 		try {
 			const entries = await fs.readdir(root, { withFileTypes: true });
 			const dirs = entries.filter(e => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name));
@@ -134,13 +192,17 @@ export class TarotSpecService {
 					}
 				}
 
-				const kind: SpecKind = existing.includes('bugfix.md') ? 'bugfix' : 'feature';
+				const kiroConfig = await readKiroSpecConfig(dirPath);
+				const kind: SpecKind = kiroConfig?.specType ?? (existing.includes('bugfix.md') ? 'bugfix' : 'feature');
 				specs.push({
 					slug: dir.name,
 					dirPath,
 					kind,
 					files: existing,
 					taskSummary,
+					source,
+					specId: kiroConfig?.specId,
+					workflowType: kiroConfig?.workflowType,
 				});
 			}
 
@@ -148,6 +210,21 @@ export class TarotSpecService {
 		} catch {
 			return [];
 		}
+	}
+
+	async listSpecs(workspaceRoot: string, options?: { readonly includeKiro?: boolean }): Promise<SpecInfo[]> {
+		const bySlug = new Map<string, SpecInfo>();
+		const includeKiro = options?.includeKiro ?? isKiroInteropEnabled();
+		if (includeKiro) {
+			for (const spec of await this.readSpecsFromRoot(this.getKiroSpecsRoot(workspaceRoot), 'kiro')) {
+				bySlug.set(spec.slug.toLowerCase(), spec);
+			}
+		}
+		// Precedence: `.tarot/specs/` always wins over `.kiro/specs/` on matching slug.
+		for (const spec of await this.readSpecsFromRoot(this.getSpecsRoot(workspaceRoot), 'tarot')) {
+			bySlug.set(spec.slug.toLowerCase(), spec);
+		}
+		return [...bySlug.values()].sort((a, b) => a.slug.localeCompare(b.slug));
 	}
 
 	async createSpec(
@@ -257,12 +334,20 @@ export class TarotSpecService {
 			}
 		}
 
+		const kiroConfig = await readKiroSpecConfig(specDir);
+		if (kiroConfig?.specType) {
+			kind = kiroConfig.specType;
+		}
+
 		return {
 			slug,
 			dirPath: specDir,
 			kind,
 			contextText: sections.join('\n\n'),
 			taskSummary,
+			source: detectSpecSourceFromPath(specDir),
+			specId: kiroConfig?.specId,
+			workflowType: kiroConfig?.workflowType,
 		};
 	}
 
@@ -276,7 +361,7 @@ export class TarotSpecService {
 	}
 
 	buildPhaseAdvancePrompt(spec: LoadedSpecContext, targetPhase: SpecPhase): string {
-		const relDir = `.tarot/specs/${spec.slug}`;
+		const relDir = getSpecRelDir(spec);
 		if (targetPhase === 'design') {
 			return (
 				`[Tarot Spec Phase — Design]\n` +
@@ -310,9 +395,10 @@ export class TarotSpecService {
 
 	buildAnalyzeRequirementsPrompt(spec: LoadedSpecContext): string {
 		const targetFile = spec.kind === 'bugfix' ? 'bugfix.md' : 'requirements.md';
+		const relDir = getSpecRelDir(spec);
 		return (
 			`[Tarot Spec — Analyze Requirements (${spec.slug})]\n` +
-			`Analise criticamente \`${targetFile}\` em \`.tarot/specs/${spec.slug}/\` ANTES de avançar para o Design.\n` +
+			`Analise criticamente \`${targetFile}\` em \`${relDir}/\` ANTES de avançar para o Design.\n` +
 			`Identifique e liste de forma objetiva:\n` +
 			`1. Inconsistências lógicas ou restrições conflitantes;\n` +
 			`2. Ambiguidades nos critérios EARS (WHEN ... THE SYSTEM SHALL ...);\n` +
@@ -323,7 +409,7 @@ export class TarotSpecService {
 	}
 
 	buildQuickSpecPrompt(spec: LoadedSpecContext, description: string): string {
-		const relDir = `.tarot/specs/${spec.slug}`;
+		const relDir = getSpecRelDir(spec);
 		return (
 			`[Tarot Quick Spec — ${spec.slug}]\n` +
 			`Gere diretamente os 3 artefatos da Spec em \`${relDir}/\` sem aguardar portões de aprovação intermediários:\n` +
@@ -336,7 +422,7 @@ export class TarotSpecService {
 	}
 
 	buildSyncFilesPrompt(spec: LoadedSpecContext): string {
-		const relDir = `.tarot/specs/${spec.slug}`;
+		const relDir = getSpecRelDir(spec);
 		return (
 			`[Tarot Spec — Sync Files (${spec.slug})]\n` +
 			`\`requirements.md\`/\`design.md\` evoluíram desde a última geração de \`${relDir}/tasks.md\`. ` +

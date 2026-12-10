@@ -974,11 +974,17 @@ export function activate(context: vscode.ExtensionContext): void {
 		vscode.workspace.registerTextDocumentContentProvider(TAROT_GIT_HEAD_SCHEME, new TarotGitHeadContentProvider()),
 		vscode.workspace.registerTextDocumentContentProvider('tarot-empty', new TarotEmptyContentProvider()),
 		vscode.languages.registerCodeLensProvider(
-			{ language: 'markdown', pattern: '**/.tarot/specs/*/tasks.md' },
+			[
+				{ language: 'markdown', pattern: '**/.tarot/specs/*/tasks.md' },
+				{ language: 'markdown', pattern: '**/.kiro/specs/*/tasks.md' },
+			],
 			specCodeLensProvider,
 		),
 		vscode.languages.registerCodeLensProvider(
-			{ language: 'markdown', pattern: '**/.tarot/specs/*/*.md' },
+			[
+				{ language: 'markdown', pattern: '**/.tarot/specs/*/*.md' },
+				{ language: 'markdown', pattern: '**/.kiro/specs/*/*.md' },
+			],
 			markdownReviewCodeLensProvider,
 		),
 		vscode.window.registerTreeDataProvider('tarot.views.specs', specsProvider),

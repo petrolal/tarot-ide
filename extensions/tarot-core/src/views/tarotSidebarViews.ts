@@ -308,7 +308,7 @@ export class SpecsTreeProvider extends BaseTarotTreeProvider {
 		private readonly specService: TarotSpecService,
 		private readonly extensionUri: vscode.Uri,
 	) {
-		super(['**/.tarot/specs/**']);
+		super(['**/.tarot/specs/**', '**/.kiro/specs/**']);
 	}
 
 	async getChildren(element?: SimpleTreeItem): Promise<SimpleTreeItem[]> {

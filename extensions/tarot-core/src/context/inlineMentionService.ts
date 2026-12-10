@@ -5,6 +5,7 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { isKiroInteropEnabled } from '../config/kiroInterop';
 
 export type InlineMentionKind = 'file' | 'folder' | 'spec' | 'symbol';
 
@@ -185,27 +186,38 @@ export async function scanWorkspaceMentionCandidates(
 	const trusted = options.trusted ?? true;
 	const results: InlineMentionItem[] = [];
 
-	// 1. Discover Specs explicitly when trusted
+	// 1. Discover Specs explicitly when trusted (`.tarot/specs/` takes precedence over `.kiro/specs/`)
 	if (trusted) {
-		const specsRoot = path.join(workspaceRoot, '.tarot', 'specs');
-		try {
-			const specDirs = await fs.readdir(specsRoot, { withFileTypes: true });
-			for (const entry of specDirs) {
-				if (!entry.isDirectory()) {
-					continue;
+		const seenSlugs = new Set<string>();
+		const specRoots = [
+			{ root: path.join(workspaceRoot, '.tarot', 'specs'), detail: 'Spec' },
+			...(isKiroInteropEnabled() ? [{ root: path.join(workspaceRoot, '.kiro', 'specs'), detail: 'Spec (Kiro)' }] : []),
+		];
+		for (const { root: specsRoot, detail } of specRoots) {
+			try {
+				const specDirs = await fs.readdir(specsRoot, { withFileTypes: true });
+				for (const entry of specDirs) {
+					if (!entry.isDirectory()) {
+						continue;
+					}
+					const key = entry.name.toLowerCase();
+					if (seenSlugs.has(key)) {
+						continue;
+					}
+					seenSlugs.add(key);
+					const absPath = path.join(specsRoot, entry.name);
+					const relativePath = path.relative(workspaceRoot, absPath).replace(/\\/g, '/');
+					results.push({
+						kind: 'spec',
+						label: entry.name,
+						relativePath,
+						absPath,
+						detail,
+					});
 				}
-				const absPath = path.join(specsRoot, entry.name);
-				const relativePath = path.relative(workspaceRoot, absPath).replace(/\\/g, '/');
-				results.push({
-					kind: 'spec',
-					label: entry.name,
-					relativePath,
-					absPath,
-					detail: 'Spec',
-				});
+			} catch {
+				// Specs directory absent
 			}
-		} catch {
-			// No .tarot/specs directory
 		}
 	}
 

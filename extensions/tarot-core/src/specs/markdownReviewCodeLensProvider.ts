@@ -5,6 +5,7 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { isKiroInteropEnabled } from '../config/kiroInterop';
 import { readPendingReviewComments } from './markdownReview';
 
 /**
@@ -22,6 +23,9 @@ export class SpecMarkdownReviewCodeLensProvider implements vscode.CodeLensProvid
 	}
 
 	async provideCodeLenses(document: vscode.TextDocument): Promise<vscode.CodeLens[]> {
+		if (document.uri.fsPath.replace(/\\/g, '/').includes('/.kiro/specs/') && !isKiroInteropEnabled()) {
+			return [];
+		}
 		const specDir = path.dirname(document.uri.fsPath);
 		const topRange = new vscode.Range(0, 0, 0, 0);
 		const lenses: vscode.CodeLens[] = [

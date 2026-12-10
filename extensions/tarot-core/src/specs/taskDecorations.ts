@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
+import { isKiroInteropEnabled } from '../config/kiroInterop';
 import { computeCompletedTaskLineRanges } from './taskParser';
 
 function isSpecTasksDocument(doc: vscode.TextDocument): boolean {
@@ -11,7 +12,10 @@ function isSpecTasksDocument(doc: vscode.TextDocument): boolean {
 		return false;
 	}
 	const normalized = doc.uri.fsPath.replace(/\\/g, '/');
-	return normalized.includes('/.tarot/specs/') && normalized.endsWith('/tasks.md');
+	if (!normalized.endsWith('/tasks.md')) {
+		return false;
+	}
+	return normalized.includes('/.tarot/specs/') || (isKiroInteropEnabled() && normalized.includes('/.kiro/specs/'));
 }
 
 /**

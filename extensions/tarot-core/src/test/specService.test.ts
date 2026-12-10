@@ -9,7 +9,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, it } from 'node:test';
 import { formatMarkdownReviewBatch } from '../specs/markdownReview';
-import { computeSpecStepperSteps, parsePbtCounterExample, TarotSpecService } from '../specs/specService';
+import { computeSpecStepperSteps, parseKiroSpecConfig, parsePbtCounterExample, TarotSpecService } from '../specs/specService';
 
 describe('specService & M3.6.6 UX helpers', () => {
 	it('computes stepper order for Requirements-First, Design-First and Bugfix', () => {
@@ -130,6 +130,63 @@ describe('specService & M3.6.6 UX helpers', () => {
 
 			const bugfixPrompt = service.buildPhaseAdvancePrompt(loaded, 'bugfix');
 			assert.doesNotMatch(bugfixPrompt, /^Refine .* with the 3 EARS/im);
+		} finally {
+			await fs.rm(tmpDir, { recursive: true, force: true });
+		}
+	});
+
+	it('discovers .kiro/specs/ with .config.kiro metadata, honors .tarot/ > .kiro/ precedence, and targets .kiro/ in prompts (KI-02 + KI-21)', async () => {
+		const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-kiro-specs-'));
+		const service = new TarotSpecService();
+		try {
+			// 1. Pure Kiro spec with design-first .config.kiro
+			const kiroAuthDir = path.join(tmpDir, '.kiro', 'specs', 'oauth-login');
+			await fs.mkdir(kiroAuthDir, { recursive: true });
+			await fs.writeFile(
+				path.join(kiroAuthDir, '.config.kiro'),
+				JSON.stringify({ specId: 'spec-uuid-1', specType: 'feature', workflowType: 'design-first' }),
+				'utf8',
+			);
+			await fs.writeFile(path.join(kiroAuthDir, 'design.md'), '# OAuth Design\n', 'utf8');
+			await fs.writeFile(path.join(kiroAuthDir, 'tasks.md'), '- [ ] 1. Implement PKCE\n', 'utf8');
+
+			// 2. Conflicting slug present in both .kiro/specs/ and .tarot/specs/ -> .tarot/ wins
+			const kiroSharedDir = path.join(tmpDir, '.kiro', 'specs', 'shared-slug');
+			await fs.mkdir(kiroSharedDir, { recursive: true });
+			await fs.writeFile(path.join(kiroSharedDir, 'requirements.md'), '# Kiro version\n', 'utf8');
+			await service.createSpec(tmpDir, 'shared-slug', 'feature-requirements-first');
+
+			const specs = await service.listSpecs(tmpDir, { includeKiro: true });
+			assert.equal(specs.length, 2);
+
+			const oauth = specs.find(s => s.slug === 'oauth-login')!;
+			assert.equal(oauth.source, 'kiro');
+			assert.equal(oauth.specId, 'spec-uuid-1');
+			assert.equal(oauth.kind, 'feature');
+			assert.equal(oauth.workflowType, 'design-first');
+			assert.equal(oauth.taskSummary.total, 1);
+
+			const shared = specs.find(s => s.slug === 'shared-slug')!;
+			assert.equal(shared.source, 'tarot');
+
+			// Loading Kiro spec preserves source/workflowType and targets `.kiro/specs/oauth-login` in prompts
+			const loadedKiro = await service.loadSpecContext(oauth.dirPath);
+			assert.equal(loadedKiro.source, 'kiro');
+			assert.equal(loadedKiro.workflowType, 'design-first');
+			const syncPrompt = service.buildSyncFilesPrompt(loadedKiro);
+			assert.match(syncPrompt, /\.kiro\/specs\/oauth-login\/tasks\.md/);
+
+			// Stepper honors workflowType === 'design-first'
+			const steps = computeSpecStepperSteps('design.md', loadedKiro.kind, loadedKiro.workflowType === 'design-first');
+			assert.deepEqual(steps.map(s => s.fileName), ['design.md', 'requirements.md', 'tasks.md']);
+
+			// includeKiro: false hides .kiro/specs/
+			const tarotOnly = await service.listSpecs(tmpDir, { includeKiro: false });
+			assert.deepEqual(tarotOnly.map(s => s.slug), ['shared-slug']);
+
+			// Invalid .config.kiro returns undefined safely
+			assert.equal(parseKiroSpecConfig('{bad json'), undefined);
+			assert.equal(parseKiroSpecConfig('{}'), undefined);
 		} finally {
 			await fs.rm(tmpDir, { recursive: true, force: true });
 		}
