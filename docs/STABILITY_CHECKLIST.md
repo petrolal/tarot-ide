@@ -90,6 +90,6 @@ Executar **com** cada CLI real e **sem** nenhum CLI instalado antes da tag `v1.0
 
 | ID | Título | Prioridade | Escopo / Referência | Status |
 | :--- | :--- | :---: | :--- | :--- |
-| **POST-01** | Sincronização periódica com novas tags do `microsoft/vscode` | P2 | Seguir [`docs/UPSTREAM_SYNC.md`](./UPSTREAM_SYNC.md) | 📋 Pendente |
+| **POST-01** | Sincronização periódica com novas tags do `microsoft/vscode` | P2 | Sincronizado para `Code - OSS 1.150.0` seguindo [`docs/UPSTREAM_SYNC.md`](./UPSTREAM_SYNC.md) | ✅ Concluído |
 | **POST-02** | Promoção Windows x64 / macOS arm64 (*Preview* → *Stable*) | P3 | Jobs `smoke-test-win32-x64` e `smoke-test-darwin-arm64` adicionados em `.github/workflows/tarot-release.yml`; falta assinatura de código + 1ª execução verde em CI | 🚧 Em andamento |
 | **POST-03** | Pacotes de tradução (`l10n/bundle.l10n.pt-br.json`) para UI Chrome | P3 | Extração a partir de `vscode.l10n.t()` + `package.nls.json` (`1.167` chaves + `222` chaves NLS) | ✅ Concluído |
