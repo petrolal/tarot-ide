@@ -219,7 +219,7 @@ export class SteeringTreeProvider extends BaseTarotTreeProvider {
 		private readonly steeringService: TarotSteeringService,
 		private readonly extensionUri: vscode.Uri,
 	) {
-		super(['**/.tarot/steering/**/*.md', '**/AGENTS.md']);
+		super(['**/.tarot/steering/**/*.md', '**/.kiro/steering/**/*.md', '**/AGENTS.md']);
 	}
 
 	private toDocItem(doc: SteeringDocument): SimpleTreeItem {

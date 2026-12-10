@@ -101,4 +101,77 @@ describe('M6.20 steeringService external rules compatibility', () => {
 			await fs.rm(tmp, { recursive: true, force: true });
 		}
 	});
+
+	it('discovers .kiro/steering/ and ~/.kiro/steering/ with all 4 inclusion modes and .tarot/ > .kiro/ precedence (KI-03)', async () => {
+		const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-kiro-steering-'));
+		try {
+			const fakeGlobalTarot = path.join(tmp, 'home-tarot-steering');
+			const fakeGlobalKiro = path.join(tmp, 'home-kiro-steering');
+			const ws = path.join(tmp, 'ws');
+			await fs.mkdir(fakeGlobalTarot, { recursive: true });
+			await fs.mkdir(fakeGlobalKiro, { recursive: true });
+			await fs.mkdir(path.join(ws, '.tarot', 'steering'), { recursive: true });
+			await fs.mkdir(path.join(ws, '.kiro', 'steering'), { recursive: true });
+
+			await fs.writeFile(path.join(fakeGlobalKiro, 'global-kiro.md'), 'Global Kiro guideline.', 'utf8');
+			await fs.writeFile(path.join(ws, '.tarot', 'steering', 'tech.md'), 'Tarot tech stack wins.', 'utf8');
+			await fs.writeFile(path.join(ws, '.kiro', 'steering', 'tech.md'), 'Kiro tech stack overridden.', 'utf8');
+			await fs.writeFile(
+				path.join(ws, '.kiro', 'steering', 'react.md'),
+				'---\ninclusion: fileMatch\nfileMatchPattern: "src/**/*.tsx"\n---\nUse functional React components.\n',
+				'utf8',
+			);
+			await fs.writeFile(
+				path.join(ws, '.kiro', 'steering', 'deploy.md'),
+				'---\ninclusion: manual\ndescription: Production deploy runbook\n---\nRun smoke tests before deploy.\n',
+				'utf8',
+			);
+			await fs.writeFile(path.join(ws, 'api.txt'), 'endpoint=/v1/health', 'utf8');
+			await fs.writeFile(
+				path.join(ws, '.kiro', 'steering', 'live.md'),
+				'Check #[[file:api.txt]] before editing.\n',
+				'utf8',
+			);
+
+			class IsolatedSteeringService extends TarotSteeringService {
+				override getGlobalSteeringDir(): string { return fakeGlobalTarot; }
+				override getGlobalKiroSteeringDir(): string { return fakeGlobalKiro; }
+			}
+			const svc = new IsolatedSteeringService();
+
+			const docs = await svc.discover(ws, { trusted: true, includeKiro: true });
+			assert.equal(docs.some(d => d.scope === 'global' && d.id === 'global-kiro'), true);
+			const techDocs = docs.filter(d => d.id === 'tech');
+			assert.equal(techDocs.length, 1);
+			assert.match(techDocs[0].body, /Tarot tech stack wins/);
+
+			const reactDoc = docs.find(d => d.id === 'react' && d.scope === 'workspace');
+			assert.equal(reactDoc?.inclusion, 'fileMatch');
+			assert.equal(reactDoc?.fileMatchPattern, 'src/**/*.tsx');
+
+			const deployDoc = docs.find(d => d.id === 'deploy' && d.scope === 'workspace');
+			assert.equal(deployDoc?.inclusion, 'manual');
+
+			// `#[[file:...]]` expands for Kiro steering docs during turn resolution
+			const turn = await svc.resolveForTurn({
+				workspaceRoot: ws,
+				prompt: 'Update UI',
+				activeFiles: ['src/App.tsx'],
+				attachments: [],
+				trusted: true,
+			});
+			assert.match(turn.formattedContext ?? '', /endpoint=\/v1\/health/);
+			assert.match(turn.formattedContext ?? '', /Use functional React components/);
+
+			// Untrusted workspace skips `.kiro/steering/`
+			const untrusted = await svc.discover(ws, { trusted: false, includeKiro: true });
+			assert.equal(untrusted.some(d => d.scope === 'workspace'), false);
+
+			// includeKiro: false skips both global and workspace Kiro steering
+			const tarotOnly = await svc.discover(ws, { trusted: true, includeKiro: false });
+			assert.equal(tarotOnly.some(d => d.id === 'global-kiro' || d.id === 'react'), false);
+		} finally {
+			await fs.rm(tmp, { recursive: true, force: true });
+		}
+	});
 });

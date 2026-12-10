@@ -7,11 +7,12 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { AttachedContext } from '../agents/types';
+import { getGlobalKiroDir, getWorkspaceKiroDir, isKiroInteropEnabled } from '../config/kiroInterop';
 import { isTarotSafeModeActive } from '../permissions/safeMode';
 
 export type SteeringScope = 'agentsMd' | 'global' | 'workspace' | 'external';
 export type SteeringInclusion = 'always' | 'fileMatch' | 'auto' | 'manual';
-export type ExternalRuleSource = 'claude' | 'cursor' | 'windsurf' | 'copilot';
+export type ExternalRuleSource = 'claude' | 'cursor' | 'windsurf' | 'copilot' | 'kiro';
 export type OutputStyleScope = 'builtIn' | 'global' | 'workspace';
 
 export interface OutputStyleDocument {
@@ -106,6 +107,8 @@ export interface DiscoverSteeringOptions {
 	readonly trusted?: boolean;
 	/** Whether to include external ecosystem rules (`CLAUDE.md`, `.cursor/rules/*.mdc`, `.windsurfrules`, `.github/copilot-instructions.md`). Defaults to `true`. */
 	readonly includeExternal?: boolean;
+	/** KI-03: Whether to include `.kiro/steering/` and `~/.kiro/steering/`. Defaults to `isKiroInteropEnabled()`. */
+	readonly includeKiro?: boolean;
 }
 
 export interface AppliedSteeringDoc {
@@ -411,8 +414,16 @@ export class TarotSteeringService {
 		return path.join(os.homedir(), '.tarot', 'steering');
 	}
 
+	getGlobalKiroSteeringDir(): string {
+		return path.join(getGlobalKiroDir(), 'steering');
+	}
+
 	getWorkspaceSteeringDir(workspaceRoot: string): string {
 		return path.join(workspaceRoot, '.tarot', 'steering');
+	}
+
+	getWorkspaceKiroSteeringDir(workspaceRoot: string): string {
+		return path.join(getWorkspaceKiroDir(workspaceRoot), 'steering');
 	}
 
 	/** Directory holding per-sub-agent persistent Steering memory files (`.tarot/steering/subagents/`). */
@@ -694,6 +705,7 @@ export class TarotSteeringService {
 		const docs: SteeringDocument[] = [];
 		const isTrusted = options?.trusted === true;
 		const includeExternal = options?.includeExternal !== false;
+		const includeKiro = options?.includeKiro ?? isKiroInteropEnabled();
 
 		// 1. Root & nested AGENTS.md (Kiro & cross-agent standard; M3.8b adds subdirectory support)
 		if (workspaceRoot && isTrusted) {
@@ -701,14 +713,32 @@ export class TarotSteeringService {
 			docs.push(...nestedAgents);
 		}
 
-		// 2. Global ~/.tarot/steering/*.md
+		// 2. Global ~/.tarot/steering/*.md (precedence over ~/.kiro/steering/*.md)
 		const globalDocs = await this.readSteeringDirectory(this.getGlobalSteeringDir(), 'global');
 		docs.push(...globalDocs);
+		if (includeKiro) {
+			const seenGlobalIds = new Set(globalDocs.map(d => d.id.toLowerCase()));
+			const kiroGlobalDocs = await this.readSteeringDirectory(this.getGlobalKiroSteeringDir(), 'global');
+			for (const doc of kiroGlobalDocs) {
+				if (!seenGlobalIds.has(doc.id.toLowerCase())) {
+					docs.push(doc);
+				}
+			}
+		}
 
-		// 3. Workspace .tarot/steering/*.md
+		// 3. Workspace .tarot/steering/*.md (precedence over .kiro/steering/*.md)
 		if (workspaceRoot && isTrusted) {
 			const workspaceDocs = await this.readSteeringDirectory(this.getWorkspaceSteeringDir(workspaceRoot), 'workspace');
 			docs.push(...workspaceDocs);
+			if (includeKiro) {
+				const seenWsIds = new Set(workspaceDocs.map(d => d.id.toLowerCase()));
+				const kiroWsDocs = await this.readSteeringDirectory(this.getWorkspaceKiroSteeringDir(workspaceRoot), 'workspace');
+				for (const doc of kiroWsDocs) {
+					if (!seenWsIds.has(doc.id.toLowerCase())) {
+						docs.push(doc);
+					}
+				}
+			}
 		}
 
 		// 4. External ecosystem rules (M6.20) — lowest precedence, deduplicated against native docs
@@ -809,6 +839,22 @@ export class TarotSteeringService {
 			}
 		} catch {
 			// `.cursor/rules` does not exist
+		}
+
+		// KI-03: `.kiro/steering/*.md` (exposed here so `importExternalRulesToSteering` can also import Kiro steering;
+		// `discover()` deduplicates by `seenPaths` so docs already loaded in Step 3 are never duplicated).
+		if (isKiroInteropEnabled()) {
+			const kiroSteeringDir = this.getWorkspaceKiroSteeringDir(workspaceRoot);
+			const kiroDocs = await this.readSteeringDirectory(kiroSteeringDir, 'workspace');
+			for (const doc of kiroDocs) {
+				found.push({
+					...doc,
+					id: `kiro-${doc.id}`,
+					fileName: `.kiro/steering/${doc.fileName}`,
+					scope: 'external',
+					externalSource: 'kiro',
+				});
+			}
 		}
 
 		return found;
