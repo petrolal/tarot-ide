@@ -1104,6 +1104,18 @@
         "icon": "$(bookmark)"
       },
       {
+        "command": "tarot.workspace.importExternal",
+        "title": "%command.workspace.importExternal.title%",
+        "category": "Tarot IDE",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "tarot.workspace.exportCompatible",
+        "title": "%command.workspace.exportCompatible.title%",
+        "category": "Tarot IDE",
+        "icon": "$(export)"
+      },
+      {
         "command": "tarot.doctor",
         "title": "%command.doctor.title%",
         "category": "Tarot IDE",

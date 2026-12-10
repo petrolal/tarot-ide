@@ -84,6 +84,7 @@ import {
 	setApprovedMcpEnvVars,
 	TarotMcpConfigService,
 } from './mcp/mcpConfigService';
+import { exportTarotWorkspace, importExternalWorkspaceToTarot } from './interop/workspaceMigration';
 import { TarotMemoryService } from './memory/memoryService';
 import { TarotPermissionsService } from './permissions/permissionsService';
 import {
@@ -1204,6 +1205,53 @@ export function activate(context: vscode.ExtensionContext): void {
 			const doc = await vscode.workspace.openTextDocument(saved.filePath);
 			await vscode.window.showTextDocument(doc);
 			void vscode.window.showInformationMessage(vscode.l10n.t('Saved local memory "{0}".', saved.id));
+		}),
+
+		vscode.commands.registerCommand('tarot.workspace.importExternal', async () => {
+			if (!vscode.workspace.isTrusted) {
+				void vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before importing external workspace configuration into .tarot/.'));
+				return;
+			}
+			const workspaceRoot = await ensureWorkspaceFolder();
+			if (!workspaceRoot) {
+				return;
+			}
+			const report = await importExternalWorkspaceToTarot(workspaceRoot);
+			specsProvider.refresh();
+			steeringProvider.refresh();
+			hooksProvider.refresh();
+			customAgentsProvider.refresh();
+			skillsProvider.refresh();
+			installedPowersProvider.refresh();
+			recipesProvider.refresh();
+			mcpProvider.refresh();
+			const doc = await vscode.workspace.openTextDocument({ content: report.summaryMarkdown, language: 'markdown' });
+			await vscode.window.showTextDocument(doc, { preview: true });
+		}),
+
+		vscode.commands.registerCommand('tarot.workspace.exportCompatible', async () => {
+			if (!vscode.workspace.isTrusted) {
+				void vscode.window.showWarningMessage(vscode.l10n.t('Trust this workspace before exporting .tarot/ configuration.'));
+				return;
+			}
+			const workspaceRoot = await ensureWorkspaceFolder();
+			if (!workspaceRoot) {
+				return;
+			}
+			const targetDir = await vscode.window.showInputBox({
+				prompt: vscode.l10n.t('Enter target directory name inside the workspace (e.g. .agent-export)'),
+				value: '.tarot-export',
+				validateInput: v => (!v.trim() || v.includes('/') || v.includes('\\') || v.trim() === '.tarot' || v.trim() === '.' || v.trim() === '..')
+					? vscode.l10n.t('Provide a single directory name other than .tarot')
+					: undefined,
+			});
+			if (!targetDir?.trim()) {
+				return;
+			}
+			const result = await exportTarotWorkspace(workspaceRoot, targetDir.trim());
+			void vscode.window.showInformationMessage(
+				vscode.l10n.t('Exported {0} file(s) to {1}/ ({2} existing skipped).', result.exportedFiles.length, targetDir.trim(), result.skippedExisting.length),
+			);
 		}),
 
 		vscode.commands.registerCommand('tarot.agents.runOnAll', async (initialPrompt?: string) => {
