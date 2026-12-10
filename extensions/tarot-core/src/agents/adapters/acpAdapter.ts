@@ -14,6 +14,7 @@ import {
 	buildAcpPromptContentBlocks,
 	JsonRpcMessage,
 	parseAcpCapabilities,
+	parseAcpExtensionNotification,
 	parseAcpSessionUpdate,
 	resolveAcpPermissionOption,
 } from './acpParser';
@@ -195,6 +196,11 @@ export class AcpAgentAdapter implements AgentAdapter {
 					}
 					if (msg.method === 'session/update') {
 						for (const ev of parseAcpSessionUpdate(msg.params)) {
+							onEvent(ev);
+						}
+					} else if (msg.method && msg.id === undefined) {
+						// KI-11: Extended ACP notifications (context-meter metadata, dynamic commands)
+						for (const ev of parseAcpExtensionNotification(msg.method, msg.params)) {
 							onEvent(ev);
 						}
 					} else if (msg.method === 'session/request_permission' && msg.id !== undefined) {

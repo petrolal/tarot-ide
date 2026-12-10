@@ -8,6 +8,7 @@ import { describe, it } from 'node:test';
 import {
 	buildAcpPromptContentBlocks,
 	parseAcpCapabilities,
+	parseAcpExtensionNotification,
 	parseAcpSessionUpdate,
 	resolveAcpPermissionOption,
 } from '../agents/adapters/acpParser';
@@ -47,12 +48,36 @@ describe('agents.adapters.acpParser', () => {
 		assert.equal(resolveAcpPermissionOption(params, 'vibe', 'acceptFileChanges', 'ask')?.optionId, 'allow-1');
 	});
 
-	it('KI-10: parses agentCapabilities.loadSession & promptCapabilities.image and builds native image blocks', () => {
-		assert.deepEqual(parseAcpCapabilities(undefined), { loadSession: false, supportsImagePrompt: false });
+	it('KI-10 & KI-11: parses agentCapabilities (loadSession, image, extensionMethods) and extended ACP notifications', () => {
+		assert.deepEqual(parseAcpCapabilities(undefined), { loadSession: false, supportsImagePrompt: false, extensionMethods: [] });
 		assert.deepEqual(
-			parseAcpCapabilities({ agentCapabilities: { loadSession: true, promptCapabilities: { image: true } } }),
-			{ loadSession: true, supportsImagePrompt: true },
+			parseAcpCapabilities({
+				agentCapabilities: {
+					loadSession: true,
+					promptCapabilities: { image: true },
+					_meta: { kiro: { extensionMethods: ['_kiro.dev/metadata', '_kiro.dev/commands/execute'] } },
+				},
+			}),
+			{
+				loadSession: true,
+				supportsImagePrompt: true,
+				extensionMethods: ['_kiro.dev/metadata', '_kiro.dev/commands/execute'],
+			},
 		);
+
+		const metaEvents = parseAcpExtensionNotification('_kiro.dev/metadata', {
+			contextUsagePercentage: 65,
+			usage: { inputTokens: 300, outputTokens: 150 },
+		});
+		assert.equal(metaEvents.length, 1);
+		assert.equal(metaEvents[0].metadata?.contextUsagePercent, 65);
+		assert.deepEqual(metaEvents[0].metadata?.turnUsage, { inputTokens: 300, outputTokens: 150, totalTokens: 450 });
+
+		const cmdEvents = parseAcpExtensionNotification('_kiro.dev/commands/available', {
+			commands: [{ name: 'plan', description: 'Switch to plan mode' }],
+		});
+		assert.equal(cmdEvents.length, 1);
+		assert.deepEqual(cmdEvents[0].metadata?.acpCommands, [{ name: 'plan', description: 'Switch to plan mode' }]);
 
 		const pngDataUrl = 'data:image/png;base64,iVBORw0KGgo=';
 		const attachments = [

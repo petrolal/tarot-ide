@@ -52,6 +52,7 @@ function setupAcpSession(options: {
 	loadSession?: boolean;
 	failLoadSession?: boolean;
 	imageCap?: boolean;
+	extensions?: boolean;
 } = {}): AcpSession {
 	const logFile = path.join(os.tmpdir(), `tarot-fake-acp-log-${process.pid}-${crypto.randomUUID()}.ndjson`);
 	const previous = {
@@ -60,6 +61,7 @@ function setupAcpSession(options: {
 		TAROT_FAKE_ACP_LOAD_SESSION: process.env.TAROT_FAKE_ACP_LOAD_SESSION,
 		TAROT_FAKE_ACP_LOAD_SESSION_FAIL: process.env.TAROT_FAKE_ACP_LOAD_SESSION_FAIL,
 		TAROT_FAKE_ACP_IMAGE_CAP: process.env.TAROT_FAKE_ACP_IMAGE_CAP,
+		TAROT_FAKE_ACP_EXTENSIONS: process.env.TAROT_FAKE_ACP_EXTENSIONS,
 	};
 	process.env.TAROT_FAKE_ACP_LOG_FILE = logFile;
 	const setFlag = (key: keyof typeof previous, enabled?: boolean) => {
@@ -73,6 +75,7 @@ function setupAcpSession(options: {
 	setFlag('TAROT_FAKE_ACP_LOAD_SESSION', options.loadSession);
 	setFlag('TAROT_FAKE_ACP_LOAD_SESSION_FAIL', options.failLoadSession);
 	setFlag('TAROT_FAKE_ACP_IMAGE_CAP', options.imageCap);
+	setFlag('TAROT_FAKE_ACP_EXTENSIONS', options.extensions);
 	return {
 		logFile,
 		readLogEntries: () => fs.existsSync(logFile)
@@ -231,6 +234,26 @@ describe('agents.adapters.AcpAgentAdapter (TD-42 contract tests)', () => {
 			assert.equal(promptBlocks.length, 2);
 			assert.equal(promptBlocks[0].type, 'text');
 			assert.deepEqual(promptBlocks[1], { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=' });
+		} finally {
+			session.cleanup();
+		}
+	});
+
+	it('KI-11: surfaces extended ACP metadata telemetry and available commands notifications', async () => {
+		const session = setupAcpSession({ extensions: true });
+		try {
+			const adapter = new AcpAgentAdapter(fakeEntry(), {});
+			const events: AgentEvent[] = [];
+			await adapter.run(baseRequest(), e => events.push(e), makeTestCancellationToken().token);
+
+			const metaEvent = events.find(e => e.type === 'status' && typeof e.metadata?.contextUsagePercent === 'number');
+			assert.ok(metaEvent, 'expected metadata status event');
+			assert.equal(metaEvent?.metadata?.contextUsagePercent, 42.5);
+			assert.deepEqual(metaEvent?.metadata?.turnUsage, { inputTokens: 120, outputTokens: 80, totalTokens: 200 });
+
+			const cmdEvent = events.find(e => e.type === 'status' && Array.isArray(e.metadata?.acpCommands));
+			assert.ok(cmdEvent, 'expected dynamic acpCommands status event');
+			assert.deepEqual(cmdEvent?.metadata?.acpCommands, [{ name: 'compact', description: 'Compact context' }]);
 		} finally {
 			session.cleanup();
 		}

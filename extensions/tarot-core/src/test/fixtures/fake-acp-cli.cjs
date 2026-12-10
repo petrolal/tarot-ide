@@ -17,6 +17,7 @@ const askPermission = process.env.TAROT_FAKE_ACP_REQUEST_PERMISSION === '1';
 const advertiseLoadSession = process.env.TAROT_FAKE_ACP_LOAD_SESSION === '1';
 const failLoadSession = process.env.TAROT_FAKE_ACP_LOAD_SESSION_FAIL === '1';
 const advertiseImageCap = process.env.TAROT_FAKE_ACP_IMAGE_CAP === '1';
+const advertiseExtensions = process.env.TAROT_FAKE_ACP_EXTENSIONS === '1';
 
 function log(entry) {
 	if (logFile) {
@@ -40,6 +41,16 @@ function callAdapter(method, params) {
 }
 
 async function handlePrompt(id) {
+	if (advertiseExtensions) {
+		send({
+			method: '_kiro.dev/commands/available',
+			params: { commands: [{ name: 'compact', description: 'Compact context' }] },
+		});
+		send({
+			method: '_kiro.dev/metadata',
+			params: { contextUsagePercentage: 42.5, usage: { inputTokens: 120, outputTokens: 80 } },
+		});
+	}
 	send({
 		method: 'session/update',
 		params: { update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Hello from fake ACP' } } },
@@ -90,6 +101,9 @@ process.stdin.on('data', chunk => {
 			}
 			if (advertiseImageCap) {
 				agentCapabilities.promptCapabilities = { image: true };
+			}
+			if (advertiseExtensions) {
+				agentCapabilities._meta = { kiro: { extensionMethods: ['_kiro.dev/metadata', '_kiro.dev/commands/available'] } };
 			}
 			send({ id: msg.id, result: { protocolVersion: 1, agentCapabilities } });
 		} else if (msg.method === 'session/load') {

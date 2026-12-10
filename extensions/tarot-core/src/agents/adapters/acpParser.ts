@@ -22,6 +22,13 @@ export interface AcpPermissionOption {
 export interface AcpAgentCapabilities {
 	readonly loadSession: boolean;
 	readonly supportsImagePrompt: boolean;
+	/** KI-11: Optional extension methods advertised under `agentCapabilities._meta`. */
+	readonly extensionMethods: readonly string[];
+}
+
+export interface AcpDynamicCommand {
+	readonly name: string;
+	readonly description?: string;
 }
 
 export type AcpPromptContentBlock =
@@ -29,8 +36,8 @@ export type AcpPromptContentBlock =
 	| { readonly type: 'image'; readonly mimeType: string; readonly data: string };
 
 /**
- * KI-10: Extracts relevant ACP server capabilities from the `initialize` JSON-RPC result
- * (`agentCapabilities.loadSession` and `agentCapabilities.promptCapabilities.image`). Pure.
+ * KI-10 & KI-11: Extracts relevant ACP server capabilities from the `initialize` JSON-RPC result
+ * (`agentCapabilities.loadSession`, `promptCapabilities.image`, and optional `_meta` extension methods). Pure.
  */
 export function parseAcpCapabilities(initResult: Record<string, unknown> | undefined): AcpAgentCapabilities {
 	const caps = (initResult?.agentCapabilities && typeof initResult.agentCapabilities === 'object'
@@ -39,10 +46,89 @@ export function parseAcpCapabilities(initResult: Record<string, unknown> | undef
 	const promptCaps = (caps?.promptCapabilities && typeof caps.promptCapabilities === 'object'
 		? caps.promptCapabilities
 		: undefined) as Record<string, unknown> | undefined;
+	const meta = (caps?._meta && typeof caps._meta === 'object'
+		? caps._meta
+		: undefined) as Record<string, unknown> | undefined;
+	const kiroMeta = (meta?.kiro && typeof meta.kiro === 'object'
+		? meta.kiro
+		: undefined) as Record<string, unknown> | undefined;
+	const rawMethods = Array.isArray(kiroMeta?.extensionMethods)
+		? kiroMeta.extensionMethods
+		: (Array.isArray(meta?.extensionMethods) ? meta.extensionMethods : []);
+	const extensionMethods = rawMethods
+		.filter((m): m is string => typeof m === 'string' && m.trim().length > 0)
+		.map(m => m.trim());
 	return {
 		loadSession: caps?.loadSession === true,
 		supportsImagePrompt: promptCaps?.image === true,
+		extensionMethods,
 	};
+}
+
+/**
+ * KI-11: Translates extended ACP notifications (context-meter metadata and dynamic command
+ * catalogs, e.g. `_kiro.dev/metadata`, `session/metadata`, `_kiro.dev/commands/available`,
+ * `available_commands_update`) into Tarot `AgentEvent`s. Pure — unit-testable.
+ */
+export function parseAcpExtensionNotification(
+	method: string,
+	params: Record<string, unknown> | undefined,
+): AgentEvent[] {
+	if (!method || !params || typeof params !== 'object') {
+		return [];
+	}
+	const lower = method.toLowerCase();
+
+	if (lower.endsWith('/metadata') || lower === 'session/metadata') {
+		const pctRaw = typeof params.contextUsagePercentage === 'number'
+			? params.contextUsagePercentage
+			: (typeof params.contextUsagePercent === 'number' ? params.contextUsagePercent : undefined);
+		const usageObj = (params.usage && typeof params.usage === 'object' ? params.usage : undefined) as Record<string, unknown> | undefined;
+		const inputTokens = typeof usageObj?.inputTokens === 'number' ? usageObj.inputTokens : undefined;
+		const outputTokens = typeof usageObj?.outputTokens === 'number' ? usageObj.outputTokens : undefined;
+		const totalTokens = typeof usageObj?.totalTokens === 'number'
+			? usageObj.totalTokens
+			: (inputTokens !== undefined && outputTokens !== undefined ? inputTokens + outputTokens : undefined);
+
+		const metadata: Record<string, unknown> = {};
+		if (pctRaw !== undefined && Number.isFinite(pctRaw)) {
+			metadata.contextUsagePercent = Math.max(0, Math.min(100, pctRaw));
+		}
+		if (totalTokens !== undefined && totalTokens > 0) {
+			metadata.turnUsage = { inputTokens, outputTokens, totalTokens };
+		}
+		if (Object.keys(metadata).length === 0) {
+			return [];
+		}
+		return [{ type: 'status', metadata }];
+	}
+
+	if (lower.endsWith('/commands/available') || lower.includes('available_commands')) {
+		const rawCommands = Array.isArray(params.commands)
+			? params.commands
+			: (Array.isArray(params.availableCommands) ? params.availableCommands : []);
+		const acpCommands: AcpDynamicCommand[] = [];
+		for (const item of rawCommands) {
+			if (typeof item === 'string' && item.trim()) {
+				acpCommands.push({ name: item.trim() });
+			} else if (item && typeof item === 'object' && typeof (item as Record<string, unknown>).name === 'string') {
+				const rec = item as Record<string, unknown>;
+				const name = (rec.name as string).trim();
+				if (name) {
+					acpCommands.push({
+						name,
+						description: typeof rec.description === 'string' ? rec.description.trim() : undefined,
+					});
+				}
+			}
+		}
+		if (acpCommands.length === 0) {
+			return [];
+		}
+		return [{ type: 'status', metadata: { acpCommands } }];
+	}
+
+	return [];
 }
 
 const DATA_URL_IMAGE_RE = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/;
