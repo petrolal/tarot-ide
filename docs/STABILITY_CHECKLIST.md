@@ -1,6 +1,6 @@
 # Tarot IDE — Checklist de Estabilidade (Release Gate "Stable")
 
-> **Status atual**: `0.x-beta` (Fases 1–6 concluídas). **Atualizado em 2026-12-04**: `TD-41`–`TD-46`, `TD-48` implementados e publicados em `tarot-main`; `TD-41` com Gate `G1` confirmado numa execução real de CI. `G3`/`G5` aguardam a mesma confirmação para o job `smoke-test-linux-deb` do `TD-48`. Só `TD-47` (P2, manual) continua pendente.
+> **Status atual**: `0.x-beta` (**Fases 1–6**, **Fase 7 `M7.1–M7.10`**, **Interoperabilidade Externa `KI-01–KI-23`** e **Gates `G1`, `G2`, `G4`, `G6`** 100% concluídos em 2026-12-09; `512/512` testes unitários + `28/28` testes ao vivo `TAROT_REAL_CLI=1`). `G3`/`G5` aguardam apenas confirmação em CI real do job `smoke-test-linux-deb` (`TD-48`), e `TD-47`/§7 aguardam execução manual em Linux.
 > **Filosofia**: o Tarot IDE é **CLI-first (BYOA)** — orquestra `claude`, `codex`, `agy` e agentes ACP já instalados. Competimos em **UX/fluxos de engenharia** (Specs, Hooks, Steering, Revisão, Workflows) sobre qualquer CLI, não em modelos próprios. Fora de escopo: web/mobile/cloud sandboxes, modelos gerenciados, billing.
 > **Plano detalhado**: [`EVOLUTION_PLAN_V2.md`](./EVOLUTION_PLAN_V2.md) §Fase 7. **Paridade com Kiro**: nenhum item da Fase 7 pode ser cortado.
 > Legenda: `📋 Pendente` · `🚧 Em andamento` · `✅ Concluído`.

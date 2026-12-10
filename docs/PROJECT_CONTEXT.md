@@ -1,7 +1,7 @@
 # Tarot IDE — Contexto, Stack, Regras e Casos de Uso
 
 > **Fonte única de verdade (Single Source of Truth)** para engenheiros e agentes de IA (`claude-code`, `codex`, `agy`, etc.) que atuam no desenvolvimento do **Tarot IDE**.
-> **Status de release**: `0.x-beta` — Stable (Linux) só após o Release Gate de `docs/STABILITY_CHECKLIST.md` (Fase 7: estabilização `TD-41–TD-48` + paridade Kiro `M7.1–M7.7`). **Filosofia**: CLI-first (BYOA) — competir em UX/fluxos sobre `claude`/`codex`/`agy`/ACP, não em modelos próprios.
+> **Status de release**: `0.x-beta` — Fases 1–6 (`M6.1–M6.34`), Fase 7 (`M7.1–M7.10`), Gates `G1`/`G2`/`G4`/`G6` e Interoperabilidade Externa (`KI-01–KI-23`, 100% agnóstica em produção) **100% concluídos** (`512/512` testes unitários + `28/28` testes ao vivo `TAROT_REAL_CLI=1`). Stable (Linux) aguarda apenas confirmação CI do job `smoke-test-linux-deb` (`G3`/`G5`) e roteiro manual (`TD-47` + §7 de `docs/STABILITY_CHECKLIST.md`). **Filosofia**: CLI-first (BYOA) — competir em UX/fluxos sobre `claude`/`codex`/`agy`/ACP, não em modelos próprios.
 > Leia este documento, `docs/EVOLUTION_PLAN_V2.md` (roadmap ativo Fases 6–7), `docs/STABILITY_CHECKLIST.md`, `docs/KIRO_ARCHITECTURE_REFERENCE.md` (paridade oficial com o Kiro IDE) e `docs/MIGRATION_PLAN.md` (Fases 1–5 e matriz de conflitos) antes de planejar ou alterar qualquer arquivo do repositório.
 
 ---
@@ -222,24 +222,37 @@ extensions/tarot-core/
     ├── common/                         # TD-18 — Helpers compartilhados puros (`html.ts`, `ids.ts`, `fs.ts`: escapeHtml, createNonce, sanitizeSlug, readJsonSafe)
     ├── commands/                       # Registradores e lógica de comandos (`workflowCommands.ts`, `specCommands.ts`, `scheduleAndLessonsCommands.ts`, `powersAndSkillsCommands.ts`, `crewCommands.ts`, `crewAutomationCommands.ts`, `slashCommandRegistry.ts` [M6.2], `nlConfigGenerator.ts` [M6.5], `nlToShellHelpers.ts` + `nlToShellCommand.ts` [M6.6], `pendingShellCard.ts` [M6.17])
     ├── editors/                        # M6.3 + M6.19 + M6.22 — Inline Quick Edit (`Ctrl+K`, `inlineEditHelpers.ts`, `inlineEditService.ts`), CodeActions (`tarotCodeActionProvider.ts`), Terminal Quick Fix (`terminalQuickFixModel.ts`, `terminalQuickFixProvider.ts`) e Tab Autocomplete FIM (`fimCompletionProvider.ts`: janela prefix/suffix, templates por família de modelo, sanitização e requests Ollama/OpenAI-compatible — provider `vscode.InlineCompletionItemProvider` registrado inline em `extension.ts`)
-    ├── config/tarotConfig.ts           # Leitura tipada de configurações tarot.agents.*
+    ├── config/
+    │   ├── tarotConfig.ts              # Leitura tipada de configurações tarot.* (agents, workflows, interop.externalTools, mcp.approvedEnvVars, memory.autoRecall, sandbox.*)
+    │   └── kiroInterop.ts              # KI-01 — Gate puro sincronizado com `tarot.interop.externalTools.enabled` (respeitando Workspace Trust e Safe Mode)
+    ├── cli/
+    │   └── headlessRunner.ts           # M7.6 — Runner headless/CI (usado por `bin/tarot-cli.mts`, zero `vscode` em runtime): workflows, specs e policy check com `ask = deny` e `--trust` obrigatório
     ├── agents/
-    │   ├── types.ts                    # Contratos AgentAdapter (com listModels), AgentStatus, AgentEvent, AgentModelOption, ReasoningEffort, ContextProviderKind
+    │   ├── types.ts                    # Contratos AgentAdapter (com listModels), AgentStatus, AgentEvent, AgentModelOption, ReasoningEffort, ContextProviderKind, acpSessionId, disallowedMcpTools
     │   ├── processRunner.ts            # Resolução segura de PATH + spawn(shell: false) + cancelamento + guarda de tamanho de linha de comando antes do spawn (commandLineLimits.ts)
     │   ├── commandLineLimits.ts        # Teto puro e testável (binário+argv) por plataforma — bem mais estrito no Windows — para falhar com erro claro em vez de E2BIG/ENAMETOOLONG do SO
     │   ├── promptBuilder.ts            # Composição de prompt (modo Vibe/Spec/Plan, autonomy, steering/skills/powers/custom-agent, Spec ativo, histórico, anexos #); cada seção truncada em 50k chars, nunca o prompt do usuário
     │   ├── sessionStore.ts             # Persistência multi-sessão agnóstica em .tarot/sessions/<id>.json (escrita atômica), hydrateFromDisk no boot, listPersistedSessions/deletePersistedSession, forkSession, truncateBeforeCheckpoint e integração multi-janela (`M6.31`)
-    │   ├── sessionSync.ts              # M6.31 — Sincronização multi-janela de sessões, fila de prompts (`M6.12`) e leases de execução exclusivos com heartbeat em `.tarot/sessions/.sync-state.json` (lockfile + escrita atômica + fs.watch/poll < 1s)
+    │   ├── sessionSync.ts              # M6.31 + TD-43/44 — Sincronização multi-janela com cache mtime/size (0 `fs.readFile` em tick ocioso), backoff de poll e leases exclusivos em `.tarot/sessions/.sync-state.json`
     │   ├── sessionConcurrency.ts       # M3.9c + M6.25 — Classificação/filtro de cards de sessão e regras de concorrência segura (mutex Spec, paralelo Plan/custom, aviso worktree, rejeição incondicional de sessão `isExternalTrigger` fora de worktree isolado)
     │   ├── runtimeManager.ts           # Auto-detecção (claude, agy, codex, custom CLI/ACP + catálogo ACP instalado no PATH), cache de listModelsForAgent() e Status Bar enxuta (Tarot · <agente>); agente ativo persiste em globalState
-    │   ├── agentCatalog.ts             # M3.8b — Catálogo declarativo de CLIs ACP (agy-acp, kiro-cli, opencode, goose)
-    │   ├── customAgentService.ts       # M3.8b — Descoberta e parse de Custom Agents (.tarot/agents/*.{md,json}, ~/.tarot/agents/, suporte a subpastas team/planner) + perfis Built-in
+    │   ├── agentCatalog.ts             # M3.8b — Catálogo declarativo agnóstico de CLIs ACP (`agy-acp`, `opencode`, `goose`; demais ACP configuráveis via `tarot.agents.custom`)
+    │   ├── customAgentService.ts       # M3.8b + KI-05/08/17/18 — Descoberta dual (.tarot/ > externo), normalizador legado `toolsSettings`/`allowedTools` + `/upgrade-agent`, globs confinados `file://`/`skill://` e ponte `knowledge://`
+    │   ├── permissionBridge.ts         # M7.3 + M7.8 + KI-16 — Ponte pré-escrita/pré-comando compartilhada (ACP + Claude Supervised) com hooks `PermissionRequest` e bloqueio de MCP `disabledTools`
+    │   ├── claudePermissionPromptServer.ts # M7.3 — Servidor MCP local efêmero para `claude --permission-prompt-tool` em modo Supervised
+    │   ├── multiRun.ts                 # M7.5 — Comparador multi-CLI ("Run on all" / `/compare`) em worktrees Git isolados com herança de permissões
+    │   ├── doctorReport.ts             # TD-46 — Diagnóstico copiável sem segredos (`tarot.doctor`)
     │   ├── subagentManager.ts          # M3.8b + TD-22 + M6.14b + M6.29 — Herança estrita de permissões (evaluateSubagentCapability), validação de DAG imutável/review loops estruturados, execução paralela por onda (runSubagentDag com onSubagentStop) e memória persistente isolada por perfil em `.tarot/steering/subagents/<profile>.md` (`[SUBAGENT_MEMORY]` / `<subagent_memory>`)
-    │   └── adapters/                   # claudeAdapter (+ claudeStreamParser — M6.23: extrai usage/custo real do evento `result`), agyAdapter (--mode auto/accept-edits/plan + agyStreamParser), codexAdapter (M6.23: extrai usage do evento `turn.completed`), customAdapter, acpAdapter + acpParser (JSON-RPC 2.0 sobre stdio), detectBinary.ts (TD-19)
+    │   └── adapters/                   # claudeAdapter (+ `--disallowedTools`), agyAdapter, codexAdapter, customAdapter, acpAdapter + acpParser (JSON-RPC 2.0, `session/load`, imagens nativas KI-10, telemetria/comandos estendidos KI-11), detectBinary.ts (TD-19/TD-42 baselines `claude`/`agy`/`codex`/`opencode`)
     ├── skills/
-    │   └── skillsService.ts            # M3.8b + Activity Bar — Agent Skills (SKILL.md), progressive disclosure (/nome, $nome, match por tópico), criação de scaffold e importação por pasta local ou URL GitHub/GitLab
+    │   └── skillsService.ts            # M3.8b + KI-05 — Agent Skills (`SKILL.md`), descoberta dual, progressive disclosure (`/nome`, `$nome`, match por tópico), scaffold e importação local/Git
     ├── powers/
-    │   └── powersService.ts            # M3.8b + Activity Bar — Agent Plugins (plugin.json + fallback POWER.md + skills/ + mcp.json), catálogo curado offline (5 starter Powers), instalação (catálogo/Git/local), criação/desinstalação segura e ativação sob demanda (/power:<id>, #<id>, keywords)
+    │   ├── powersService.ts            # M3.8b + M7.4 + KI-06/16 — Agent Plugins 1.0/1.1 (`plugin.json` com `author` objeto, `POWER.md`, `dev.kiro/*.md`, `hooks.json`, `${PLUGIN_ROOT}`/`${PLUGIN_DATA}`), 20 Powers curados offline, instalação Git/local e ativação sob demanda
+    │   └── powersDoctor.ts             # M7.4 — Diagnóstico e validação de manifestos de Powers/Skills/MCP (`tarot.powers.doctor`)
+    ├── interop/
+    │   └── workspaceMigration.ts       # KI-12/KI-13 — Importação/exportação bidirecional de configuração de workspace com relatório de validação e preservação de `M7.10`
+    ├── memory/
+    │   └── memoryService.ts            # KI-20 — Store Markdown local cross-session (`/memory`, `.tarot/memory/` + `~/.tarot/memory/`, `recall: always|relevant|off`, zero nuvem)
     ├── crew/
     │   ├── crewService.ts              # Paridade Kiro Crew — Crewmates persistentes (crewmate.json, memory.md, Work Ledger ledger.jsonl), camadas de memória (preferences.md, projects.md, history/), Knowledge Library local indexada sob demanda e parser/template TASK.md
     │   ├── semanticIndex.ts            # Fase 5 — Motor de busca semântica híbrida local (BM25 + embeddings vetoriais 128d cosseno + Reciprocal Rank Fusion)
@@ -248,12 +261,13 @@ extensions/tarot-core/
     │   ├── appsAndRemoteService.ts     # Fase 5 — Crew Apps SDK (.tarot/crew/apps/*/app.json) e instâncias remotas SSH (.tarot/crew/remotes.json, BatchMode=yes, shell: false)
     │   └── devServerService.ts         # Descoberta de scripts dev/start/serve/preview/watch em package.json + terminais gerenciados (`tarot.devServers.manage`)
     ├── mcp/
-    │   ├── mcpConfigService.ts         # M3.8b + M6.27 + M6.28 + M6.33 — Descoberta hierárquica (.tarot/settings/mcp.json + ~/.tarot/settings/mcp.json), stdio + remote, `upsertServer` atômico, OAuth diferido não-bloqueante (`McpDeferredOAuthManager` sobre `SecretStorage`, `partitionReadyAndPendingMcpServers`, rejeição de tokens em texto puro), redação de segredos em formatMcpContext e guarda de Safe Mode
+    │   ├── mcpConfigService.ts         # M3.8b + M6.27 + M6.28 + M6.33 + KI-05/06/16/22 — Descoberta hierárquica dual, `disabledTools`, `streamable-http`, `${PLUGIN_ROOT}`/`${PLUGIN_DATA}`, `${VAR_NAME}` com allowlist `approvedEnvVars`, `timeout`, OAuth diferido não-bloqueante (`McpDeferredOAuthManager`), redação de segredos e guarda de Safe Mode
     │   └── mcpCatalogService.ts        # M6.27 — MCP Marketplace Interno de Workspace/Time: lê exclusivamente `.tarot/settings/mcp-catalog.json` (rejeita registries/URLs externos, respeita Workspace Trust + Safe Mode) com instalação opt-in individual por servidor
     ├── integrations/
     │   └── externalTriggerListener.ts  # M6.25 — Background Agents via Gatilho Externo (`@tarot`): correspondência de menção + dedup, parsing tolerante de comentários do GitHub (`gh api`), prompt que delimita o comentário como dado externo não confiável, checkpoint de IDs processados e preview de publicação (lógica pura, sem `vscode`; orquestração — polling manual, worktree isolado, confirmação antes de publicar — vive em `extension.ts`)
     ├── context/
     │   ├── activeFileContext.ts        # M6.1b — Helpers puros do chip automático de arquivo ativo (*Current File* + range de seleção + deduplicação contra anexos manuais)
+    │   ├── ignoreService.ts            # KI-15 — Enforcement de `.tarotignore`/`.kiroignore` (regras globais nunca sobrescritas por negação de repo) em provedores de contexto, diff, chip ativo e `fs_read`
     │   ├── imageAttachmentService.ts   # M6.4 — Validação (MIME + magic bytes + 10 MB) e persistência de imagens (PNG/JPEG/WebP/GIF) e documentos binários/PDFs (até 20 MB) em `.tarot/attachments/`
     │   ├── inlineMentionService.ts     # M6.11 — Autocomplete inline de `@`/`#` (arquivos, pastas, specs e símbolos do workspace)
     │   ├── contextProviders.ts         # Provedores # completos (#File, #Folder, #Problems, #Git Diff, #Terminal, #Codebase, #Steering, #Spec, #MCP, #Current, #Code, #URL, #Repository, #Docs)
@@ -280,18 +294,22 @@ extensions/tarot-core/
     │   ├── hookMigration.ts            # Upconverte em memória o formato legado de hook para `v1` traduzindo `glob` para regex válida
     │   ├── hookRunner.ts               # Executa `action.command` via `/bin/sh -c`/`cmd.exe /c` (shell: false), STDIN JSON (com metadados Git/PR M6.26 e guarda EPIPE), timeout, exit 0/2/outro
     │   └── hookEngine.ts               # Descoberta hierárquica com reporte deduplicado de erros (onLoadErrors), KeyedHookQueue (debounce 250ms + lock serial), offload de saída > 3.000 chars em `.tarot/hooks/output/` (M6.14), `runGitEventHooks`/`detectGitPushTransition` (M6.26) e guarda de Safe Mode (M6.33)
-    ├── permissions/                    # M3.8a + M6.25 + M6.33 — Permissões Baseadas em Capacidades & Safe Mode
-    │   ├── permissionTypes.ts          # Capabilities/efeitos/escopos puros + parse/validação de `permissions.yaml` — inclui `external_trigger` (M6.25), excluída da expansão de `all`
+    ├── permissions/                    # M3.8a + M6.25 + M6.33 + M7.10 + KI-09/19 — Permissões Baseadas em Capacidades, Safe Mode & Sandbox Linux
+    │   ├── permissionTypes.ts          # Capabilities/efeitos/escopos puros + parse/validação de `permissions.yaml` — inclui `external_trigger` (M6.25) e `sandbox_network`
     │   ├── yamlLite.ts                 # Parser YAML zero-dependência com block scalars (`|`/`>`) e rejeição explícita de âncoras/aliases/merge keys/flow mappings/multi-doc
     │   ├── shellParser.ts              # Split de comandos compostos (`;`/`&&`/`||`/`|`) respeitando quotes/subshells; bloqueia `$()`/backtick/heredoc
     │   ├── presets.ts                  # `allow-all`/`edit-workspace`/`read-workspace`/`read-all`/`read-only-shell`/`dev-shell`/`approve-for-me`
-    │   ├── policyEngine.ts             # Avaliação pura: `deny > ask > allow > evaluate`, sem precedência entre escopos, proteção contra redirecionamento não citado; `external_trigger` (M6.25) default `deny` incondicional (nunca `ask`)
+    │   ├── policyEngine.ts             # Avaliação pura: `deny > ask > allow > evaluate`, `buildAgentScopeRules` (M7.10: strip `allow` de agentes de repo), proteção contra redirecionamento não citado e `.tarotignore`/`.kiroignore`
     │   ├── safeMode.ts                 # M6.33 — Máquina de estado pura do Safe Mode (`TAROT_SAFE_MODE` / `tarot.safeMode`), confirmação obrigatória para saída (`disable({ confirmed: true })`) e kill-switch global `isTarotSafeModeActive()`
+    │   ├── sandboxRunner.ts            # KI-19 — Wrapper opt-in Bubblewrap (`bwrap`, `shell: false`) no Linux para hooks, watch handlers e MCP `stdio` (fail-closed com `required: true`)
+    │   ├── externalPermissionsImporter.ts # KI-09 — Prévia e merge explícito de `permissions.yaml` externo para `~/.tarot/settings/permissions.yaml`
     │   ├── trustService.ts             # `vscode.workspace.isTrusted` + paths externos de `permissions.yaml` (user/workspace fora do repo)
-    │   └── permissionsService.ts       # Orquestra escopos tarot/user/workspace/session, aprovação, gate de hooks `command` (bloqueado em Safe Mode M6.33); watcher + toast deduplicado
+    │   └── permissionsService.ts       # Orquestra escopos tarot/user/workspace/agent/session, aprovação, enforcement de ignore em `fs_read`, gate de hooks `command`; watcher + toast deduplicado
     ├── specs/
-    │   ├── specService.ts              # Feature/Design-First/Bugfix/Quick Spec (EARS), Analyze Requirements, Sync Files e PBT parser & stepper logic
-    │   ├── markdownReview.ts           # Formatação em lote de comentários inline em Specs Markdown
+    │   ├── specService.ts              # Feature/Design-First/Bugfix/Quick Spec (EARS), `.config.kiro` (KI-21), Analyze Requirements, Sync Files e PBT parser & stepper logic
+    │   ├── pbtService.ts               # M7.1 — Detecção de stack PBT (`fast-check`/Hypothesis) e wrapper de prompt para tarefas com `**Property N:**`
+    │   ├── markdownReview.ts           # M7.2 — Persistência por Spec (`.markdown-review-comments.json` + `.gitignore`) e formatação em lote de comentários inline
+    │   ├── markdownReviewCodeLensProvider.ts # M7.2 — CodeLenses Review/Send/Clear em Specs Markdown (com Workspace Trust)
     │   ├── taskParser.ts               # Parser de checklists `- [ ]`/`- [x]` + opcionais `*`, `_Requirements:_`, `_Depends:_`, `**Property N**`/`**Validates:**`
     │   ├── taskGraph.ts                # Grafo de dependências puro: agrupa tasks pendentes em ondas (Kahn) e marca ondas cíclicas (`unsatisfiable`)
     │   ├── taskRunner.ts               # M3.6.7 + M6.16 — Orquestra "Run all Tasks" onda a onda (paralelo em worktrees isolados ou sequencial), pulando dependentes de tarefas que falharam e gerando `formatWaveSummaryMarkdown`

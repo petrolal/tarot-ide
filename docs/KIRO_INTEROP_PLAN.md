@@ -12,11 +12,13 @@
 
 ---
 
-## 1. Diagnóstico Atual
+## 1. Status Final (100% Concluído em 2026-12-09)
 
-Atualmente o Tarot IDE possui **paridade funcional 100% concluída (`M7.1`–`M7.10`)** sob o namespace `.tarot/` e inclui `kiro-cli` no catálogo declarativo de agentes ACP (`extensions/tarot-core/src/agents/agentCatalog.ts`).
+Todos os **23 itens (`KI-01`–`KI-23`)** deste plano foram implementados, verificados e publicados em `tarot-main`, somando-se à paridade funcional da Fase 7 (`M7.1`–`M7.10`) e ao fechamento do Release Gate `G2`:
 
-Entretanto, ao abrir um repositório que já contém uma pasta `.kiro/` (Specs, Steering, Hooks, Custom Agents, Skills, Powers, Workflows, `settings/mcp.json`), o Tarot ainda **não descobre automaticamente esses artefatos** — diferentemente do que já faz para `CLAUDE.md`, `.cursor/rules/*.mdc`, `.windsurfrules` e `.github/copilot-instructions.md` (`M6.20`).
+- **Descoberta dual silenciosa & agnóstica**: controlada por `tarot.interop.externalTools.enabled` (padrão `true`), respeitando Workspace Trust e Safe Mode, com `.tarot/` sempre vencendo em caso de conflito e escrita exclusiva em `.tarot/`.
+- **Marca 100% neutra em produção**: verificada automaticamente em `kiroInteropAndIgnore.test.ts` (zero menções a "Kiro" em `package.json`, `package.nls.json`, `ACP_AGENT_CATALOG` e `panel.css`).
+- **100% BYOA**: validado sem qualquer dependência de `kiro-cli` (`512/512` testes unitários/contrato + `28/28` testes ao vivo `TAROT_REAL_CLI=1` cobrindo `claude`, `codex`, `agy` e `opencode` ACP).
 
 ---
 
@@ -169,12 +171,12 @@ Permanecem explicitamente **fora de escopo**:
 
 ---
 
-## 6. Critérios de Verificação (DoD)
+## 6. Critérios de Verificação (DoD — 100% Verificados em 2026-12-09)
 
-1. `pnpm exec gulp compile-extension:tarot-core` sem erros e `node --test "extensions/tarot-core/out/test/**/*.test.js"` 100% verde.
-2. `node extensions/tarot-core/esbuild.mts` limpo; manifestos JSON válidos.
-3. Nenhuma violação de `AGENTS.md` §2 (`! rg -n "innerHTML|shell:\s*true" extensions/tarot-core/src extensions/tarot-core/media extensions/tarot-core/bin`).
-4. Workspace não confiável (`trusted = false`) e Safe Mode **nunca** leem nem executam nada de `.kiro/`.
-5. Agentes de `.kiro/agents/` nunca podem injetar regras `allow` (apenas `deny`/`ask`).
-6. Arquivos cobertos por `.tarotignore` / `.kiroignore` nunca vazam para contexto de prompt montado pelo Tarot nem são sobrescritos por agentes.
-7. **Invariante BYOA preservada**: nenhuma funcionalidade introduz chamadas diretas a SDKs/APIs de LLM nem exige `kiro-cli` — todos os artefatos `.kiro/` funcionam sobre `claude`, `codex`, `agy` ou qualquer agente ACP instalado na máquina.
+- [x] `pnpm exec gulp compile-extension:tarot-core` sem erros (0 erros TS) e `node --test "extensions/tarot-core/out/test/**/*.test.js"` 100% verde (**512/512** + **28/28** ao vivo com `TAROT_REAL_CLI=1`).
+- [x] `node extensions/tarot-core/esbuild.mts` limpo; manifestos JSON (`package.json`, `package.nls.json`) válidos.
+- [x] Nenhuma violação de `AGENTS.md` §2 (`! rg -n "innerHTML|shell:\s*true" extensions/tarot-core/src extensions/tarot-core/media extensions/tarot-core/bin`).
+- [x] Workspace não confiável (`trusted = false`) e Safe Mode **nunca** leem nem executam nada de `.tarot/` nem de `.kiro/`.
+- [x] Agentes de workspace (`.tarot/agents/`, `.kiro/agents/`, e `/upgrade-agent`) nunca podem injetar regras `allow` (apenas `deny`/`ask`, invariante `M7.10`).
+- [x] Arquivos cobertos por `.tarotignore` / `.kiroignore` nunca vazam para contexto de prompt montado pelo Tarot nem são sobrescritos por agentes; negação de repo nunca sobrescreve regra global.
+- [x] **Invariante BYOA & Marca Neutra preservadas**: nenhuma funcionalidade introduz chamadas diretas a SDKs/APIs de LLM nem exige `kiro-cli`, e nenhum nome "Kiro" aparece em UI/settings/catálogo/CSS de produção.

@@ -8,7 +8,7 @@
 
 Tarot IDE keeps the editor you already know and rebuilds the workflow around it: you describe intent in a spec, the IDE decomposes it into tasks, and a local AI agent CLI of your choice executes them — under your review, with checkpoints you can roll back.
 
-> **Status:** active development. **Phases 1–5 are 100% complete** (Core Identity, Agentic Kiro-Parity Core, Packaging/CI, Tarot Crew) and **Phase 6 (`EVOLUTION_PLAN_V2.md`)** is in progress — all **P0 milestones** + **P1 `M6.8`–`M6.10b`, `M6.15`–`M6.16`** (`M6.1`–`M6.16`, `M6.17`–`M6.20`, `M6.30`) are complete. See [Roadmap](#roadmap).
+> **Status:** `0.x-beta` — **Phases 1–7 (`M6.1–M6.34`, `M7.1–M7.10`), Release Gate `G1`/`G2`/`G4`/`G6`, and External Tool Interoperability (`KI-01–KI-23`) are 100% complete** (**512/512** unit/contract tests + **28/28** live `TAROT_REAL_CLI=1` adapter checks). Only the CI `.deb` smoke job (`G3`/`G5`) and manual Linux checklist remain before tagging Stable `v1.0.0`. See [Roadmap](#roadmap).
 
 ---
 
@@ -42,11 +42,13 @@ Automate the work around the work. `.tarot/hooks/*.json` supports `v1` hooks wit
 - **Inline Quick Edit (`Ctrl+K`) & CodeActions**: Edit selections inline with diff review, plus `✦ Fix / Explain / Refactor with Tarot`.
 - **Terminal AI**: Natural Language to Shell (`Ctrl+Shift+K`) gated by `permissions.yaml`, clickable pending shell command cards in chat, and Terminal Quick Fix.
 
-### External Rules Interoperability, Workflows, Powers & Tarot Crew
+### External Tool Interoperability, Local Memory, Linux Sandbox & Tarot Crew
 
-- **Cross-IDE Rules**: Reads `.tarot/steering/`, `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/*.mdc`, `.cursorrules`, `.windsurfrules`, and `.github/copilot-instructions.md` with one-click import.
-- **Multi-Agent Workflows & Recipes**: Declarative DAG workflows (`step`, `sequence`, `repeat`, `parallel`, `watch`) with 7 bundled recipes and multi-CLI adversarial steps.
-- **Skills, Powers, Sub-agents & Tarot Crew**: Progressive-disclosure `SKILL.md`, on-demand MCP Powers, capability-based `permissions.yaml` (stored outside the repo), persistent Crewmates, hybrid semantic search, Heartbeat daemon, HMAC webhooks, and SSH remotes.
+- **Tool-Agnostic Interoperability (`tarot.interop.externalTools.enabled`)**: Silently reads external AI workspace artifacts (`CLAUDE.md`, `.cursor/rules/*.mdc`, `.cursorrules`, `.windsurfrules`, `.github/copilot-instructions.md`, and external workspace folders/ignore files) alongside `.tarot/` (`.tarot/` always takes precedence; Tarot writes exclusively to `.tarot/`), with one-click workspace & external permissions importers.
+- **Local Cross-Session Memory (`/memory`)**: 100% local, auditable Markdown memory store (`.tarot/memory/` + `~/.tarot/memory/`, zero cloud) with `always | relevant | off` recall across every local AI CLI.
+- **Opt-in Linux OS Sandbox (`tarot.sandbox.*`)**: Kernel-level Bubblewrap (`bwrap`) isolation (`shell: false`, `--unshare-net`, workspace-write / read-only) for hook commands, workflow watch handlers, and local `stdio` MCP servers.
+- **Multi-CLI Comparator (`Run on all` / `/compare`) & Headless CLI**: Run the same prompt across 2–3 local CLIs in isolated git worktrees side by side, or execute workflows & Specs in CI via `bin/tarot-cli.mts` (`ask = deny`).
+- **Multi-Agent Workflows, Skills, Powers & Tarot Crew**: Declarative DAG workflows (`step`, `sequence`, `repeat`, `parallel`, `watch`) with 7 bundled recipes, progressive-disclosure `SKILL.md`, 20 offline curated Powers (Agent Plugins 1.0/1.1), MCP `disabledTools`/`streamable-http`/`approvedEnvVars`, capability-based `permissions.yaml` (stored outside the repo), persistent Crewmates, hybrid semantic search, Heartbeat daemon, HMAC webhooks, and SSH remotes.
 
 ### Context providers
 
@@ -111,21 +113,23 @@ Inside the repository, use the **Launch VS Code** Run and Debug configuration fo
 - **`npm install` refuses to run** — expected. Use `pnpm install`.
 - **`./scripts/code.sh` starts but nothing loads** — the client output is stale or missing; run `pnpm run compile-tarot` (or start `pnpm run watch-tarot`) first.
 
-## Key Settings *(14 contributed in `package.json`)*
+## Key Settings *(29 contributed in `package.json`)*
 
 | Setting | Default | Description |
 | --- | --- | --- |
 | `tarot.ui.openAgentPanelOnStartup` | `true` | Open the Tarot Agent panel in the right Secondary Side Bar on startup. |
 | `tarot.agents.default` | `"auto"` | Default local agent CLI; `auto` picks the first available installed CLI. |
-| `tarot.agents.paths.claude` | `""` | Custom executable path for the Claude Code CLI. |
-| `tarot.agents.paths.agy` | `""` | Custom executable path for the Antigravity CLI. |
-| `tarot.agents.paths.codex` | `""` | Custom executable path for the OpenAI Codex CLI. |
+| `tarot.agents.paths.{claude,agy,codex}` | `""` | Optional custom executable paths for local CLIs. |
 | `tarot.agents.timeoutMs` | `300000` | Maximum execution timeout for a single agent run, in milliseconds. |
-| `tarot.agents.custom` | `[]` | Additional custom local agent CLIs to expose. |
+| `tarot.agents.custom` | `[]` | Additional custom local CLI or ACP agents (`protocol: "acp"`). |
+| `tarot.interop.externalTools.enabled` | `true` | Silent read-only discovery of external AI tool rules, workspaces, and ignore files alongside `.tarot/` (`.tarot/` wins). |
+| `tarot.mcp.approvedEnvVars` | `[]` | Explicit allowlist of env var names permitted for `${VAR_NAME}` expansion in MCP configs. |
+| `tarot.memory.autoRecall` | `true` | Inject matching local cross-session `.tarot/memory/` & `~/.tarot/memory/` entries into prompts. |
+| `tarot.sandbox.{enabled,required,fsMode,networkMode}` | `false` / `workspace-write` / `none` | Opt-in Linux Bubblewrap (`bwrap`) sandbox for hooks, watch handlers, and `stdio` MCP servers. |
 
-### Key Commands *(117 contributed in `package.json`)*
+### Key Commands *(141 contributed in `package.json`)*
 
-`tarot.welcome` · `tarot.agentPanel.open` · `tarot.agent.sendSelection` (`Ctrl+L` / `Cmd+L`) · `tarot.editor.inlineEdit` (`Ctrl+K`) · `tarot.terminal.nlToShell` (`Ctrl+Shift+K`) · `tarot.agent.toggleFocusMode` · `tarot.agent.rewind` · `tarot.agent.exportZip` · `tarot.browserPreview.open` · `tarot.review.acceptFile` (`Alt+Y`) · `tarot.review.rejectFile` (`Alt+N`) · `tarot.git.prePrReview` · `tarot.git.generateCommitMessage` · `tarot.specs.create` · `tarot.specs.checkDrift` · `tarot.workflows.runRecipe` · `tarot.steering.importExternalRules` · `tarot.hooks.create`
+`tarot.welcome` · `tarot.doctor` · `tarot.agentPanel.open` · `tarot.agents.runOnAll` · `tarot.agents.upgradeLegacy` · `tarot.agent.sendSelection` (`Ctrl+L` / `Cmd+L`) · `tarot.editor.inlineEdit` (`Ctrl+K`) · `tarot.terminal.nlToShell` (`Ctrl+Shift+K`) · `tarot.agent.toggleFocusMode` · `tarot.agent.rewind` · `tarot.agent.exportZip` · `tarot.memory.manage` · `tarot.workspace.importExternal` · `tarot.workspace.exportCompatible` · `tarot.permissions.importExternal` · `tarot.powers.doctor` · `tarot.browserPreview.open` · `tarot.review.acceptFile` (`Alt+Y`) · `tarot.review.rejectFile` (`Alt+N`) · `tarot.git.prePrReview` · `tarot.git.generateCommitMessage` · `tarot.specs.create` · `tarot.specs.checkDrift` · `tarot.workflows.runRecipe` · `tarot.steering.importExternalRules` · `tarot.hooks.create`
 
 ## Architecture
 
@@ -133,30 +137,33 @@ Tarot IDE follows an **Extension-First** rule: everything the product adds lives
 
 ```
 extensions/tarot-core/src/
-├── agents/         # CLI/ACP adapters (claude, codex, agy, custom, acp), runtime, sessions, subagents
+├── agents/         # CLI/ACP adapters (claude, codex, agy, custom, acp), permissionBridge, multiRun comparator, runtime, sessions, subagents
 ├── checkpoints/    # Turn snapshots (Git & non-Git), restore & workspace pathGuard
+├── cli/            # Headless/CI runner (bin/tarot-cli.mts) over workflows, Specs & permissions (ask = deny)
 ├── commands/       # Domain command registrars, slashCommandRegistry, NL hooks/shell, pendingShellCard
 ├── common/         # Shared pure helpers (html, ids, fs)
-├── config/         # Typed tarot.* settings access
-├── context/        # '#' providers, '@' mentions, images/PDFs, Guided/Auto Compaction, portable .zip export, SSRF urlSafety
+├── config/         # Typed tarot.* settings access & external interop gate
+├── context/        # '#' providers, '@' mentions, .tarotignore privacy filter, images/PDFs, Guided/Auto Compaction, .zip export, SSRF urlSafety
 ├── crew/           # Tarot Crew (crewmates, hybrid semantic search, heartbeat, webhooks, apps, SSH, devServers)
-├── editors/        # Inline Quick Edit (Ctrl+K), CodeActions, Terminal Quick Fix
+├── editors/        # Inline Quick Edit (Ctrl+K), CodeActions, Terminal Quick Fix, opt-in Tab FIM
 ├── git/            # Pre-PR Review Queue, AI Commit Message, Git Worktrees
-├── hooks/          # Agent Hooks v1 engine, KeyedHookQueue, >3k log offloading, SubagentStop
-├── mcp/            # Hierarchical mcp.json discovery & secret redaction
-├── permissions/    # Capability-based permissions.yaml engine, shellParser, trustService
-├── powers/         # On-demand Agent Plugins (plugin.json / POWER.md)
-├── review/         # Cursor-style Inline Diff Review state, hunk engine & post-turn fs_write gate
+├── hooks/          # Agent Hooks v1 engine, structured JSON stdout, KeyedHookQueue, >3k log offloading, SubagentStop, Git/PR triggers
+├── interop/        # Bidirectional workspace config import/export with validation reports
+├── mcp/            # Hierarchical mcp.json discovery, disabledTools, streamable-http, approvedEnvVars, deferred OAuth & workspace catalog
+├── memory/         # Local cross-session Markdown memory store (.tarot/memory/ & ~/.tarot/memory/)
+├── permissions/    # Capability-based permissions.yaml engine, shellParser, Safe Mode, Linux bwrap sandbox, external importer & trustService
+├── powers/         # On-demand Agent Plugins 1.0/1.1 (20 offline curated Powers, plugin tokens & powersDoctor)
+├── review/         # Cursor-style Inline Diff Review state, hunk engine, PR Review Agent & post-turn fs_write gate
 ├── schedule/       # Cron scheduler & digests
 ├── skills/         # Progressive-disclosure Agent Skills (SKILL.md)
-├── specs/          # EARS Feature/Bugfix Specs, PBT, taskGraph/taskRunner, CodeLens & Sync
-├── steering/       # Hierarchical Steering, AGENTS.md, external rules (CLAUDE.md/.cursor/rules) & lessons
-├── views/          # 17 TreeViews, Agent Panel, resizable Focus Mode + icon strip, /rewind model, Workflow Run Editor, visual config editors
+├── specs/          # EARS Feature/Design-First/Bugfix Specs, PBT, Markdown Review, taskGraph/taskRunner, CodeLens, Drift & Evidence Summary
+├── steering/       # Hierarchical Steering, AGENTS.md, external rules, Output Styles & lessons
+├── views/          # 17 TreeViews, Agent Panel, Multi-CLI Comparator, resizable Focus Mode, /rewind, Workflow Run Editor, visual config editors
 ├── workflows/      # Declarative multi-agent DAG engine & bundled recipes
 └── extension.ts    # Activation & composition root
 ```
 
-Per-workspace artifacts live in `.tarot/` (specs, steering, hooks, sessions, checkpoints, `settings/mcp.json`), while permission files stay outside the repository, under `~/.tarot/` and the IDE's own data directory.
+Per-workspace artifacts live in `.tarot/` (specs, steering, hooks, memory, sessions, checkpoints, `settings/mcp.json`), while permission files stay outside the repository, under `~/.tarot/` and the IDE's own data directory.
 
 ## Roadmap
 
@@ -166,9 +173,9 @@ Per-workspace artifacts live in `.tarot/` (specs, steering, hooks, sessions, che
 | 3 | Agentic core: Specs (EARS/PBT), Steering, Hooks v1, Capability Permissions, Workflows, Skills/Powers, Sub-agents, Focus Mode, Schedules | ✅ Done |
 | 4 | Packaging and distribution (`.deb`/`.rpm`/ZIP CI/CD, Open VSX) | ✅ Done |
 | 5 | Tarot Crew (Crewmates, Hybrid Semantic Search, Heartbeat, HMAC Webhooks, Apps SDK, SSH Remotes) | ✅ Done |
-| 6 | Agentic Evolution v2 (`M6.1–M6.34`): Inline Diff Review, `Ctrl+K`, `/commands`, `/rewind`, Resizable Focus Mode, Portable `.zip` Export, Spec Drift Check, Live Browser Preview, Parallel Spec Task Waves, `@` mentions, Prompt Queue, Guided/Auto Compaction, External Rules, Parallel Worktrees, Tab FIM, Bugbot PR Review | 🚧 In progress *(all P0 + `M6.8–M6.10b, M6.15–M6.16` done; next P1: `M6.16b`)* |
-
-Active Phase 6 milestones are tracked in [`docs/EVOLUTION_PLAN_V2.md`](docs/EVOLUTION_PLAN_V2.md). Completed Phases 1–5 and the upstream conflict matrix live in [`docs/MIGRATION_PLAN.md`](docs/MIGRATION_PLAN.md).
+| 6 | Agentic Evolution v2 (`M6.1–M6.34`): Inline Diff Review, `Ctrl+K`, `/commands`, `/rewind`, Resizable Focus Mode, Portable `.zip` Export, Spec Drift Check, Live Browser Preview, Parallel Spec Task Waves, `@` mentions, Prompt Queue, Guided/Auto Compaction, External Rules, Parallel Worktrees, Tab FIM, Bugbot PR Review, Safe Mode, Accessibility Mode | ✅ Done |
+| 7 | Stabilization & CLI-first Parity (`TD-41–TD-48`, `M7.1–M7.10`, Release Gate `G1`/`G2`/`G4`/`G6`): Playwright E2E, live CLI matrix (`claude`/`codex`/`agy`/`opencode` ACP), PBT, Markdown Review, pre-write permission bridges, 20 offline Powers + doctor, Multi-CLI Comparator, Headless CLI | ✅ Done *(CI `.deb` smoke & manual checklist pending for `v1.0.0`)* |
+| Interop | Brand-agnostic External Tool Interoperability (`KI-01–KI-23`): silent read-only fallback, `.tarotignore`, MCP `disabledTools`/`streamable-http`/`approvedEnvVars`, ACP `session/load` + images + telemetry, structured hook JSON, confined resource globs + `knowledge://`, Linux `bwrap` sandbox, `/upgrade-agent`, workspace migration & local `/memory` | ✅ Done |
 
 ## Documentation
 
@@ -176,9 +183,11 @@ Active Phase 6 milestones are tracked in [`docs/EVOLUTION_PLAN_V2.md`](docs/EVOL
 | --- | --- |
 | [`AGENTS.md`](AGENTS.md) | Entry point for AI agents working in this repository: invariants, precedence, workflow. |
 | [`docs/PROJECT_CONTEXT.md`](docs/PROJECT_CONTEXT.md) | Product vision, stack, guardrails, use cases, `src/vs/` change map, module structure. |
-| [`docs/EVOLUTION_PLAN_V2.md`](docs/EVOLUTION_PLAN_V2.md) | Active Phase 6 roadmap (`M6.1–M6.34`) and technical debt tracker (`TD-01–TD-40`). |
+| [`docs/EVOLUTION_PLAN_V2.md`](docs/EVOLUTION_PLAN_V2.md) | Completed Phase 6–7 roadmap (`M6.1–M6.34`, `M7.1–M7.10`) and technical debt tracker (`TD-01–TD-48`). |
+| [`docs/STABILITY_CHECKLIST.md`](docs/STABILITY_CHECKLIST.md) | Linux Stable Release Gate (`G1–G6`), live CLI version matrix, and manual smoke checklist. |
+| [`docs/KIRO_INTEROP_PLAN.md`](docs/KIRO_INTEROP_PLAN.md) | Completed external tool interoperability checklist (`KI-01–KI-23`, 100% BYOA & brand-agnostic UI). |
 | [`docs/MIGRATION_PLAN.md`](docs/MIGRATION_PLAN.md) | Completed Phases 1–5 record and upstream sync conflict matrix. |
-| [`docs/KIRO_ARCHITECTURE_REFERENCE.md`](docs/KIRO_ARCHITECTURE_REFERENCE.md) | Validated reference for the Kiro-parity surfaces (Specs, Steering, Hooks, permissions, workflows). |
+| [`docs/KIRO_ARCHITECTURE_REFERENCE.md`](docs/KIRO_ARCHITECTURE_REFERENCE.md) | Architecture reference and `M7.7` parity audit. |
 
 > The project documentation is written in **Portuguese (pt-BR)**. The product UI, code, identifiers and commit messages are in **English**.
 
