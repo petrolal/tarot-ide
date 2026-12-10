@@ -704,7 +704,7 @@ export class TarotSteeringService {
 		}
 		const docs: SteeringDocument[] = [];
 		const isTrusted = options?.trusted === true;
-		const includeExternal = options?.includeExternal !== false;
+		const includeExternal = options?.includeExternal ?? isKiroInteropEnabled();
 		const includeKiro = options?.includeKiro ?? isKiroInteropEnabled();
 
 		// 1. Root & nested AGENTS.md (Kiro & cross-agent standard; M3.8b adds subdirectory support)
@@ -849,7 +849,7 @@ export class TarotSteeringService {
 			for (const doc of kiroDocs) {
 				found.push({
 					...doc,
-					id: `kiro-${doc.id}`,
+					id: `external-${doc.id}`,
 					fileName: `.kiro/steering/${doc.fileName}`,
 					scope: 'external',
 					externalSource: 'kiro',

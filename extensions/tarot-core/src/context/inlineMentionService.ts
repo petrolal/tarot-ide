@@ -191,7 +191,7 @@ export async function scanWorkspaceMentionCandidates(
 		const seenSlugs = new Set<string>();
 		const specRoots = [
 			{ root: path.join(workspaceRoot, '.tarot', 'specs'), detail: 'Spec' },
-			...(isKiroInteropEnabled() ? [{ root: path.join(workspaceRoot, '.kiro', 'specs'), detail: 'Spec (Kiro)' }] : []),
+			...(isKiroInteropEnabled() ? [{ root: path.join(workspaceRoot, '.kiro', 'specs'), detail: 'Spec' }] : []),
 		];
 		for (const { root: specsRoot, detail } of specRoots) {
 			try {

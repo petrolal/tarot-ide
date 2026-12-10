@@ -135,8 +135,8 @@ export function migrateLegacyHookFile(raw: unknown): HookFileV1 | undefined {
 			version: 'v1',
 			hooks: [
 				{
-					name: typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : 'kiro-legacy-hook',
-					description: typeof obj.description === 'string' ? obj.description : 'Migrated automatically from legacy .kiro.hook format.',
+					name: typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : 'legacy-hook',
+					description: typeof obj.description === 'string' ? obj.description : 'Migrated automatically from legacy hook format.',
 					enabled: obj.enabled !== false,
 					trigger: mappedTrigger,
 					matcher,

@@ -248,13 +248,13 @@ export function activate(context: vscode.ExtensionContext): void {
 		outputChannel.appendLine(`[SafeMode] Booted in Safe Mode (source=${safeModeController.getState().source}). AGENTS.md, Steering, Hooks, MCP, and Skills are disabled.`);
 	}
 
-	// KI-01 & KI-22: Sync `tarot.interop.kiro.enabled` and `tarot.mcp.approvedEnvVars` mirrors for pure discovery services.
-	setKiroInteropEnabled(getTarotConfig().kiroInteropEnabled);
+	// KI-01 & KI-22: Sync `tarot.interop.externalTools.enabled` and `tarot.mcp.approvedEnvVars` mirrors for pure discovery services.
+	setKiroInteropEnabled(getTarotConfig().externalToolsInteropEnabled);
 	setApprovedMcpEnvVars(getTarotConfig().approvedMcpEnvVars);
 	context.subscriptions.push(
 		vscode.workspace.onDidChangeConfiguration(e => {
-			if (e.affectsConfiguration('tarot.interop.kiro.enabled')) {
-				setKiroInteropEnabled(getTarotConfig().kiroInteropEnabled);
+			if (e.affectsConfiguration('tarot.interop.externalTools.enabled')) {
+				setKiroInteropEnabled(getTarotConfig().externalToolsInteropEnabled);
 			}
 			if (e.affectsConfiguration('tarot.mcp.approvedEnvVars')) {
 				setApprovedMcpEnvVars(getTarotConfig().approvedMcpEnvVars);

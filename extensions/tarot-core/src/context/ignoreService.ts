@@ -211,7 +211,7 @@ export class TarotIgnoreMatcher {
 		const shown = unique.slice(0, maxPatterns);
 		const extra = unique.length > maxPatterns ? ` (+${unique.length - maxPatterns} mais)` : '';
 		return [
-			'### Arquivos Ignorados por Privacidade (`.tarotignore` / `.kiroignore`)',
+			'### Arquivos Ignorados por Privacidade (`.tarotignore`)',
 			`Não leia, inspecione nem exponha conteúdo de arquivos que casem com os padrões abaixo${extra}:`,
 			shown.map(p => `- \`${p}\``).join('\n'),
 		].join('\n');

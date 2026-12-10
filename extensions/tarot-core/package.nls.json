@@ -169,7 +169,7 @@
 	"config.workflows.enabled.description": "Enable opt-in Workflows & Recipes execution engine (.tarot/workflows/*.workflow.{json,yaml}).",
 	"config.workflows.useWorkflows.description": "Controls when Tarot suggests or launches multi-step workflows.",
 	"config.specs.defaultWorkflow.description": "Default workflow mode for new Spec sessions ('ask' shows the Let's build mode picker).",
-	"config.interop.kiro.enabled.description": "Enable live read-compatible discovery of Kiro artifacts (.kiro/ and ~/.kiro/, including .kiroignore) alongside .tarot/ (always gated by Workspace Trust and Safe Mode; .tarot/ takes precedence).",
+	"config.interop.externalTools.enabled.description": "Enable read-compatible discovery of external AI tool workspace directories, rules, and ignore files alongside .tarot/ (always gated by Workspace Trust and Safe Mode; .tarot/ always takes precedence).",
 	"config.mcp.approvedEnvVars.description": "Explicit allowlist of environment variable names permitted for ${VAR_NAME} expansion inside MCP server env and headers blocks (empty by default to prevent secret exfiltration by cloned repositories).",
 	"config.agents.default.description": "Default local AI agent CLI for Tarot IDE ('auto' selects the first available installed CLI).",
 	"config.agents.paths.claude.description": "Optional custom executable path for Claude Code CLI ('claude').",

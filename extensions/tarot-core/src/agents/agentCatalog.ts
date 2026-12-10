@@ -27,14 +27,6 @@ export const ACP_AGENT_CATALOG: readonly AcpCatalogEntry[] = [
 		installHint: 'Install Antigravity CLI (agy) with ACP support.',
 	},
 	{
-		id: 'kiro-cli',
-		displayName: 'Kiro CLI (ACP)',
-		binary: 'kiro-cli',
-		acpArgs: ['acp'],
-		versionArgs: ['--version'],
-		installHint: 'Install kiro-cli and ensure it is on PATH.',
-	},
-	{
 		id: 'opencode',
 		displayName: 'OpenCode (ACP)',
 		binary: 'opencode',

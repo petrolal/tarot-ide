@@ -42,7 +42,7 @@ html, body {
 	height: 100vh;
 }
 
-/* Kiro-style Top Session Tab Bar (Clean, borderless tabs with 2px top accent) */
+/* Top Session Tab Bar (Clean, borderless tabs with 2px top accent) */
 .session-tabbar {
 	display: flex;
 	align-items: stretch;
@@ -180,7 +180,7 @@ html, body {
 	gap: 14px;
 }
 
-/* Interactive Empty State (Kiro Vibe vs Spec cards) */
+/* Interactive Empty State (Vibe vs Spec cards) */
 .empty-state {
 	width: 100%;
 	max-width: 560px;
@@ -856,7 +856,7 @@ body.vscode-light .transcript-link:hover {
 	color: #F5E08E;
 }
 
-/* Kiro Print-3: Updated task list progress card */
+/* Updated task list progress card */
 .task-progress-card {
 	background: #140E26;
 	border: 1px solid #312054;
@@ -1232,7 +1232,7 @@ body.vscode-light .prompt-queue-item { background: #FFFFFF; }
 	background: #2B1854;
 }
 
-/* Kiro Review Queue / Changed Files Bar */
+/* Review Queue / Changed Files Bar */
 .review-bar {
 	background: #140E26;
 	border: 1px solid #312054;
@@ -1596,7 +1596,7 @@ body.vscode-light .inline-diff-stat-del {
 	white-space: nowrap;
 }
 
-/* Exact Kiro Print-1/3/4 Composer Card */
+/* Composer Card */
 .composer-card {
 	display: flex;
 	flex-direction: column;
@@ -1786,7 +1786,7 @@ body.vscode-light .assistant-avatar {
 	color: #FFFFFF;
 }
 
-/* Custom Kiro-style Picker Buttons & Popovers (Model / CLI / Effort / Mode) */
+/* Custom Picker Buttons & Popovers (Model / CLI / Effort / Mode) */
 .picker-trigger-btn {
 	display: inline-flex;
 	align-items: center;

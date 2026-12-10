@@ -308,7 +308,7 @@ export async function resolveContextProvider(kind: ContextProviderKind): Promise
 			}
 			const rel = vscode.workspace.asRelativePath(editor.document.uri, false);
 			if (ignoreMatcher.isIgnored(rel, root)) {
-				vscode.window.showWarningMessage(vscode.l10n.t('"{0}" is excluded by .tarotignore / .kiroignore.', rel));
+				vscode.window.showWarningMessage(vscode.l10n.t('"{0}" is excluded by workspace ignore rules.', rel));
 				return undefined;
 			}
 			const selection = editor.selection.isEmpty ? undefined : editor.document.getText(editor.selection);

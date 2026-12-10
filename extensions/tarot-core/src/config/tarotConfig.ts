@@ -23,7 +23,7 @@ export interface TarotConfig {
 	readonly defaultSpecWorkflow: DefaultSpecWorkflow;
 	readonly workflowsEnabled: boolean;
 	readonly useWorkflows: UseWorkflowsPolicy;
-	readonly kiroInteropEnabled: boolean;
+	readonly externalToolsInteropEnabled: boolean;
 	readonly approvedMcpEnvVars: readonly string[];
 }
 
@@ -56,7 +56,7 @@ export function getTarotConfig(): TarotConfig {
 		defaultSpecWorkflow: cfg.get<DefaultSpecWorkflow>('specs.defaultWorkflow', 'ask'),
 		workflowsEnabled: cfg.get<boolean>('workflows.enabled', false),
 		useWorkflows: cfg.get<UseWorkflowsPolicy>('workflows.useWorkflows', 'onlyWhenAsked'),
-		kiroInteropEnabled: cfg.get<boolean>('interop.kiro.enabled', true),
+		externalToolsInteropEnabled: cfg.get<boolean>('interop.externalTools.enabled', true),
 		approvedMcpEnvVars: (cfg.get<readonly string[]>('mcp.approvedEnvVars', []) ?? [])
 			.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
 			.map(v => v.trim()),

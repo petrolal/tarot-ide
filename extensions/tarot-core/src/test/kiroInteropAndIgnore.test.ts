@@ -8,6 +8,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, it } from 'node:test';
+import { ACP_AGENT_CATALOG } from '../agents/agentCatalog';
 import {
 	canReadGlobalKiro,
 	canReadWorkspaceKiro,
@@ -151,5 +152,18 @@ describe('KI-15 — .kiroignore & .tarotignore privacy enforcement', () => {
 		assert.equal(evaluateCapability(scopes, 'fs_write', '.kiro/agents/dev.md').effect, 'ask');
 		assert.equal(evaluateCapability(scopes, 'fs_write', '.kiro/workflows/ci.workflow.json').effect, 'ask');
 		assert.equal(evaluateCapability(scopes, 'fs_write', '.kiro/powers/db/plugin.json').effect, 'ask');
+	});
+
+	it('keeps production UI manifests, ACP catalog, and webview CSS 100% brand-agnostic (zero third-party Kiro branding)', async () => {
+		const extRoot = path.resolve(__dirname, '..', '..');
+		const pkgRaw = await fs.readFile(path.join(extRoot, 'package.json'), 'utf8');
+		const nlsRaw = await fs.readFile(path.join(extRoot, 'package.nls.json'), 'utf8');
+		const cssRaw = await fs.readFile(path.join(extRoot, 'media', 'webview', 'panel.css'), 'utf8');
+
+		assert.doesNotMatch(pkgRaw, /kiro/i, 'package.json must not expose third-party Kiro branding');
+		assert.doesNotMatch(nlsRaw, /kiro/i, 'package.nls.json must not expose third-party Kiro branding');
+		assert.doesNotMatch(cssRaw, /kiro/i, 'panel.css must not contain third-party Kiro branding');
+		assert.match(pkgRaw, /"tarot\.interop\.externalTools\.enabled"/);
+		assert.equal(ACP_AGENT_CATALOG.some(e => /kiro/i.test(`${e.id} ${e.displayName} ${e.binary}`)), false);
 	});
 });

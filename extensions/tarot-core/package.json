@@ -796,10 +796,10 @@
           ],
           "description": "%config.specs.defaultWorkflow.description%"
         },
-        "tarot.interop.kiro.enabled": {
+        "tarot.interop.externalTools.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "%config.interop.kiro.enabled.description%"
+          "description": "%config.interop.externalTools.enabled.description%"
         },
         "tarot.mcp.approvedEnvVars": {
           "type": "array",
