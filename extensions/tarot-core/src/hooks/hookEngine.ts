@@ -211,6 +211,83 @@ export interface HookAgentAction {
 	readonly prompt: string;
 }
 
+/**
+ * KI-23: Structured JSON stdout protocol optionally returned by `command` hooks
+ * (`continue`, `stopReason`, `suppressOutput`, `systemMessage`, `additionalContext`,
+ * plus Claude/Kiro `hookSpecificOutput.additionalContext` and `decision: "block"`).
+ */
+export interface StructuredHookStdout {
+	readonly continue?: boolean;
+	readonly stopReason?: string;
+	readonly suppressOutput?: boolean;
+	readonly systemMessage?: string;
+	readonly additionalContext?: string;
+}
+
+const STRUCTURED_HOOK_KEYS = new Set([
+	'continue',
+	'stopReason',
+	'suppressOutput',
+	'systemMessage',
+	'additionalContext',
+	'decision',
+	'hookSpecificOutput',
+]);
+
+/**
+ * KI-23: Parses optional structured JSON stdout from a command hook.
+ * Returns `undefined` for plain text or arbitrary non-hook JSON objects so normal script
+ * output continues to be passed through verbatim. Pure — unit-testable.
+ */
+export function parseStructuredHookStdout(stdout: string): StructuredHookStdout | undefined {
+	const trimmed = stdout.trim();
+	if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) {
+		return undefined;
+	}
+	let raw: unknown;
+	try {
+		raw = JSON.parse(trimmed);
+	} catch {
+		return undefined;
+	}
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+		return undefined;
+	}
+	const obj = raw as Record<string, unknown>;
+	const hasKnownKey = Object.keys(obj).some(k => STRUCTURED_HOOK_KEYS.has(k));
+	if (!hasKnownKey) {
+		return undefined;
+	}
+
+	const decisionStr = typeof obj.decision === 'string' ? obj.decision.trim().toLowerCase() : undefined;
+	const continueVal = typeof obj.continue === 'boolean'
+		? obj.continue
+		: (decisionStr === 'block' || decisionStr === 'deny' ? false : undefined);
+	const stopReason = typeof obj.stopReason === 'string' && obj.stopReason.trim()
+		? obj.stopReason.trim()
+		: (typeof obj.reason === 'string' && obj.reason.trim() ? obj.reason.trim() : undefined);
+	const suppressOutput = typeof obj.suppressOutput === 'boolean' ? obj.suppressOutput : undefined;
+	const systemMessage = typeof obj.systemMessage === 'string' && obj.systemMessage.trim()
+		? obj.systemMessage.trim()
+		: undefined;
+
+	const specific = obj.hookSpecificOutput && typeof obj.hookSpecificOutput === 'object' && !Array.isArray(obj.hookSpecificOutput)
+		? (obj.hookSpecificOutput as Record<string, unknown>)
+		: undefined;
+	const additionalContextRaw = typeof obj.additionalContext === 'string'
+		? obj.additionalContext
+		: (typeof specific?.additionalContext === 'string' ? specific.additionalContext : undefined);
+	const additionalContext = additionalContextRaw?.trim() ? additionalContextRaw.trim() : undefined;
+
+	return {
+		continue: continueVal,
+		stopReason,
+		suppressOutput,
+		systemMessage,
+		additionalContext,
+	};
+}
+
 export interface HookRunSummary {
 	readonly blocked: boolean;
 	readonly blockedBy?: HookDefinition;
@@ -220,6 +297,8 @@ export interface HookRunSummary {
 	/** `agent`-action hooks to dispatch as their own prompt (every trigger except `PromptSubmit`). */
 	readonly agentActions: readonly HookAgentAction[];
 	readonly warnings: readonly HookRunWarning[];
+	/** KI-23: Optional user-facing messages emitted via structured JSON `systemMessage`. */
+	readonly systemMessages?: readonly string[];
 }
 
 const EMPTY_SUMMARY: HookRunSummary = { blocked: false, contextAppend: [], agentActions: [], warnings: [] };
@@ -329,6 +408,7 @@ export async function runHooksForTrigger(
 	const contextAppend: string[] = [];
 	const agentActions: HookAgentAction[] = [];
 	const warnings: HookRunWarning[] = [];
+	const systemMessages: string[] = [];
 
 	for (const hook of selected) {
 		if (hook.action.type === 'agent') {
@@ -355,13 +435,38 @@ export async function runHooksForTrigger(
 				contextAppend,
 				agentActions,
 				warnings,
+				...(systemMessages.length > 0 ? { systemMessages } : {}),
 			};
 		}
 		if (outcome.kind === 'ok' && outcome.stdout) {
-			const formatted = await persistLongHookOutputIfNeeded(context.cwd, hook.name, outcome.stdout, {
-				maxInlineChars: options?.maxInlineOutputChars,
-			});
-			contextAppend.push(`[Hook: ${hook.name}]\n${formatted.text}`);
+			const structured = parseStructuredHookStdout(outcome.stdout);
+			if (structured) {
+				if (structured.systemMessage) {
+					systemMessages.push(structured.systemMessage);
+				}
+				if (structured.continue === false) {
+					return {
+						blocked: true,
+						blockedBy: hook,
+						blockReason: structured.stopReason || structured.systemMessage || `Hook "${hook.name}" denied this action (continue: false).`,
+						contextAppend,
+						agentActions,
+						warnings,
+						...(systemMessages.length > 0 ? { systemMessages } : {}),
+					};
+				}
+				if (structured.additionalContext && !structured.suppressOutput) {
+					const formatted = await persistLongHookOutputIfNeeded(context.cwd, hook.name, structured.additionalContext, {
+						maxInlineChars: options?.maxInlineOutputChars,
+					});
+					contextAppend.push(`[Hook: ${hook.name}]\n${formatted.text}`);
+				}
+			} else {
+				const formatted = await persistLongHookOutputIfNeeded(context.cwd, hook.name, outcome.stdout, {
+					maxInlineChars: options?.maxInlineOutputChars,
+				});
+				contextAppend.push(`[Hook: ${hook.name}]\n${formatted.text}`);
+			}
 		} else if (outcome.kind === 'warn') {
 			warnings.push({ hook, message: outcome.stderr || `Hook "${hook.name}" exited with code ${outcome.exitCode}.` });
 		} else if (outcome.kind === 'timeout') {
@@ -369,7 +474,13 @@ export async function runHooksForTrigger(
 		}
 	}
 
-	return { blocked: false, contextAppend, agentActions, warnings };
+	return {
+		blocked: false,
+		contextAppend,
+		agentActions,
+		warnings,
+		...(systemMessages.length > 0 ? { systemMessages } : {}),
+	};
 }
 
 /**
@@ -415,6 +526,7 @@ export async function runGitEventHooks(
 	const contextAppend: string[] = [];
 	const agentActions: HookAgentAction[] = [];
 	const warnings: HookRunWarning[] = [];
+	const systemMessages: string[] = [];
 
 	for (const hook of selected) {
 		if (hook.action.type === 'agent') {
@@ -434,13 +546,38 @@ export async function runGitEventHooks(
 				contextAppend,
 				agentActions,
 				warnings,
+				...(systemMessages.length > 0 ? { systemMessages } : {}),
 			};
 		}
 		if (outcome.kind === 'ok' && outcome.stdout) {
-			const formatted = await persistLongHookOutputIfNeeded(cwd, hook.name, outcome.stdout, {
-				maxInlineChars: options.maxInlineOutputChars,
-			});
-			contextAppend.push(`[Hook: ${hook.name}]\n${formatted.text}`);
+			const structured = parseStructuredHookStdout(outcome.stdout);
+			if (structured) {
+				if (structured.systemMessage) {
+					systemMessages.push(structured.systemMessage);
+				}
+				if (structured.continue === false) {
+					return {
+						blocked: true,
+						blockedBy: hook,
+						blockReason: structured.stopReason || structured.systemMessage || `Hook "${hook.name}" denied this action (continue: false).`,
+						contextAppend,
+						agentActions,
+						warnings,
+						...(systemMessages.length > 0 ? { systemMessages } : {}),
+					};
+				}
+				if (structured.additionalContext && !structured.suppressOutput) {
+					const formatted = await persistLongHookOutputIfNeeded(cwd, hook.name, structured.additionalContext, {
+						maxInlineChars: options.maxInlineOutputChars,
+					});
+					contextAppend.push(`[Hook: ${hook.name}]\n${formatted.text}`);
+				}
+			} else {
+				const formatted = await persistLongHookOutputIfNeeded(cwd, hook.name, outcome.stdout, {
+					maxInlineChars: options.maxInlineOutputChars,
+				});
+				contextAppend.push(`[Hook: ${hook.name}]\n${formatted.text}`);
+			}
 		} else if (outcome.kind === 'warn') {
 			warnings.push({ hook, message: outcome.stderr || `Hook "${hook.name}" exited with code ${outcome.exitCode}.` });
 		} else if (outcome.kind === 'timeout') {
@@ -448,7 +585,13 @@ export async function runGitEventHooks(
 		}
 	}
 
-	return { blocked: false, contextAppend, agentActions, warnings };
+	return {
+		blocked: false,
+		contextAppend,
+		agentActions,
+		warnings,
+		...(systemMessages.length > 0 ? { systemMessages } : {}),
+	};
 }
 
 /**

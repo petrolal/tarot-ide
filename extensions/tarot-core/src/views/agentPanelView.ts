@@ -1801,6 +1801,9 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 					{ inlineAgentPrompts: true, runCommand: this.runGatedHookCommand },
 				);
 				this.logHookWarnings(sessionStart.warnings);
+				for (const msg of sessionStart.systemMessages ?? []) {
+					this.postMessage({ type: 'streamStatus', content: msg });
+				}
 				if (sessionStart.contextAppend.length > 0) {
 					lifecycleContextChunks.push(...sessionStart.contextAppend);
 				}
@@ -1812,6 +1815,9 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 					{ cwd, session_id: session.id, user_prompt: prompt },
 					{ matchInput: prompt, inlineAgentPrompts: true, runCommand: this.runGatedHookCommand },
 				);
+				for (const msg of promptSubmit.systemMessages ?? []) {
+					this.postMessage({ type: 'streamStatus', content: msg });
+				}
 				if (promptSubmit.blocked) {
 					this.postMessage({ type: 'streamError', content: vscode.l10n.t('Blocked by hook "{0}": {1}', promptSubmit.blockedBy?.name ?? '?', promptSubmit.blockReason ?? '') });
 					return false;

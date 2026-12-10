@@ -14,6 +14,7 @@ import {
 	GitEventSnapshot,
 	KeyedHookQueue,
 	MAX_INLINE_HOOK_OUTPUT_CHARS,
+	parseStructuredHookStdout,
 	persistLongHookOutputIfNeeded,
 	resolveHookConfirmConfig,
 	runGitEventHooks,
@@ -564,5 +565,81 @@ describe('hookEngine KI-04 & KI-07 (Kiro hooks discovery, legacy .kiro.hook, ali
 		} finally {
 			await fs.rm(tmp, { recursive: true, force: true });
 		}
+	});
+});
+
+describe('KI-23 — Structured JSON stdout for command hooks', () => {
+	it('parses structured hook JSON (continue, suppressOutput, systemMessage, additionalContext, hookSpecificOutput) and ignores plain JSON', () => {
+		assert.equal(parseStructuredHookStdout('plain text'), undefined);
+		assert.equal(parseStructuredHookStdout('{"version":"1.0.0"}'), undefined);
+
+		const parsed = parseStructuredHookStdout(JSON.stringify({
+			continue: true,
+			suppressOutput: false,
+			systemMessage: 'Lint passed with 0 warnings.',
+			hookSpecificOutput: { additionalContext: 'Target env: staging' },
+		}));
+		assert.deepEqual(parsed, {
+			continue: true,
+			stopReason: undefined,
+			suppressOutput: false,
+			systemMessage: 'Lint passed with 0 warnings.',
+			additionalContext: 'Target env: staging',
+		});
+
+		const blocked = parseStructuredHookStdout(JSON.stringify({ decision: 'block', reason: 'Missing ticket ID' }));
+		assert.equal(blocked?.continue, false);
+		assert.equal(blocked?.stopReason, 'Missing ticket ID');
+	});
+
+	it('honors continue:false blocking, suppressOutput, systemMessage & additionalContext in runHooksForTrigger', async () => {
+		const hooks = [
+			makeHook({ name: 'ctx-hook', trigger: 'PromptSubmit', action: { type: 'command', command: 'echo json' } }),
+			makeHook({ name: 'quiet-hook', trigger: 'PromptSubmit', action: { type: 'command', command: 'echo quiet' } }),
+		];
+		let idx = 0;
+		const res = await runHooksForTrigger(hooks, 'PromptSubmit', { cwd: '/ws' }, {
+			runCommand: async () => {
+				idx++;
+				if (idx === 1) {
+					return {
+						kind: 'ok',
+						stdout: JSON.stringify({
+							continue: true,
+							systemMessage: 'Context injected',
+							additionalContext: 'Use strict mode.',
+						}),
+					};
+				}
+				return {
+					kind: 'ok',
+					stdout: JSON.stringify({
+						suppressOutput: true,
+						additionalContext: 'Should be suppressed',
+						systemMessage: 'Quiet check ok',
+					}),
+				};
+			},
+		});
+		assert.equal(res.blocked, false);
+		assert.deepEqual(res.systemMessages, ['Context injected', 'Quiet check ok']);
+		assert.equal(res.contextAppend.length, 1);
+		assert.match(res.contextAppend[0], /Use strict mode\./);
+
+		// continue: false blocks immediately
+		const blockRes = await runHooksForTrigger(
+			[makeHook({ name: 'gate', trigger: 'PromptSubmit', action: { type: 'command', command: 'echo block' } })],
+			'PromptSubmit',
+			{ cwd: '/ws' },
+			{
+				runCommand: async () => ({
+					kind: 'ok',
+					stdout: JSON.stringify({ continue: false, stopReason: 'Policy gate rejected prompt', systemMessage: 'Blocked' }),
+				}),
+			},
+		);
+		assert.equal(blockRes.blocked, true);
+		assert.equal(blockRes.blockReason, 'Policy gate rejected prompt');
+		assert.deepEqual(blockRes.systemMessages, ['Blocked']);
 	});
 });
