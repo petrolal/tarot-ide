@@ -86,6 +86,11 @@ import {
 } from './mcp/mcpConfigService';
 import { TarotMemoryService } from './memory/memoryService';
 import { TarotPermissionsService } from './permissions/permissionsService';
+import {
+	applyExternalPermissionsImport,
+	getDefaultExternalUserPermissionsPath,
+	previewExternalPermissionsImport,
+} from './permissions/externalPermissionsImporter';
 import { createAcpApprovalBridge, PermissionDecisionSource, PermissionRequestHookCallback } from './agents/permissionBridge';
 import { SAFE_MODE_ENV_VAR, setTarotSafeModeController, TarotSafeModeController } from './permissions/safeMode';
 import { buildBwrapSpawnSpec, DEFAULT_LINUX_SANDBOX_CONFIG, setLinuxSandboxConfig } from './permissions/sandboxRunner';
@@ -2043,6 +2048,64 @@ export function activate(context: vscode.ExtensionContext): void {
 				selectedTrigger = picked.trigger;
 			}
 			await runGitEventAutomation(selectedTrigger, { headless: false, notifyIfNone: true });
+		}),
+
+		vscode.commands.registerCommand('tarot.permissions.importExternal', async () => {
+			const defaultExternal = getDefaultExternalUserPermissionsPath();
+			let sourcePath: string | undefined;
+			const hasDefault = await fs.access(defaultExternal).then(() => true, () => false);
+			if (hasDefault) {
+				const choice = await vscode.window.showQuickPick(
+					[
+						{ label: vscode.l10n.t('Import detected external user permissions'), description: defaultExternal, mode: 'default' as const },
+						{ label: vscode.l10n.t('Choose a permissions.yaml file...'), description: vscode.l10n.t('Browse filesystem'), mode: 'browse' as const },
+					],
+					{ placeHolder: vscode.l10n.t('Select source permissions file to preview before importing into ~/.tarot/settings/permissions.yaml') },
+				);
+				if (!choice) {
+					return;
+				}
+				sourcePath = choice.mode === 'default' ? defaultExternal : undefined;
+			}
+			if (!sourcePath) {
+				const uris = await vscode.window.showOpenDialog({
+					canSelectMany: false,
+					filters: { YAML: ['yaml', 'yml'] },
+					openLabel: vscode.l10n.t('Preview Permissions Import'),
+				});
+				sourcePath = uris?.[0]?.fsPath;
+			}
+			if (!sourcePath) {
+				return;
+			}
+
+			const targetPath = trustService.getUserPermissionsPath();
+			const preview = await previewExternalPermissionsImport(sourcePath, targetPath);
+			if (preview.errors.length > 0 && preview.incomingRules.length === 0) {
+				void vscode.window.showErrorMessage(vscode.l10n.t('Could not parse permissions file: {0}', preview.errors[0]));
+				return;
+			}
+			if (preview.newRules.length === 0) {
+				void vscode.window.showInformationMessage(vscode.l10n.t('All {0} permission rules are already present in ~/.tarot/settings/permissions.yaml.', preview.duplicateCount));
+				return;
+			}
+
+			const previewSnippet = preview.previewLines.slice(0, 12).join('\n') + (preview.previewLines.length > 12 ? `\n... (+${preview.previewLines.length - 12} more)` : '');
+			const confirmLabel = vscode.l10n.t('Merge {0} Rule(s)', preview.newRules.length);
+			const answer = await vscode.window.showWarningMessage(
+				vscode.l10n.t('Review and confirm merging {0} new permission rule(s) into ~/.tarot/settings/permissions.yaml:\n\n{1}', preview.newRules.length, previewSnippet),
+				{ modal: true },
+				confirmLabel,
+			);
+			if (answer !== confirmLabel) {
+				return;
+			}
+
+			const result = await applyExternalPermissionsImport(preview);
+			permissionsService.invalidate();
+			const doc = await vscode.workspace.openTextDocument(result.targetPath);
+			await vscode.window.showTextDocument(doc);
+			void vscode.window.showInformationMessage(vscode.l10n.t('Imported {0} permission rule(s) into ~/.tarot/settings/permissions.yaml.', result.addedCount));
 		}),
 
 		vscode.commands.registerCommand('tarot.permissions.openUserPermissions', async () => {

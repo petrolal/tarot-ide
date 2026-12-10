@@ -66,6 +66,7 @@
 	"command.hooks.runManual.title": "Run Hook",
 	"command.hooks.toggle.title": "Enable/Disable Hook",
 	"command.permissions.openUserPermissions.title": "Open User Permissions (permissions.yaml)",
+	"command.permissions.importExternal.title": "Import External User Permissions",
 	"command.permissions.openWorkspacePermissions.title": "Open Workspace Permissions (permissions.yaml)",
 	"command.specs.openPhase.title": "Open Spec Phase",
 	"command.specs.analyzeRequirements.title": "Analyze Spec Requirements",

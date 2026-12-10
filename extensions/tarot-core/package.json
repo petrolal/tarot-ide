@@ -1182,6 +1182,12 @@
         }
       },
       {
+        "command": "tarot.permissions.importExternal",
+        "title": "%command.permissions.importExternal.title%",
+        "category": "Tarot IDE",
+        "icon": "$(cloud-download)"
+      },
+      {
         "command": "tarot.permissions.openWorkspacePermissions",
         "title": "%command.permissions.openWorkspacePermissions.title%",
         "category": "Tarot IDE",
