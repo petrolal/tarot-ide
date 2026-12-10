@@ -37,6 +37,7 @@
     }
   },
   "main": "./out/extension",
+  "l10n": "./l10n",
   "scripts": {
     "compile": "gulp compile-extension:tarot-core",
     "watch": "gulp watch-extension:tarot-core",
