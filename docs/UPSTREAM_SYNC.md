@@ -1,7 +1,7 @@
 # Tarot IDE — Protocolo de Sincronização com o Upstream (`microsoft/vscode`)
 
 > **Fonte única de verdade** para sincronizar `tarot-main` com novas tags do `microsoft/vscode` (Code - OSS).
-> - **Versão upstream base atual**: `Code - OSS 1.148.0`
+> - **Versão upstream base atual**: `Code - OSS 1.150.0`
 > - **Branch de desenvolvimento**: `tarot-main` *(nunca commitar em `main`, que espelha `upstream/main`)*
 > - **Mapa de alterações em `src/vs/`**: [`docs/PROJECT_CONTEXT.md`](./PROJECT_CONTEXT.md#5-mapa-de-alterações-no-repositório-diff-mínimo-auditável)
 
