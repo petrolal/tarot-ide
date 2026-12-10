@@ -111,7 +111,7 @@ jobs:
       - name: Clean install (apt install ./*.deb)
         run: |
           set -ex
-          DEB_FILE="$(find dist -name '*.deb' -print -quit)"
+          DEB_FILE="$(find "$PWD/dist" -name '*.deb' -print -quit)"
           test -n "$DEB_FILE"
           echo "DEB_FILE=$DEB_FILE" >> "$GITHUB_ENV"
           apt-get update -qq
