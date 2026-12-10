@@ -182,14 +182,11 @@ Per-workspace artifacts live in `.tarot/` (specs, steering, hooks, memory, sessi
 | Document | Contents |
 | --- | --- |
 | [`AGENTS.md`](AGENTS.md) | Entry point for AI agents working in this repository: invariants, precedence, workflow. |
-| [`docs/PROJECT_CONTEXT.md`](docs/PROJECT_CONTEXT.md) | Product vision, stack, guardrails, use cases, `src/vs/` change map, module structure. |
-| [`docs/EVOLUTION_PLAN_V2.md`](docs/EVOLUTION_PLAN_V2.md) | Completed Phase 6–7 roadmap (`M6.1–M6.34`, `M7.1–M7.10`) and technical debt tracker (`TD-01–TD-48`). |
-| [`docs/STABILITY_CHECKLIST.md`](docs/STABILITY_CHECKLIST.md) | Linux Stable Release Gate (`G1–G6`), live CLI version matrix, and manual smoke checklist. |
-| [`docs/KIRO_INTEROP_PLAN.md`](docs/KIRO_INTEROP_PLAN.md) | Completed external tool interoperability checklist (`KI-01–KI-23`, 100% BYOA & brand-agnostic UI). |
-| [`docs/MIGRATION_PLAN.md`](docs/MIGRATION_PLAN.md) | Completed Phases 1–5 record and upstream sync conflict matrix. |
-| [`docs/KIRO_ARCHITECTURE_REFERENCE.md`](docs/KIRO_ARCHITECTURE_REFERENCE.md) | Architecture reference and `M7.7` parity audit. |
+| [`docs/PROJECT_CONTEXT.md`](docs/PROJECT_CONTEXT.md) | Live technical handbook: vision, stack, guardrails & P0 traps, `.tarot/` artifact schemas, `src/vs/` diff map, module structure, build/test commands. |
+| [`docs/STABILITY_CHECKLIST.md`](docs/STABILITY_CHECKLIST.md) | Linux Stable Release Gate (`G1–G6`), live CLI version matrix, manual smoke walkthrough, and post-v1.0 backlog. |
+| [`docs/UPSTREAM_SYNC.md`](docs/UPSTREAM_SYNC.md) | `microsoft/vscode` upstream sync protocol, file conflict matrix, and post-merge invariants. |
 
-> The project documentation is written in **Portuguese (pt-BR)**. The product UI, code, identifiers and commit messages are in **English**.
+> Completed historical milestone records (Phases 1–7 and `KI-01`–`KI-23`) are archived under [`docs/archive/`](docs/archive/). The project documentation is written in **Portuguese (pt-BR)**; the product UI, code, identifiers and commit messages are in **English**.
 
 ## Contributing
 

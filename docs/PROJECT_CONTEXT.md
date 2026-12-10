@@ -2,7 +2,7 @@
 
 > **Fonte única de verdade (Single Source of Truth)** para engenheiros e agentes de IA (`claude-code`, `codex`, `agy`, etc.) que atuam no desenvolvimento do **Tarot IDE**.
 > **Status de release**: `0.x-beta` — Fases 1–6 (`M6.1–M6.34`), Fase 7 (`M7.1–M7.10`), Gates `G1`/`G2`/`G4`/`G6` e Interoperabilidade Externa (`KI-01–KI-23`, 100% agnóstica em produção) **100% concluídos** (`512/512` testes unitários + `28/28` testes ao vivo `TAROT_REAL_CLI=1`). Stable (Linux) aguarda apenas confirmação CI do job `smoke-test-linux-deb` (`G3`/`G5`) e roteiro manual (`TD-47` + §7 de `docs/STABILITY_CHECKLIST.md`). **Filosofia**: CLI-first (BYOA) — competir em UX/fluxos sobre `claude`/`codex`/`agy`/ACP, não em modelos próprios.
-> Leia este documento, `docs/EVOLUTION_PLAN_V2.md` (roadmap ativo Fases 6–7), `docs/STABILITY_CHECKLIST.md`, `docs/KIRO_ARCHITECTURE_REFERENCE.md` (paridade oficial com o Kiro IDE) e `docs/MIGRATION_PLAN.md` (Fases 1–5 e matriz de conflitos) antes de planejar ou alterar qualquer arquivo do repositório.
+> Leia este documento, `docs/STABILITY_CHECKLIST.md` (Release Gate, Matriz de CLIs e Backlog Ativo) e `docs/UPSTREAM_SYNC.md` (sincronização com `microsoft/vscode` e matriz de conflitos) antes de planejar ou alterar qualquer arquivo do repositório. Histórico concluído preservado em `docs/archive/`.
 
 ---
 
@@ -67,14 +67,14 @@ Em vez de amarrar o usuário a um único modelo proprietário em nuvem ou ao Git
 
 ### 3.1 Regras Arquiteturais (Extension-First)
 1. **Regra de Ouro (90%+ em `extensions/tarot-core/`)**: toda nova feature do Tarot IDE (Painel Agêntico, Specs, Hooks, Steering, detectores/adaptadores de CLIs, comandos, configurações `tarot.*`) **DEVE** ser implementada dentro de `extensions/tarot-core/` (ou extensões irmãs `extensions/tarot-*`).
-2. **Núcleo (`src/vs/`) sob restrição estrita**: só modificar `src/vs/` quando for tecnicamente impossível via Extension API (ex.: layout default do workbench ou guards de remoção do Copilot). Toda alteração em `src/vs/` deve ter o menor diff possível e ser imediatamente registrada na Seção 5 deste documento e na matriz de conflitos de `docs/MIGRATION_PLAN.md`.
+2. **Núcleo (`src/vs/`) sob restrição estrita**: só modificar `src/vs/` quando for tecnicamente impossível via Extension API (ex.: layout default do workbench ou guards de remoção do Copilot). Toda alteração em `src/vs/` deve ter o menor diff possível e ser imediatamente registrada na Seção 5 deste documento e em `docs/UPSTREAM_SYNC.md`.
 3. **Nunca deletar `extensions/copilot/`, `extensions/theme-*` nem `src/vs/sessions/` do Git**: o Copilot e a Agents Window nativa são desativados via `product.json`, flags e defaults; os temas upstream (`extensions/theme-*`) permanecem como fallbacks (High Contrast, Solarized, Monokai). Deletar essas pastas quebraria `pnpm-lock.yaml` e criaria conflitos massivos em merges com `upstream`.
 4. **Nunca fazer find-and-replace global de "VS Code" em `src/vs/` ou `extensions/*/package.nls.json`**: o rebranding de textos da UI do core já é feito de forma centralizada e segura em `src/vs/nls.ts` (`_rebrandMessage`).
 
 ### 3.2 Regras de Git e Versionamento
 5. **Branch de desenvolvimento**: trabalhar sempre em `tarot-main` (ou feature branches criadas a partir dela). **Nunca** commitar na branch `main` (reservada exclusivamente para espelhar `upstream/main`).
 6. **Commits atômicos e verificados**: antes de commitar, validar JSON/XML modificados, rodar `pnpm exec gulp compile-extension:tarot-core` e, se tocou em `src/vs/`, rodar `node build/next/index.ts transpile` e `pnpm run typecheck-client`.
-7. **Manter docs sincronizadas**: qualquer novo arquivo em `src/vs/`, novo script em `package.json`, ou entrega de marco da Fase 6 deve atualizar `docs/EVOLUTION_PLAN_V2.md`, `docs/PROJECT_CONTEXT.md` e `docs/MIGRATION_PLAN.md` (matriz de conflitos) no mesmo ciclo.
+7. **Manter docs sincronizadas**: qualquer novo arquivo em `src/vs/`, novo script em `package.json` ou nova feature deve atualizar `docs/PROJECT_CONTEXT.md` (Seções 4–7), `docs/UPSTREAM_SYNC.md` (se tocou núcleo/upstream) e `docs/STABILITY_CHECKLIST.md` (Release Gate / Backlog) no mesmo ciclo.
 
 ### 3.3 Regras de Privacidade, Segurança e Execução de Agentes
 8. **Telemetria zero da Microsoft**: nunca reintroduzir `enableTelemetry: true`, `aiConfig`, `tasConfig`, `defaultChatAgent` ou endpoints proprietários Microsoft no `product.json`.
@@ -105,63 +105,37 @@ Em vez de amarrar o usuário a um único modelo proprietário em nuvem ou ao Git
 14. **Divisão de idioma (decidido)**: o *chrome* da UI (títulos de comando, mensagens de aviso/erro, placeholders, tooltips, rótulos de TreeView, texto do painel agêntico) é **em Inglês** e **sempre externalizado** com `vscode.l10n.t()`; já os **prompts enviados aos agentes** e os **templates de documentos gerados** (`.tarot/specs/**`, `.tarot/steering/**`, hooks criados por `tarot.hooks.create`) permanecem **em PT-BR**. Docs em PT-BR; identificadores e comentários técnicos em Inglês (ver `AGENTS.md` §2e).
 15. **Mecanismo único**: use `vscode.l10n.t()` (e `package.nls.json` para strings de manifesto) — convenção das extensões built-in deste repositório. **Não** introduza `vscode-nls`.
 16. **Webviews**: o host renderiza o HTML estático com o catálogo de `views/panelStrings.ts` e injeta o mesmo catálogo na webview como `window.__tarotL10n` (dentro de `<script nonce="...">`, com `<` escapado). `media/webview/panel.js` consome esse catálogo via helper `t(key, ...args)` — nunca duplique literais de UI no JS.
-17. **Traduções (`l10n/bundle.l10n.<locale>.json`)**: deliberadamente **não** versionadas ainda. `vscode.l10n.t()` faz fallback para a mensagem-fonte (Inglês), que é o idioma padrão escolhido; a extração/geração de bundles fica para a Fase 4 (empacotamento), junto da decisão de publicar locales adicionais.
+17. **Traduções (`l10n/bundle.l10n.<locale>.json`)**: deliberadamente **não** versionadas ainda. `vscode.l10n.t()` faz fallback para a mensagem-fonte (Inglês), que é o idioma padrão escolhido.
+
+### 3.6 Lições de Segurança P0 (Não Regredir — `TD-01–TD-40`)
+- **Shell Parser (`permissions/shellParser.ts`)**: sempre separar `&`, `;`, `&&`, `||`, `|`, `\n` e bloquear `$()`, backticks, heredocs, process substitution `>(` e ANSI-C quoting `$'...'`; bloquear redirecionamentos não citados (`>`, `>>`, `<`) em regras `allow` com `match` e subcomandos `git` com `--output=`/`--ext-diff`/`--no-index`/`--textconv`.
+- **Gate `fs_write` universal (`review/fileWriteReviewGate.ts`)**: nunca pular `reviewFileWritesForTurn` em erro, cancelamento, Cron, Crew ou Subagent DAG; `rejectHunk` nunca pode zerar arquivo pré-existente sem snapshot, e `restoreCheckpointFiles` nunca pode deletar arquivo tracked.
+- **Limites de path & processo**: `pathGuard` exige separador de diretório + `fs.realpath` (contra symlink escape); `TAROT_INVARIANT_RULES` normaliza caminhos absolutos/Windows/caixa e protege `.tarotignore`, `.kiroignore` e `settings/**`; processos filhos (hooks, watch, ACP, adapters) sempre usam process-group kill (`SIGTERM` → `SIGKILL`) e buffer limitado (2 MB).
+- **Anti-escalação de privilégios (`M7.10`)**: arquivos de agente versionados no repositório (`.tarot/agents/`, `.kiro/agents/` e `/upgrade-agent`) podem apenas restringir (`deny`/`ask`) — qualquer regra `allow` é removida em runtime.
+- **Anti-exfiltração MCP & Ignore**: `tarot.mcp.approvedEnvVars` começa vazio `[]` (expansão `${VAR_NAME}` só para variáveis explicitamente aprovadas; valores nunca são logados); negação `!pattern` em `.tarotignore`/`.kiroignore` do repositório **nunca** sobrescreve regras globais (`~/.tarot/settings/tarotignore`).
+- **Performance de UI & Sync**: streaming em Webviews usa `requestAnimationFrame` (zero reflow síncrono por chunk); `sessionSync.ts` usa cache `mtime/size` (0 `fs.readFile` em tick ocioso com 500 sessões); todo timer/watcher/listener fica em `context.subscriptions` (testado por arquivo).
+
+### 3.7 Contrato de Interoperabilidade Externa & Marca Neutra
+- **Produção 100% agnóstica de marca**: nenhum nome de IDE/ferramenta proprietária de terceiros ("Kiro") aparece em `package.json`, `package.nls.json`, catálogo ACP (`agentCatalog.ts`), toasts, CSS de webviews (`panel.css`) ou arquivos gerados em `.tarot/` (guarda automatizada em `kiroInteropAndIgnore.test.ts`).
+- **Fallback silencioso somente-leitura**: controlado pela configuração unificada `tarot.interop.externalTools.enabled` (padrão `true`, sempre sujeito a Workspace Trust e Safe Mode). O Tarot lê regras/diretórios externos (`CLAUDE.md`, `.cursor/rules/`, `.windsurfrules`, `.github/copilot-instructions.md` e diretórios compatíveis) apenas como fallback — **`.tarot/` sempre vence** em conflito e **o Tarot escreve exclusivamente em `.tarot/`** (exceto ao marcar tarefas em arquivos já abertos pelo usuário).
 
 ---
 
-## 4. Casos de Uso Principais (Workflow Kiro + BYOA)
+## 4. Contratos de Artefatos & Schemas (`.tarot/`)
 
-### UC-01 — Descoberta e Configuração de Agentes Locais
-- **Ator**: Desenvolvedor abrindo o Tarot IDE.
-- **Fluxo**: Ao ativar `tarot-core`, o `AgentRuntimeManager` escaneia o `PATH` (e caminhos configurados em `tarot.agents.*`) para detectar `claude`, `codex` e `agy`, consultando disponibilidade e versão (`--version`).
-- **Resultado**: A view **Agents** exibe os motores disponíveis (verde = pronto, cinza = não instalado com instrução rápida) e permite definir o agente padrão global ou por sessão.
-
-### UC-02 — Vibe Mode, Context Providers (`#`), Autonomia e Checkpoints
-- **Ator**: Desenvolvedor querendo implementar, depurar ou revisar código rapidamente.
-- **Fluxo**: No **Painel Agêntico** (Secondary Side Bar, à direita — layout Kiro), o usuário escolhe o agente (`claude`, `agy` ou `codex`), alterna entre **Vibe / Spec / Plan (`Shift+Tab`)**, define o modo de permissão (**Supervised / Accept file changes / Approve for me**, com o switch *Autopilot* como atalho para *Accept file changes*), digita `#` para empilhar provedores de contexto (`#File`, `#Folder`, `#Problems`, `#Terminal`, `#Git Diff`, `#Codebase`, `#Steering`, `#Spec`, `#MCP`) e envia com `Enter` (`Shift+Enter` quebra linha).
-- **Resultado**: O adaptador executa o CLI local com contexto + Steering, transmite a resposta em tempo real e registra **Checkpoints** automáticos por turno permitindo rollback de arquivos em 1 clique preservando o histórico do chat.
-
-### UC-03 — Spec-Driven Development (Feature & Bugfix Specs com Notação EARS)
-- **Ator**: Desenvolvedor iniciando uma feature complexa ou corrigindo um bug crítico.
-- **Fluxo**:
-  1. **Feature Spec** (*Requirements-First* ou *Design-First*): gera `.tarot/specs/<slug>/requirements.md` em notação **EARS** (`WHEN ... THE SYSTEM SHALL ...`) ↔ `design.md` (arquitetura + propriedades de corretude/PBT) → `tasks.md` (checklist sequenciada).
-  2. **Bugfix Spec**: gera `.tarot/specs/<slug>/bugfix.md` com 3 blocos EARS (*Current Behavior*, *Expected Behavior*, *Unchanged Behavior* para prevenir regressões) → `design.md` (causa raiz) → `tasks.md`.
-  3. Usuário aprova cada transição e executa tarefas individualmente via CodeLens **"Run Task"** escolhendo qual agente local (`claude`, `agy`, `codex`) executa cada item.
-- **Resultado**: Execução rastreável, auditável e versionada em Markdown dentro do próprio repositório.
-
-### UC-04 — Agent Steering (`.tarot/steering/*.md`, `~/.tarot/steering/` e `AGENTS.md`)
-- **Ator**: Time ou dev mantendo padrões consistentes entre diferentes agentes.
-- **Fluxo**: Geração automática dos 3 arquivos fundacionais (`product.md`, `tech.md`, `structure.md`), suporte a `AGENTS.md` na raiz e 4 modos de inclusão via frontmatter (`always`, `fileMatch`, `auto`, `manual`).
-- **Resultado**: Todos os agentes locais (`claude`, `agy`, `codex`) obedecem às mesmas regras do projeto com mínima poluição da janela de contexto.
-
-### UC-05 — Agent Hooks v1 (`.tarot/hooks/*.json` e `~/.tarot/hooks/*.json`)
-- **Ator**: Desenvolvedor automatizando lint, testes, revisões ou geração de boilerplate por eventos.
-- **Fluxo**: Hooks no schema `v1` suportam gatilhos de arquivo (`PostFileCreate`, `PostFileSave`, `PostFileDelete` com regex `matcher`), ferramenta (`PreToolUse`, `PostToolUse`, `PermissionRequest`), prompt/turno (`PromptSubmit`, `Stop`/`AgentStop`), ciclo de vida (`SessionStart`, `SessionEnd`, `Pre/PostCompaction`, `Pre/PostTaskExecution`) e presets determinísticos (*secret scan*, lint/typecheck), executando comandos shell (`type: "command"`) ou prompts em agentes (`type: "agent"`). Execuções sob demanda manuais usam steering `manual` via `/nome`.
-- **Resultado**: Automações determinísticas e agênticas respeitando `vscode.workspace.isTrusted` e a política externa de `permissions.yaml`.
-
-### UC-06 — Troca Dinâmica de Motor / Handoff + MCP / Powers
-- **Ator**: Desenvolvedor que planeja uma Spec com `claude`, executa tarefas com `agy`/`codex` e conecta ferramentas externas sem estourar tokens.
-- **Fluxo**: Estado padronizado em `.tarot/` (agnóstico de fornecedor), múltiplas sessões em abas no painel direito, configuração MCP hierárquica (`.tarot/settings/mcp.json` + `~/.tarot/settings/mcp.json`) e **Powers** sob demanda ativados por palavras-chave.
-
-### UC-07 — Workflows & Recipes Multi-Agente (`.tarot/workflows/*.yaml`)
-- **Ator**: Desenvolvedor executando pipelines determinísticos de engenharia (ex.: `feature-pipeline`, `investigate`, `semantic-review-multi-model`, `publish-pr`).
-- **Fluxo**: Seleciona uma Recipe na view **Workflows** (com etapas encadeadas, `loop`, `parallel` e `validate-gate`), acompanhando cada passo em um painel visual no editor central (com status `Running · step X of Y` e aprovação humana nos gates). Cada etapa pode rodar em um agente local diferente (`claude` para design, `agy` para implementação, `codex` para review de segurança).
-
-### UC-08 — Extensões Livres via Open VSX
-- **Ator**: Desenvolvedor instalando suporte a linguagens, linters e temas extras.
-- **Fluxo**: Busca e instalação transparentes na view Extensions conectada ao Open VSX Registry, sem dependência do Marketplace da Microsoft.
-
-### UC-09 — Skills, Custom Agents e Sub-agentes
-- **Ator**: Dev/time que quer especializar o comportamento por tarefa sem inflar o contexto.
-- **Fluxo**: skills em `.tarot/skills/` (progressive disclosure, `/nome`), agentes customizados em `.tarot/agents/` selecionáveis no composer, sub-agentes com contexto isolado herdando a política de permissões do pai (a mais estrita vence) e Powers ativados por keyword.
-
-### UC-10 — Permissões, Modos de Aprovação e Workspace Trust
-- **Ator**: Dev que quer controlar o que os agentes locais podem fazer.
-- **Fluxo**: `permissions.yaml` (capabilities × efeitos `deny > ask > allow > evaluate`), modos *Supervised / Accept file changes / Approve for me*, workspace permissions fora do repo e carregamento de `.tarot/` (agentes, steering, skills, MCP, workflows, hooks) somente em workspace confiável. Regras traduzidas para flags nativas dos CLIs; o que não puder ser imposto é sinalizado como *advisory*.
-
-### UC-11 — Sessões Paralelas, Agent Focus Mode e Agendamento
-- **Ator**: Dev que delega trabalho em background e acompanha várias sessões.
-- **Fluxo**: painel Sessions (busca, `perfil · repo`, badges *parked*), Agent Focus Mode de 3 painéis, worktree por sessão/run e, opcionalmente (M3.10), jobs cron com digest e lições aprendidas em `.tarot/steering/`.
+| Artefato | Localização & Formato | Contrato Principal |
+| :--- | :--- | :--- |
+| **Specs (SDD)** | `.tarot/specs/<slug>/{requirements\|bugfix,design,tasks}.md` (+ opcional `.config.kiro`) | Notação **EARS** (`WHEN ... THE SYSTEM SHALL ...`), fluxos *Requirements-First*, *Design-First*, *Bugfix* e *Quick Spec*; tarefas `- [ ]` (`*` opcional, `_Requirements:_`, `_Depends:_`, `**Property N:**` para PBT); CodeLens `Run Task`/`Run all Tasks` em ondas paralelas + `Markdown Review` (sidecar `.markdown-review-comments.json` auto-ignorado no git) + `Spec Drift Check` + `Evidence Summary`. |
+| **Steering** | `AGENTS.md` (raiz + subpastas), `.tarot/steering/*.md`, `~/.tarot/steering/*.md` | 4 modos no frontmatter (`always`, `fileMatch` + glob, `auto`, `manual` via `/<id>`), referências vivas `#[[file:...]]`, Output Styles (`.tarot/steering/output-styles/*.md` + built-ins `concise`/`teaching`/`strict-tdd`) e memória por sub-agente (`.tarot/steering/subagents/<profile>.md`). |
+| **Agent Hooks (`v1`)** | `.tarot/hooks/*.json`, `~/.tarot/hooks/*.json` | Triggers: arquivo (`PostFileCreate`/`Save`/`Delete`), tool (`Pre`/`PostToolUse`), permissão (`PermissionRequest`), ciclo de vida (`PromptSubmit`, `Stop`/`AgentStop`, `SessionStart`, `SessionEnd`, `Pre`/`PostCompaction`, `Pre`/`PostTaskExecution`, `SubagentStop`), Git/PR (`on:pre-commit`/`push`/`pull_request`). Ações `command` (STDIN JSON; `exit 0` stdout ou JSON estruturado `{ continue, stopReason, suppressOutput, systemMessage, additionalContext }`; `exit 2` bloqueia; offload `> 3.000` chars em `.tarot/hooks/output/`) ou `agent`; suporte a `confirm`/`confirmCommand` e `{{filePath}}`. |
+| **Custom Agents & Sub-agentes** | `.tarot/agents/*.{md,json}`, `~/.tarot/agents/*.{md,json}` | Campos: `name`, `description`, `tools`, `excludedTools`, `resources` (`file://` e `skill://` com globs confinados + `knowledge://` ponte Crew), `permissions.rules` (escopo `'agent'`, `M7.10` remove `allow` de repo), `model`, `prompt`, `welcomeMessage`. Normalizador legado `toolsSettings`/`allowedTools` + `/upgrade-agent`. Sub-agentes herdam política mais restritiva. |
+| **Workflows & Recipes** | `.tarot/workflows/*.workflow.{json,yaml}`, `~/.tarot/workflows/`, `extensions/tarot-core/recipes/` | Nós `step`, `sequence`, `repeat`, `parallel` (`all`/`allSettled`/`any`), `watch` (`command`/`github-pr`). Limites: `<= 50` steps estáticos, profundidade `<= 8`, `fileCheck` confinado ao workspace, checkpoints persistidos em `.tarot/workflows/runs/`, 7 recipes bundled + CLI headless `bin/tarot-cli.mts` (`ask = deny`). |
+| **Skills & Powers** | `.tarot/skills/<id>/SKILL.md`, `.tarot/powers/<id>/{plugin.json,POWER.md}` | Skills com *progressive disclosure* (`/<id>`, `$<id>`). Powers compatíveis com Agent Plugins 1.0/1.1 (`author` string ou `{ name }`, `skills/`, `mcp.json` com `${PLUGIN_ROOT}`/`${PLUGIN_DATA}`, `hooks.json`), 20 Powers curados offline + `tarot.powers.doctor`. |
+| **MCP** | `.tarot/settings/mcp.json`, `~/.tarot/settings/mcp.json`, `.tarot/settings/mcp-catalog.json` | Transportes `stdio`, `http`, `sse`, `streamable-http`; `disabledTools` (enforced em `permissionBridge` + Claude `--disallowedTools`), `timeout` (ms), `${VAR_NAME}` restrito a `tarot.mcp.approvedEnvVars`, OAuth diferido não-bloqueante em `SecretStorage` e catálogo interno de workspace. |
+| **Permissões & Sandbox** | `~/.tarot/settings/permissions.yaml` e `~/.tarot-ide/workspace-roots/<hash>/permissions.yaml` | Sempre **fora do repositório**. Capabilities × efeitos (`deny > ask > allow > evaluate`), ponte pré-escrita real em ACP e `claude` Supervised (`--permission-prompt-tool`), gate pós-escrita *advisory* nos demais CLIs. Sandbox Linux opt-in via Bubblewrap (`tarot.sandbox.*`, `bwrap`, `shell: false`) para hooks, watch e MCP `stdio`. |
+| **Memória Local (`/memory`)** | `.tarot/memory/*.md`, `~/.tarot/memory/*.md` | Store Markdown 100% local e auditável (zero nuvem), modos `recall: always \| relevant \| off`, injetado via `tarot.memory.autoRecall` para qualquer CLI local. |
+| **Privacidade (`.tarotignore`)** | `.tarotignore`, `~/.tarot/settings/tarotignore` (+ fallback externo) | Filtragem *enforced* em `#File`, `#Folder`, `#Codebase`, `#Git Diff`, chip de arquivo ativo, recursos `file://`/`knowledge://` e `fs_read`; aviso *advisory* no prompt para leituras internas de CLIs. |
+| **Multi-CLI & Sessões** | `.tarot/sessions/<id>.json`, `.tarot/checkpoints/<session>/<cp>/` | Sync multi-janela (`sessionSync.ts`), Focus Mode redimensionável, `/rewind`, export `.zip`, Comparador Multi-CLI (`/compare` / `tarot.agents.runOnAll` em worktrees isolados) e ACP `session/load` + imagens nativas + telemetria estendida. |
 
 ---
 
@@ -188,7 +162,7 @@ Em vez de amarrar o usuário a um único modelo proprietário em nuvem ou ao Git
 | `src/vs/workbench/browser/parts/auxiliarybar/auxiliaryBarPart.ts` | Modificado (1 getter) | `override get snap(): boolean { return true; }`, espelhando `sidebarPart.ts`: a Secondary Side Bar (painel `Tarot Agent`) agora fecha ao ser arrastada abaixo do limite, como a Side Bar esquerda — a classe base (`paneCompositePart.ts`) só permite isso condicionalmente, o que deixava o painel direito "encavalado" em vez de colapsar. Puro comportamento de grid/sash, impossível via Extension API. |
 | `src/vs/workbench/contrib/webview/browser/webviewElement.ts` | Modificado (~11 linhas) | `_tarotDirectDropViewTypes` em `_startBlockingIframeDragEvents()`: evita aplicar `pointer-events: none` no iframe das webviews do chat (`tarot.views.agentPanel`, `tarot.agentEditorTab`, `tarot.agentFocusMode`) durante drag-and-drop de arquivos/imagens, permitindo arrastar arquivos do Explorer ou do SO direto para o chat sem exigir `Shift` (impossível via Extension API). |
 | `LICENSE`, `LICENSE.txt`, `LICENSE-VSCODE-MIT.txt`, `NOTICE.md` | Novo / Modificado | Licença GNU GPL v3.0 do Tarot IDE (`Copyright (c) 2026 Lucas Petrola`), atribuição obrigatória em forks (GPLv3 §7(b)), nota de dual-licensing comercial e preservação integral da MIT da Microsoft. |
-| `docs/**` | Novo | Documentação completa (`PROJECT_CONTEXT.md`, `EVOLUTION_PLAN_V2.md`, `MIGRATION_PLAN.md`, `KIRO_ARCHITECTURE_REFERENCE.md`). |
+| `docs/**` | Novo | Documentação viva enxuta (`PROJECT_CONTEXT.md`, `STABILITY_CHECKLIST.md`, `UPSTREAM_SYNC.md`) + histórico concluído em `docs/archive/`. |
 
 ---
 
@@ -400,17 +374,18 @@ pnpm run typecheck-client
 
 ### 7.2 Bateria de Testes Automatizados & Invariantes
 ```bash
-# 1. Suíte unitária pura do tarot-core (96 suítes / 353 testes, ~1.2s, sem importar vscode)
+# 1. Suíte unitária/contrato do tarot-core (141 suítes / 512 testes, ~1.7s)
 node --test "extensions/tarot-core/out/test/**/*.test.js"
 
-# 2. Rodar um arquivo de teste específico
-node --test extensions/tarot-core/out/test/scheduleService.test.js
+# 2. Validação ao vivo contra os CLIs reais instalados na máquina (28 testes, zero gasto de API)
+TAROT_REAL_CLI=1 node --test "extensions/tarot-core/out/test/*Adapter.test.js"
 
 # 3. Testes de NLS e resources do núcleo VS Code (30 testes)
 node --test build/lib/test/nlsMessages.test.ts build/lib/test/nlsMetadata.test.ts build/next/test/resources.test.ts
 
-# 4. Verificar invariantes de segurança (deve retornar 0 ocorrências)
-rg "innerHTML|outerHTML|insertAdjacentHTML|shell:\s*true|eval\(|new Function" extensions/tarot-core/src extensions/tarot-core/media
+# 4. Verificar invariantes de segurança e marca neutra (devem retornar 0 ocorrências)
+! rg -n "innerHTML|outerHTML|insertAdjacentHTML|shell:\s*true|eval\(|new Function" extensions/tarot-core/src extensions/tarot-core/media extensions/tarot-core/bin
+! rg -n -i "kiro" extensions/tarot-core/package.json extensions/tarot-core/package.nls.json extensions/tarot-core/media/ extensions/tarot-core/src/agents/agentCatalog.ts
 
 # 5. Validar bundle de produção da extensão (gera extensions/tarot-core/dist/extension.js)
 node extensions/tarot-core/esbuild.mts

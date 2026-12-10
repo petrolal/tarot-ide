@@ -14,7 +14,10 @@ applyTo: "extensions/tarot-core/**,product.json,resources/**,.tarot/**,docs/**"
 | Pasta | Responsabilidade | Estado |
 | --- | --- | --- |
 | `common/` | Helpers puros compartilhados (`html.ts`, `ids.ts`, `fs.ts`) | ✅ |
-| `config/` | Leitura tipada de `tarot.*` (`tarotConfig.ts`) | ✅ |
+| `config/` | Leitura tipada de `tarot.*` (`tarotConfig.ts`) e gate de interoperabilidade externa (`kiroInterop.ts`) | ✅ |
+| `cli/` | Runner headless/CI (`headlessRunner.ts`, acionado por `bin/tarot-cli.mts`) sobre workflows, Specs e permissões (`ask = deny`) | ✅ |
+| `interop/` | Migração bidirecional de configuração de workspace (`workspaceMigration.ts`) | ✅ |
+| `memory/` | Store Markdown local cross-session (`memoryService.ts`, `/memory`) | ✅ |
 | `commands/` | Registradores por domínio, `slashCommandRegistry.ts`, `nlConfigGenerator.ts`, `nlToShellHelpers.ts` + `nlToShellCommand.ts`, `pendingShellCard.ts` (M6.17) | ✅ |
 | `editors/` | Inline Quick Edit (`Ctrl+K`), CodeActions (`✦ Fix/Explain/Refactor with Tarot`) e Terminal Quick Fix (`terminalQuickFixModel.ts`, `terminalQuickFixProvider.ts`, M6.19) | ✅ |
 | `agents/` | Contratos (`types.ts`), `processRunner.ts` (`spawn` seguro, cancelamento, timeout), `runtimeManager.ts`, `promptBuilder.ts`, `sessionStore.ts`, `customAgentService.ts`, `subagentManager.ts` (DAG + `onSubagentStop`), `adapters/` (`claude`, `codex`, `agy`, `custom`, `acp`, `detectBinary.ts`) | ✅ |
@@ -25,13 +28,13 @@ applyTo: "extensions/tarot-core/**,product.json,resources/**,.tarot/**,docs/**"
 | `specs/` | `specService`, `markdownReview`, `taskParser`, `taskGraph`, `taskRunner`, `taskCodeLensProvider`, `taskDecorations`, `specSync`, `specDriftCheck` (M6.10b), `specTaskCheckpoints` *(stepper nativo em `src/vs/workbench/contrib/tarotSpecStepper/`)* | ✅ |
 | `git/` | `gitReviewService` (Review Queue, diff HEAD×working tree, revert, AI Commit Message) e `worktreeManager` | ✅ |
 | `hooks/` | Engine de Agent Hooks `v1`, `KeyedHookQueue`, offload de saída `> 3.000` chars em `.tarot/hooks/output/` e trigger `SubagentStop` | ✅ |
-| `permissions/` | `permissions.yaml`, `policyEngine`, `shellParser`, `presets`, `trustService` | ✅ |
+| `permissions/` | `permissions.yaml`, `policyEngine` (`M7.10`), `shellParser`, `presets`, `safeMode`, `sandboxRunner` (`bwrap` Linux), `externalPermissionsImporter`, `trustService` | ✅ |
 | `skills/`, `powers/`, `mcp/` | Skills (`SKILL.md`), Powers (`plugin.json`/`POWER.md`) e `mcp.json` | ✅ |
 | `workflows/` | Motor de Recipes (`step`/`sequence`/`repeat`/`parallel`/`watch`, checkpoints e retomada) | ✅ |
 | `schedule/`, `crew/` | Agendamento Cron/Digests e Tarot Crew (crewmates, busca semântica híbrida, Heartbeat, Gateways, Crew Apps/SSH, Dev Servers) | ✅ |
 | `views/` | TreeViews, `agentPanelView.ts`, `focusModeView.ts` + `focusModeLayout.ts` (M6.9), `browserPreviewPanel.ts` + `browserPreviewModel.ts` (M6.15), `rewindModel.ts` (M6.8), `workflowRunEditor.ts`, `visualConfigEditors.ts`, `promptQueue.ts`, `slashCommandDispatcher.ts`, `dynamicCatalogResolver.ts`, `turnDiscoveryCache.ts`, `subagentsPanel.ts` | ✅ |
 
-UI dos painéis: `media/webview/{panel,focusMode,workflow}.{js,css}` + `safeMarkdown.js`. Temas/ícones: `themes/`, `icons/`. Roadmap ativo da Fase 6: `docs/EVOLUTION_PLAN_V2.md` (Fases 1–5 concluídas em `docs/MIGRATION_PLAN.md`).
+UI dos painéis: `media/webview/{panel,focusMode,workflow}.{js,css}` + `safeMarkdown.js`. Temas/ícones: `themes/`, `icons/`. Documentação viva consolidada em `docs/PROJECT_CONTEXT.md`, `docs/STABILITY_CHECKLIST.md` e `docs/UPSTREAM_SYNC.md`.
 
 Convenções: TypeScript `strict`; módulos de lógica pura (parsers, grafos, políticas) **não importam `vscode`** para serem testáveis com `node --test`; serviços recebem dependências no construtor; descarte tudo via `vscode.Disposable`; cancele com `CancellationToken`.
 
@@ -53,7 +56,7 @@ Regra: **prefira os tokens CSS `--vscode-*`** (ex.: `--vscode-editor-background`
 - Agentes suportados: `claude`, `codex`, `agy` + qualquer CLI em `tarot.agents.custom`. Cada um é um `AgentAdapter` (`detect()` e `run(request, onEvent, token)`) que emite `AgentEvent` (`text | tool_start | tool_end | diff | error | done`).
 - Execução: `spawn(bin, args, { shell: false })` via `processRunner`; resolução de PATH (+ `~/.local/bin`); `SIGTERM` no cancelamento; nunca interpolar prompt em string de shell; nunca logar credenciais. Settings de binários (`tarot.agents.paths.*`, `tarot.agents.custom`) devem usar `"scope": "machine"`; `tarot-core` declara `"extensionKind": ["workspace"]`, `"virtualWorkspaces": false` e `"untrustedWorkspaces": { "supported": "limited" }`.
 - O estado é **agnóstico de fornecedor** em `.tarot/` (trocar de agente preserva histórico). Capacidades que o CLI não suporta (MCP, *session resume*, flags de permissão) devem ser declaradas por adaptador e sinalizadas como *advisory* na UI.
-- Divergências Kiro × Tarot: ver `docs/MIGRATION_PLAN.md` (tabela ao final da Fase 3) e `docs/KIRO_ARCHITECTURE_REFERENCE.md` §4.
+- Contratos completos dos artefatos `.tarot/`, segurança P0 e interoperabilidade externa (marca neutra): ver `docs/PROJECT_CONTEXT.md` §3–§4.
 
 ## 4. Specs (EARS), Hooks `v1` e Permissões
 
@@ -66,15 +69,15 @@ Regra: **prefira os tokens CSS `--vscode-*`** (ex.: `--vscode-editor-background`
 
 - `product.json`: manter identidade Tarot, **Open VSX**, `enableTelemetry: false`, sem `defaultChatAgent`/`GitHub.copilot-chat`. Não colocar `tarot-core` em `builtInExtensions`.
 - `resources/**`: assets de marca em `resources/tarot/**`; manifestos de SO (`code.desktop`, `VisualElementsManifest.xml`, `manifest.json`) mantêm o nome Tarot.
-- `docs/**`: PT-BR; mantenha `EVOLUTION_PLAN_V2.md`, `PROJECT_CONTEXT.md` (Seção 5 para qualquer diff em `src/vs/`) e `MIGRATION_PLAN.md` (matriz de conflitos) sincronizados com cada entrega.
+- `docs/**`: PT-BR; mantenha `PROJECT_CONTEXT.md`, `STABILITY_CHECKLIST.md` e `UPSTREAM_SYNC.md` (para qualquer diff em `src/vs/` ou upstream) sincronizados com cada entrega.
 - `.tarot/**`: artefatos do usuário/workspace; só ler/escrever após checar `vscode.workspace.isTrusted`.
 
 ## 6. Checklist antes de concluir qualquer tarefa
 
 1. `pnpm exec gulp compile-extension:tarot-core` → **0 erros**, `node --test "extensions/tarot-core/out/test/**/*.test.js"` → **100% passando** e `node extensions/tarot-core/esbuild.mts` → OK.
-2. Se tocou `src/vs/`: `node build/next/index.ts transpile` e `pnpm run typecheck-client`, e registre o diff em `docs/PROJECT_CONTEXT.md` (Seção 5) + matriz de `docs/MIGRATION_PLAN.md`.
+2. Se tocou `src/vs/`: `node build/next/index.ts transpile` e `pnpm run typecheck-client`, e registre o diff em `docs/PROJECT_CONTEXT.md` (Seção 5) + `docs/UPSTREAM_SYNC.md` (Matriz de Conflitos).
 3. Valide JSON/manifestos alterados (`python3 -m json.tool <arquivo>`): `package.json`, `package.nls.json`, `product.json`, temas.
-4. `rg "innerHTML|shell:\s*true" extensions/tarot-core/src extensions/tarot-core/media` → nenhuma ocorrência.
+4. `rg "innerHTML|shell:\s*true" extensions/tarot-core/src extensions/tarot-core/media extensions/tarot-core/bin` → nenhuma ocorrência; `rg -i "kiro" extensions/tarot-core/package.json extensions/tarot-core/package.nls.json extensions/tarot-core/media/ extensions/tarot-core/src/agents/agentCatalog.ts` → nenhuma ocorrência.
 5. Webview nova/alterada: CSP com `nonce`, `textContent`/DOM seguro, cores via `--vscode-*`.
-6. Atualize status e DoD do marco em `docs/EVOLUTION_PLAN_V2.md` (e `AGENTS.md` / `docs/PROJECT_CONTEXT.md` se o "próximo marco" ou estrutura mudar).
+6. Atualize os docs vivos (`docs/PROJECT_CONTEXT.md`, `docs/STABILITY_CHECKLIST.md`, `AGENTS.md`) se estrutura, contratos ou backlog mudarem.
 7. Commits atômicos em `tarot-main` (nunca em `main`).

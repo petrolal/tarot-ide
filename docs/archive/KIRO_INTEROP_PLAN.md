@@ -1,3 +1,5 @@
+> **Arquivo histórico (100% concluído)** — não ler no desenvolvimento rotineiro. Documentação viva consolidada em `docs/PROJECT_CONTEXT.md`, `docs/UPSTREAM_SYNC.md` e `docs/STABILITY_CHECKLIST.md`.
+
 # Tarot IDE — Plano de Interoperabilidade Total com Kiro IDE & Kiro CLI
 
 > **Objetivo**: Tornar o **Tarot IDE** 100% interoperável (*drop-in*) com repositórios e ambientes que utilizam o **Kiro IDE** (`.kiro/` e `~/.kiro/`), o **Kiro CLI** (`kiro-cli acp`) e os padrões abertos adotados pelo ecossistema (**Agent Plugins** `agent-plugins.org`, **Agent Skills** `agentskills.io`, **MCP** e **ACP**), preservando integralmente as invariantes do Tarot (`AGENTS.md` §2: *Extension-First*, **100% BYOA sobre os CLIs de IA instalados na máquina**, *Workspace Trust*, permissões fora do repositório, `shell: false`, CSP estrita e zero telemetria/nuvem).

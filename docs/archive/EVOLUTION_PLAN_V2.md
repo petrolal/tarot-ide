@@ -1,3 +1,5 @@
+> **Arquivo histórico (100% concluído)** — não ler no desenvolvimento rotineiro. Documentação viva consolidada em `docs/PROJECT_CONTEXT.md`, `docs/UPSTREAM_SYNC.md` e `docs/STABILITY_CHECKLIST.md`.
+
 # Tarot IDE — Plano de Evolução Agêntica v2 (Agent-Ready · Fase 6)
 
 > **Guia de execução estruturado para agentes de IA e engenheiros.**

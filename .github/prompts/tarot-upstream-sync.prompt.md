@@ -1,5 +1,5 @@
 ---
-description: Sincroniza o fork com uma tag do microsoft/vscode aplicando a Matriz de Conflitos de docs/MIGRATION_PLAN.md e validando a identidade Tarot.
+description: Sincroniza o fork com uma tag do microsoft/vscode aplicando a Matriz de Conflitos de docs/UPSTREAM_SYNC.md e validando a identidade Tarot.
 agent: agent
 ---
 
@@ -7,7 +7,7 @@ agent: agent
 
 Tag alvo: `${input:tag:Tag do upstream, ex.: 1.149.0}`
 
-Fonte autoritativa: seções **"Protocolo Contínuo de Sincronização com o Upstream"** e **"Matriz de Conflitos por Arquivo"** de `docs/MIGRATION_PLAN.md`. Se este prompt divergir do documento, **o documento vence**.
+Fonte autoritativa: [`docs/UPSTREAM_SYNC.md`](../../docs/UPSTREAM_SYNC.md). Se este prompt divergir do documento, **o documento vence**.
 
 ## 0. Pré-checagens
 - `git branch --show-current` deve ser `tarot-main` e `git status` **limpo** (senão pare e avise).
@@ -33,7 +33,7 @@ git checkout tarot-main && git merge --no-ff sync/vscode-<TAG>
 ```
 
 ## 2. Matriz de Conflitos (fonte única de verdade)
-Aplique **exatamente** a tabela **"Matriz de Conflitos por Arquivo"** em `docs/MIGRATION_PLAN.md` (não duplicada aqui para evitar drift). Pontos-chave que nunca devem ser perdidos:
+Aplique **exatamente** a tabela **"Matriz de Conflitos por Arquivo"** em `docs/UPSTREAM_SYNC.md` (não duplicada aqui para evitar drift). Pontos-chave que nunca devem ser perdidos:
 - `product.json`: preservar identidade Tarot, `extensionEnabledApiProposals` (`tarot.tarot-core`), Open VSX, `enableTelemetry: false`, ausência de `defaultChatAgent`/`GitHub.copilot-chat` e ausência de `webviewContentExternalBaseUrlTemplate`.
 - `pnpm-lock.yaml`: **nunca resolver manualmente** (`git checkout --theirs pnpm-lock.yaml && pnpm install`).
 - `build/gulpfile.vscode.ts`: manter `hasDefaultChatAgent` e inclusão de `LICENSE-VSCODE-MIT.txt` + `NOTICE.md`.
@@ -46,6 +46,6 @@ Aplique **exatamente** a tabela **"Matriz de Conflitos por Arquivo"** em `docs/M
 - Se surgirem **novos** pontos de `src/vs/` que referenciem `defaultChatAgent`/Copilot sem guard, aplique o menor guard possível e registre em `docs/PROJECT_CONTEXT.md` (Seção 5) e na matriz.
 
 ## 4. Fechamento
-- Atualize `docs/MIGRATION_PLAN.md` (versão base do Code - OSS, novos conflitos/regras aprendidos) e `docs/PROJECT_CONTEXT.md` (versão `1.xxx.x` e commit upstream base) em PT-BR.
+- Atualize `docs/UPSTREAM_SYNC.md` (versão base do Code - OSS, novos conflitos/regras aprendidos) e `docs/PROJECT_CONTEXT.md` (versão `1.xxx.x` e commit upstream base) em PT-BR.
 - `git merge --no-ff` em `tarot-main`; **sem push** sem pedido. Remova a branch `sync/vscode-<TAG>` somente se o usuário pedir.
 - Responda com: tag aplicada, conflitos resolvidos (arquivo → regra usada), comandos de validação executados e pendências.

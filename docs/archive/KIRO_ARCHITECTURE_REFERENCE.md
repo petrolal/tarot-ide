@@ -1,3 +1,5 @@
+> **Arquivo histórico (100% concluído)** — não ler no desenvolvimento rotineiro. Documentação viva consolidada em `docs/PROJECT_CONTEXT.md`, `docs/UPSTREAM_SYNC.md` e `docs/STABILITY_CHECKLIST.md`.
+
 # Referência Arquitetural do Kiro IDE → Mapeamento no Tarot IDE
 
 > Pesquisa baseada na documentação oficial do **Kiro IDE** (`kiro.dev/docs`), documentando exatamente o que o Kiro implementa por padrão e como cada recurso é adaptado no **Tarot IDE** sob o modelo **BYOA (Bring Your Own Agents: `claude`, `agy`, `codex`)**.
