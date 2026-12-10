@@ -150,10 +150,9 @@ jobs:
           apt-get purge -y -qq tarot
 
   build-win32-x64:
-    # Preview per docs/STABILITY_CHECKLIST.md §1: unsigned, no install/smoke
-    # gate like the Linux .deb has (see smoke-test-linux-deb above). Only the
-    # Linux .deb is a "Stable" release target.
-    name: Windows x64 (Portable ZIP) [Preview]
+    # Preview until WINDOWS_PFX_BASE64 / WINDOWS_PFX_PASSWORD secrets are set;
+    # smoke-tested in CI below.
+    name: Windows x64 (Portable ZIP)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -163,17 +162,42 @@ jobs:
           node-version-file: '.nvmrc'
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
-      - name: Build & archive Windows x64
+      - name: Build Windows x64
         env:
           NODE_OPTIONS: --max-old-space-size=8192
+        run: pnpm exec gulp vscode-win32-x64-min
+      - name: Sign Windows binaries (opt-in when signing secrets are configured)
+        id: sign
+        shell: pwsh
+        env:
+          WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
         run: |
-          pnpm exec gulp vscode-win32-x64-min
-          Compress-Archive -Path ..\VSCode-win32-x64\* -DestinationPath tarot-ide-win32-x64-PREVIEW.zip -Force
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_PFX_BASE64)) {
+            Write-Host 'WINDOWS_PFX_BASE64 not set; packaging unsigned Preview ZIP.'
+            "archive=tarot-ide-win32-x64-PREVIEW.zip" >> $env:GITHUB_OUTPUT
+            exit 0
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP 'tarot-win-cert.pfx'
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_PFX_BASE64))
+          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw 'signtool.exe not found on runner' }
+          $targets = Get-ChildItem '..\VSCode-win32-x64' -Recurse -Include '*.exe','*.dll'
+          foreach ($file in $targets) {
+            & $signtool.FullName sign /f $pfxPath /p $env:WINDOWS_PFX_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file.FullName
+            if ($LASTEXITCODE -ne 0) { throw "signtool failed on $($file.FullName)" }
+          }
+          Remove-Item $pfxPath -Force
+          "archive=tarot-ide-win32-x64.zip" >> $env:GITHUB_OUTPUT
+      - name: Archive Windows x64
+        shell: pwsh
+        run: Compress-Archive -Path ..\VSCode-win32-x64\* -DestinationPath "${{ steps.sign.outputs.archive }}" -Force
       - uses: actions/upload-artifact@v4
         with:
           name: tarot-ide-win32-x64
           if-no-files-found: error
-          path: tarot-ide-win32-x64-PREVIEW.zip
+          path: ${{ steps.sign.outputs.archive }}
 
   smoke-test-win32-x64:
     name: Smoke test Windows x64 (Portable ZIP)
@@ -200,9 +224,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "tarot.cmd --version exited with $LASTEXITCODE" }
 
   build-darwin-arm64:
-    # Preview per docs/STABILITY_CHECKLIST.md §1: unsigned until signing secrets
+    # Preview until APPLE_CERTIFICATE_BASE64 / APPLE_SIGNING_IDENTITY secrets
     # are configured; smoke-tested in CI below.
-    name: macOS arm64 (Portable ZIP) [Preview]
+    name: macOS arm64 (Portable ZIP)
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
@@ -212,17 +236,54 @@ jobs:
           node-version-file: '.nvmrc'
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
-      - name: Build & archive macOS arm64
+      - name: Build macOS arm64
         env:
           NODE_OPTIONS: --max-old-space-size=8192
+        run: pnpm exec gulp vscode-darwin-arm64-min
+      - name: Sign & notarize macOS app (opt-in when Apple signing secrets are configured)
+        id: sign
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
-          pnpm exec gulp vscode-darwin-arm64-min
-          ditto -c -k --sequesterRsrc --keepParent "../VSCode-darwin-arm64/Tarot IDE.app" tarot-ide-darwin-arm64-PREVIEW.zip
+          set -euo pipefail
+          if [ -z "$APPLE_CERTIFICATE_BASE64" ] || [ -z "$APPLE_SIGNING_IDENTITY" ]; then
+            echo "Apple signing secrets not set; packaging unsigned Preview ZIP."
+            echo "archive=tarot-ide-darwin-arm64-PREVIEW.zip" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          KEYCHAIN_PATH="$RUNNER_TEMP/tarot-signing.keychain-db"
+          CERT_PATH="$RUNNER_TEMP/tarot-cert.p12"
+          KEYCHAIN_PASS="$(openssl rand -hex 16)"
+          echo "$APPLE_CERTIFICATE_BASE64" | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          APP_PATH="../VSCode-darwin-arm64/Tarot IDE.app"
+          codesign --deep --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$APP_PATH"
+          codesign --verify --deep --strict "$APP_PATH"
+          if [ -n "$APPLE_ID" ] && [ -n "$APPLE_TEAM_ID" ] && [ -n "$APPLE_APP_PASSWORD" ]; then
+            ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$RUNNER_TEMP/notarize.zip"
+            xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+            xcrun stapler staple "$APP_PATH"
+            rm -f "$RUNNER_TEMP/notarize.zip"
+          fi
+          rm -f "$CERT_PATH"
+          echo "archive=tarot-ide-darwin-arm64.zip" >> "$GITHUB_OUTPUT"
+      - name: Archive macOS arm64
+        run: ditto -c -k --sequesterRsrc --keepParent "../VSCode-darwin-arm64/Tarot IDE.app" "${{ steps.sign.outputs.archive }}"
       - uses: actions/upload-artifact@v4
         with:
           name: tarot-ide-darwin-arm64
           if-no-files-found: error
-          path: tarot-ide-darwin-arm64-PREVIEW.zip
+          path: ${{ steps.sign.outputs.archive }}
 
   smoke-test-darwin-arm64:
     name: Smoke test macOS arm64 (Portable ZIP)
