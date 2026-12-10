@@ -4,7 +4,13 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
-import { CustomAgentProfile, resolveConfinedAgentFileResources } from '../agents/customAgentService';
+import {
+	AgentKnowledgeQuerySource,
+	CustomAgentProfile,
+	resolveAgentKnowledgeResources,
+	resolveAgentSkillResources,
+	resolveConfinedAgentFileResources,
+} from '../agents/customAgentService';
 import { AttachedContext } from '../agents/types';
 import { loadTarotIgnoreMatcher } from '../context/ignoreService';
 import {
@@ -29,6 +35,8 @@ export interface TurnContextDependencies {
 	readonly mcpOAuthManager?: McpDeferredOAuthManager;
 	readonly discoveryCache?: TurnDiscoveryCache;
 	readonly recipeLoader?: TarotRecipeLoader;
+	/** KI-18: Optional local Knowledge Library (`TarotCrewService`) for `knowledge://` custom agent resources. */
+	readonly crewService?: AgentKnowledgeQuerySource;
 }
 
 export interface TurnContextInput {
@@ -75,9 +83,17 @@ export async function assembleTurnSystemContext(
 		isTrusted && activeProfile && activeProfile.origin !== 'builtIn'
 		&& activeProfile.resources && activeProfile.resources.length > 0 && input.workspaceRoot
 	)
-		? resolveConfinedAgentFileResources(activeProfile.resources, input.workspaceRoot, {
-			isIgnored: rel => ignoreMatcher.isIgnored(rel),
-		}).then(blocks => blocks.map(b => `\n#### Resource: ${b.relativePath}\n${b.content}`))
+		? Promise.all([
+			resolveConfinedAgentFileResources(activeProfile.resources, input.workspaceRoot, {
+				isIgnored: rel => ignoreMatcher.isIgnored(rel),
+			}),
+			resolveAgentKnowledgeResources(activeProfile.resources, input.workspaceRoot, deps.crewService, {
+				fallbackQuery: input.prompt,
+				isIgnored: rel => ignoreMatcher.isIgnored(rel),
+			}),
+		]).then(([fileBlocks, knowledgeBlocks]) =>
+			[...fileBlocks, ...knowledgeBlocks].map(b => `\n#### Resource: ${b.relativePath}\n${b.content}`),
+		)
 		: Promise.resolve([] as string[]);
 
 	const [steeringResolution, discoveredPowers, resolvedResources, activeOutputStyle] = await Promise.all([
@@ -151,10 +167,7 @@ export async function assembleTurnSystemContext(
 					: deps.mcpConfigService.discover(wsRoot, isTrusted, powerActivation.mcpServers))
 				: Promise.resolve(undefined),
 		]);
-		const profileSkillIds = (activeProfile?.resources ?? [])
-			.filter(r => r.startsWith('skill://'))
-			.map(r => r.slice('skill://'.length).trim())
-			.filter(Boolean);
+		const profileSkillIds = resolveAgentSkillResources(activeProfile?.resources, skills, wsRoot);
 		const combinedSkillIds = [...(input.explicitSkillIds ?? []), ...profileSkillIds];
 		const skillsResolution = resolveSkillsForPrompt(skills, input.prompt, {
 			explicitSkillIds: combinedSkillIds.length > 0 ? combinedSkillIds : undefined,

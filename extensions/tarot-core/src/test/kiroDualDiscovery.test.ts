@@ -10,9 +10,12 @@ import * as path from 'node:path';
 import { describe, it } from 'node:test';
 import {
 	parseCustomAgentFile,
+	resolveAgentKnowledgeResources,
+	resolveAgentSkillResources,
 	resolveConfinedAgentFileResources,
 	TarotCustomAgentService,
 } from '../agents/customAgentService';
+import { TarotCrewService } from '../crew/crewService';
 import { TarotMcpConfigService, isMcpToolDisabled } from '../mcp/mcpConfigService';
 import { loadTarotIgnoreMatcher } from '../context/ignoreService';
 import { TarotHookEngine } from '../hooks/hookEngine';
@@ -553,6 +556,86 @@ describe('KI-14 — End-to-end drop-in .kiro/ workspace interoperability suite (
 			const mcp = await new IsolatedMcp().discover(ws, true, activated.mcpServers, { includeKiro: true });
 			assert.equal(isMcpToolDisabled('mcp__stripe__refund_all', mcp.servers).disabled, true);
 			assert.equal(isMcpToolDisabled('mcp__ledger__drop_db', mcp.servers).disabled, true);
+		} finally {
+			await fs.rm(tmp, { recursive: true, force: true });
+		}
+	});
+});
+
+describe('KI-18 — Confined resource globs (file://, skill://) & knowledge:// Crew bridge', () => {
+	it('expands workspace-confined file:// and skill:// globs while blocking traversal and ignored files', async () => {
+		const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-ki18-globs-'));
+		try {
+			const ws = path.join(tmp, 'ws');
+			await fs.mkdir(path.join(ws, 'docs', 'api'), { recursive: true });
+			await fs.mkdir(path.join(ws, '.tarot', 'skills', 'sec-audit'), { recursive: true });
+			await fs.mkdir(path.join(ws, '.kiro', 'skills', 'perf-check'), { recursive: true });
+			await fs.writeFile(path.join(ws, 'docs', 'overview.md'), '# Overview\nCore system.', 'utf8');
+			await fs.writeFile(path.join(ws, 'docs', 'api', 'auth.md'), '# Auth API\nJWT flow.', 'utf8');
+			await fs.writeFile(path.join(ws, 'docs', 'api', 'secret.md'), 'DO NOT INCLUDE', 'utf8');
+			await fs.writeFile(path.join(tmp, 'escape.md'), 'OUTSIDE', 'utf8');
+
+			const blocks = await resolveConfinedAgentFileResources(
+				['file://docs/**/*.md', 'file://../*.md'],
+				ws,
+				{
+					includeKiro: true,
+					isIgnored: rel => rel.endsWith('secret.md'),
+				},
+			);
+			assert.deepEqual(
+				blocks.map(b => b.relativePath).sort(),
+				['docs/api/auth.md', 'docs/overview.md'],
+			);
+
+			const skills = [
+				{ id: 'sec-audit', skillFilePath: path.join(ws, '.tarot', 'skills', 'sec-audit', 'SKILL.md') },
+				{ id: 'perf-check', skillFilePath: path.join(ws, '.kiro', 'skills', 'perf-check', 'SKILL.md') },
+				{ id: 'other', skillFilePath: path.join(ws, '.tarot', 'skills', 'other', 'SKILL.md') },
+			];
+			const matched = resolveAgentSkillResources(
+				['skill://.tarot/skills/**/SKILL.md', 'skill://.kiro/skills/**/SKILL.md'],
+				skills,
+				ws,
+				{ includeKiro: true },
+			);
+			assert.deepEqual(matched.sort(), ['other', 'perf-check', 'sec-audit']);
+
+			const tarotOnlyMatched = resolveAgentSkillResources(
+				['skill://sec-*', 'skill://.kiro/skills/**/SKILL.md'],
+				skills,
+				ws,
+				{ includeKiro: false },
+			);
+			assert.deepEqual(tarotOnlyMatched, ['sec-audit']);
+		} finally {
+			await fs.rm(tmp, { recursive: true, force: true });
+		}
+	});
+
+	it('bridges knowledge:// URIs to TarotCrewService local Knowledge Library and respects ignore filters', async () => {
+		const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-ki18-know-'));
+		try {
+			const ws = path.join(tmp, 'ws');
+			await fs.mkdir(path.join(ws, 'docs'), { recursive: true });
+			const guidePath = path.join(ws, 'docs', 'billing.md');
+			const secretPath = path.join(ws, 'docs', 'billing-secret.md');
+			await fs.writeFile(guidePath, 'Billing uses idempotency keys and exponential backoff for retries.', 'utf8');
+			await fs.writeFile(secretPath, 'Billing secret key sk_live_1234567890.', 'utf8');
+
+			const crew = new TarotCrewService();
+			const src = await crew.addKnowledgeSource(ws, path.join(ws, 'docs'));
+			await crew.scanKnowledgeSource(ws, src.id);
+
+			const blocks = await resolveAgentKnowledgeResources(
+				['knowledge://idempotency backoff'],
+				ws,
+				crew,
+				{ isIgnored: rel => rel.endsWith('billing-secret.md') },
+			);
+			assert.equal(blocks.length, 1);
+			assert.equal(blocks[0].relativePath, 'knowledge/docs/billing.md');
+			assert.match(blocks[0].content, /idempotency keys/);
 		} finally {
 			await fs.rm(tmp, { recursive: true, force: true });
 		}

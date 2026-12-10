@@ -6,7 +6,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { BUILT_IN_AGENT_PROFILES, CustomAgentProfile, TarotCustomAgentService } from '../agents/customAgentService';
+import { AgentKnowledgeQuerySource, BUILT_IN_AGENT_PROFILES, CustomAgentProfile, TarotCustomAgentService } from '../agents/customAgentService';
 import { AgentRuntimeManager } from '../agents/runtimeManager';
 import { ActiveSessionRunDescriptor, checkSessionConcurrency } from '../agents/sessionConcurrency';
 import { TarotSessionStore } from '../agents/sessionStore';
@@ -114,6 +114,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	private readonly attachmentCoordinator: TarotPanelAttachmentCoordinator;
 	private reviewSessionService: TarotReviewSessionService | undefined;
 	private recipeLoader: TarotRecipeLoader | undefined;
+	private crewService: AgentKnowledgeQuerySource | undefined;
 	private lastActiveFileEditor: vscode.TextEditor | undefined;
 	private autoContextDismissedForPath: string | undefined;
 	private lastAutoActiveChipKey: string | undefined;
@@ -128,6 +129,10 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 
 	setRecipeLoader(loader: TarotRecipeLoader): void {
 		this.recipeLoader = loader;
+	}
+
+	setCrewService(service: AgentKnowledgeQuerySource): void {
+		this.crewService = service;
 	}
 
 	private async handleReviewSessionStateChanged(): Promise<void> {
@@ -1890,6 +1895,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 						mcpOAuthManager: this.mcpOAuthManager,
 						discoveryCache: this.turnDiscoveryCache,
 						recipeLoader: this.recipeLoader,
+						crewService: this.crewService,
 					},
 					{
 						workspaceRoot,

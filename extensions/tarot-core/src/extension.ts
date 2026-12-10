@@ -529,6 +529,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	);
 	agentPanelProvider.setReviewSessionService(reviewSessionService);
 	agentPanelProvider.setRecipeLoader(recipeLoader);
+	agentPanelProvider.setCrewService(crewService);
 	const inlineEditService = new TarotInlineEditService({
 		runtimeManager,
 		checkpointService,

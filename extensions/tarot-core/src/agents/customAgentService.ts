@@ -262,10 +262,77 @@ export interface ResolvedAgentResourceBlock {
 	readonly content: string;
 }
 
+function globPatternToRegExp(glob: string): RegExp {
+	let out = '';
+	for (let i = 0; i < glob.length; i++) {
+		const ch = glob[i];
+		if (ch === '*' && glob[i + 1] === '*') {
+			const slash = glob[i + 2] === '/';
+			out += '.*';
+			i += slash ? 2 : 1;
+			continue;
+		}
+		if (ch === '*') {
+			out += '[^/]*';
+			continue;
+		}
+		if (ch === '?') {
+			out += '[^/]';
+			continue;
+		}
+		out += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+	}
+	return new RegExp(`^${out}$`);
+}
+
+function isGlobPattern(raw: string): boolean {
+	return /[*?]/.test(raw);
+}
+
+async function collectFilesUnderDir(
+	dirAbs: string,
+	rootReal: string,
+	maxVisited = 2000,
+): Promise<string[]> {
+	const results: string[] = [];
+	const queue: string[] = [dirAbs];
+	let visited = 0;
+
+	while (queue.length > 0 && visited < maxVisited) {
+		const current = queue.shift()!;
+		let entries;
+		try {
+			entries = await fs.readdir(current, { withFileTypes: true });
+		} catch {
+			continue;
+		}
+		for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+			visited++;
+			if (visited > maxVisited) {
+				break;
+			}
+			if (entry.name === 'node_modules' || entry.name === '.git') {
+				continue;
+			}
+			const fullPath = path.join(current, entry.name);
+			if (entry.isDirectory()) {
+				const realDir = await fs.realpath(fullPath).catch(() => undefined);
+				if (realDir && (realDir === rootReal || realDir.startsWith(rootReal + path.sep))) {
+					queue.push(realDir);
+				}
+			} else if (entry.isFile() || entry.isSymbolicLink()) {
+				results.push(fullPath);
+			}
+		}
+	}
+	return results;
+}
+
 /**
- * KI-08: Resolves `file://...` entries declared in a custom agent's `resources` array.
- * Strictly confines resolution inside `workspaceRoot` (blocking `..` and symlink escapes),
- * respects `includeKiro` for `.kiro/...` targets, and optionally checks an ignore predicate.
+ * KI-08 & KI-18: Resolves `file://...` entries (literal paths AND workspace-confined globs such as
+ * recursive markdown patterns) declared in a custom agent's `resources` array. Strictly confines
+ * resolution inside `workspaceRoot` (blocking `..` and symlink escapes), respects `includeKiro`
+ * for `.kiro/...` targets, and checks ignore rules.
  */
 export async function resolveConfinedAgentFileResources(
 	resources: readonly string[] | undefined,
@@ -274,6 +341,8 @@ export async function resolveConfinedAgentFileResources(
 		readonly includeKiro?: boolean;
 		readonly isIgnored?: (relPath: string) => boolean;
 		readonly maxCharsPerResource?: number;
+		readonly maxFilesPerGlob?: number;
+		readonly maxTotalFiles?: number;
 	},
 ): Promise<ResolvedAgentResourceBlock[]> {
 	if (!resources || resources.length === 0) {
@@ -281,11 +350,45 @@ export async function resolveConfinedAgentFileResources(
 	}
 	const includeKiro = options?.includeKiro ?? isKiroInteropEnabled();
 	const maxChars = options?.maxCharsPerResource ?? 8_000;
+	const maxFilesPerGlob = options?.maxFilesPerGlob ?? 20;
+	const maxTotalFiles = options?.maxTotalFiles ?? 30;
 	const rootAbs = path.resolve(workspaceRoot);
 	const rootReal = await fs.realpath(rootAbs).catch(() => rootAbs);
 
+	const seenRealPaths = new Set<string>();
 	const out: ResolvedAgentResourceBlock[] = [];
+
+	const tryAddFile = async (candidateAbs: string): Promise<boolean> => {
+		if (out.length >= maxTotalFiles) {
+			return false;
+		}
+		if (!candidateAbs.startsWith(rootAbs + path.sep) && !candidateAbs.startsWith(rootReal + path.sep)) {
+			return false;
+		}
+		const targetReal = await fs.realpath(candidateAbs).catch(() => undefined);
+		if (!targetReal || !targetReal.startsWith(rootReal + path.sep) || seenRealPaths.has(targetReal)) {
+			return false;
+		}
+		const relReal = path.relative(rootReal, targetReal).replace(/\\/g, '/');
+		if (!includeKiro && (relReal === '.kiro' || relReal.startsWith('.kiro/'))) {
+			return false;
+		}
+		if (options?.isIgnored?.(relReal)) {
+			return false;
+		}
+		const text = await fs.readFile(targetReal, 'utf8').catch(() => undefined);
+		if (!text) {
+			return false;
+		}
+		seenRealPaths.add(targetReal);
+		out.push({ relativePath: relReal, content: text.slice(0, maxChars) });
+		return true;
+	};
+
 	for (const resUri of resources) {
+		if (out.length >= maxTotalFiles) {
+			break;
+		}
 		if (!resUri.startsWith('file://')) {
 			continue;
 		}
@@ -294,24 +397,152 @@ export async function resolveConfinedAgentFileResources(
 			continue;
 		}
 		const normalizedRel = rel.replace(/\\/g, '/');
+		if (normalizedRel.split('/').includes('..')) {
+			continue;
+		}
 		if (!includeKiro && (normalizedRel === '.kiro' || normalizedRel.startsWith('.kiro/'))) {
 			continue;
 		}
-		const target = path.resolve(rootAbs, rel);
-		if (!target.startsWith(rootAbs + path.sep)) {
+
+		if (!isGlobPattern(normalizedRel)) {
+			await tryAddFile(path.resolve(rootAbs, normalizedRel));
 			continue;
 		}
-		const targetReal = await fs.realpath(target).catch(() => undefined);
-		if (!targetReal || !targetReal.startsWith(rootReal + path.sep)) {
+
+		// Confined glob expansion: walk only from the longest static prefix directory.
+		const segments = normalizedRel.split('/');
+		const staticPrefix: string[] = [];
+		for (const seg of segments) {
+			if (isGlobPattern(seg)) {
+				break;
+			}
+			staticPrefix.push(seg);
+		}
+		const baseDir = staticPrefix.length > 0 ? path.resolve(rootAbs, staticPrefix.join('/')) : rootAbs;
+		if (baseDir !== rootAbs && !baseDir.startsWith(rootAbs + path.sep)) {
 			continue;
 		}
-		const relReal = path.relative(rootReal, targetReal).replace(/\\/g, '/');
-		if (options?.isIgnored?.(relReal)) {
+		const matcher = globPatternToRegExp(normalizedRel);
+		const candidates = await collectFilesUnderDir(baseDir, rootReal);
+		let addedForGlob = 0;
+		for (const cand of candidates) {
+			if (addedForGlob >= maxFilesPerGlob || out.length >= maxTotalFiles) {
+				break;
+			}
+			const relCand = path.relative(rootReal, cand).replace(/\\/g, '/');
+			if (!matcher.test(relCand)) {
+				continue;
+			}
+			if (await tryAddFile(cand)) {
+				addedForGlob++;
+			}
+		}
+	}
+	return out;
+}
+
+/**
+ * KI-18: Resolves `skill://...` resource entries into matching skill IDs, supporting both
+ * direct skill IDs (`skill://code-review`) and workspace-confined globs (e.g. `skill://review-*`).
+ */
+export function resolveAgentSkillResources(
+	resources: readonly string[] | undefined,
+	availableSkills: readonly { readonly id: string; readonly skillFilePath: string }[],
+	workspaceRoot?: string,
+	options?: { readonly includeKiro?: boolean },
+): string[] {
+	if (!resources || resources.length === 0) {
+		return [];
+	}
+	const includeKiro = options?.includeKiro ?? isKiroInteropEnabled();
+	const rootAbs = workspaceRoot ? path.resolve(workspaceRoot) : undefined;
+	const matchedIds = new Set<string>();
+
+	for (const resUri of resources) {
+		if (!resUri.startsWith('skill://')) {
 			continue;
 		}
-		const text = await fs.readFile(targetReal, 'utf8').catch(() => undefined);
-		if (text) {
-			out.push({ relativePath: relReal, content: text.slice(0, maxChars) });
+		const body = resUri.slice('skill://'.length).trim().replace(/^\/+/, '').replace(/\\/g, '/');
+		if (!body || body.split('/').includes('..')) {
+			continue;
+		}
+		if (!includeKiro && (body === '.kiro' || body.startsWith('.kiro/'))) {
+			continue;
+		}
+		if (!isGlobPattern(body) && !body.includes('/')) {
+			matchedIds.add(body);
+			continue;
+		}
+		const re = globPatternToRegExp(body);
+		for (const sk of availableSkills) {
+			const relPath = rootAbs
+				? path.relative(rootAbs, sk.skillFilePath).replace(/\\/g, '/')
+				: sk.skillFilePath.replace(/\\/g, '/');
+			if (!includeKiro && (relPath === '.kiro' || relPath.startsWith('.kiro/'))) {
+				continue;
+			}
+			if (re.test(sk.id) || re.test(relPath)) {
+				matchedIds.add(sk.id);
+			}
+		}
+	}
+	return [...matchedIds];
+}
+
+export interface AgentKnowledgeQuerySource {
+	queryKnowledge(workspaceRoot: string, query: string, topK?: number): Promise<readonly {
+		readonly sourceId: string;
+		readonly filePath: string;
+		readonly excerpt: string;
+		readonly score: number;
+	}[]>;
+}
+
+/**
+ * KI-18: Bridges `knowledge://<query>` entries in a custom agent's `resources` array to Tarot
+ * Crew's local Knowledge Library (`TarotCrewService.queryKnowledge`), filtering ignored paths.
+ */
+export async function resolveAgentKnowledgeResources(
+	resources: readonly string[] | undefined,
+	workspaceRoot: string,
+	knowledgeSource: AgentKnowledgeQuerySource | undefined,
+	options?: {
+		readonly fallbackQuery?: string;
+		readonly isIgnored?: (relPath: string) => boolean;
+		readonly topKPerUri?: number;
+		readonly maxCharsPerHit?: number;
+	},
+): Promise<ResolvedAgentResourceBlock[]> {
+	if (!resources || resources.length === 0 || !knowledgeSource) {
+		return [];
+	}
+	const topK = options?.topKPerUri ?? 3;
+	const maxChars = options?.maxCharsPerHit ?? 1_200;
+	const rootAbs = path.resolve(workspaceRoot);
+	const seenKeys = new Set<string>();
+	const out: ResolvedAgentResourceBlock[] = [];
+
+	for (const resUri of resources) {
+		if (!resUri.startsWith('knowledge://')) {
+			continue;
+		}
+		const rawTopic = resUri.slice('knowledge://'.length).trim().replace(/^\/+/, '');
+		const effectiveQuery = rawTopic || options?.fallbackQuery?.trim() || '';
+		if (!effectiveQuery) {
+			continue;
+		}
+		const hits = await knowledgeSource.queryKnowledge(workspaceRoot, effectiveQuery, topK).catch(() => []);
+		for (const hit of hits) {
+			const rel = path.relative(rootAbs, hit.filePath).replace(/\\/g, '/');
+			if (rel.startsWith('..') || options?.isIgnored?.(rel)) {
+				continue;
+			}
+			const dedupeKey = `${rel}::${hit.excerpt.slice(0, 80)}`;
+			if (seenKeys.has(dedupeKey)) {
+				continue;
+			}
+			seenKeys.add(dedupeKey);
+			out.push({ relativePath: `knowledge/${rel}`, content: hit.excerpt.slice(0, maxChars) });
 		}
 	}
 	return out;
