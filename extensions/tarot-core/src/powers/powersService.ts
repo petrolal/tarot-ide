@@ -6,6 +6,8 @@
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { getGlobalKiroDir, getWorkspaceKiroDir, isKiroInteropEnabled } from '../config/kiroInterop';
+import { HookDefinition, parseHookFile } from '../hooks/hookTypes';
 import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { execSimple, resolveBinaryPath } from '../agents/processRunner';
 import { McpServerConfig, parseMcpConfigJson } from '../mcp/mcpConfigService';
@@ -30,12 +32,17 @@ export interface PowerDefinition {
 	readonly manifestPath: string;
 	readonly skills: readonly SkillDefinition[];
 	readonly mcpServers: readonly McpServerConfig[];
+	/** KI-06: Optional steering Markdown loaded from `dev.kiro/*.md` inside a Kiro Power bundle. */
+	readonly steeringContext?: string;
+	/** KI-06: Optional Agent Plugins 1.1 hooks loaded from `hooks.json` inside a Power bundle. */
+	readonly hooks?: readonly HookDefinition[];
 }
 
 export interface PowerActivationResult {
 	readonly activePowers: readonly PowerDefinition[];
 	readonly skills: readonly SkillDefinition[];
 	readonly mcpServers: readonly McpServerConfig[];
+	readonly hooks?: readonly HookDefinition[];
 	readonly summaryContext?: string;
 }
 
@@ -447,7 +454,16 @@ export function parsePowerManifest(raw: unknown, fallbackName: string): PowerPlu
 		? obj.keywords.filter((k): k is string => typeof k === 'string' && k.trim().length > 0).map(k => k.trim().toLowerCase())
 		: [];
 	const version = typeof obj.version === 'string' && obj.version.trim() ? obj.version.trim() : undefined;
-	const author = typeof obj.author === 'string' && obj.author.trim() ? obj.author.trim() : undefined;
+	// KI-06: Support both string `"author": "Tarot IDE"` and `agent-plugins.org` object `"author": { "name": "Supabase" }`.
+	let author: string | undefined;
+	if (typeof obj.author === 'string' && obj.author.trim()) {
+		author = obj.author.trim();
+	} else if (obj.author && typeof obj.author === 'object' && !Array.isArray(obj.author)) {
+		const authorName = (obj.author as Record<string, unknown>).name;
+		if (typeof authorName === 'string' && authorName.trim()) {
+			author = authorName.trim();
+		}
+	}
 	return { name, description, keywords, version, author };
 }
 
@@ -500,11 +516,18 @@ export function matchPowersForPrompt(powers: readonly PowerDefinition[], prompt:
 
 	const skills = activePowers.flatMap(p => p.skills);
 	const mcpServers = activePowers.flatMap(p => p.mcpServers);
-	const summaryContext = activePowers.length > 0
+	const hooks = activePowers.flatMap(p => p.hooks ?? []);
+	const steeringSections = activePowers
+		.filter(p => Boolean(p.steeringContext))
+		.map(p => `#### Power Steering (${p.manifest.name})\n${p.steeringContext}`);
+	const header = activePowers.length > 0
 		? `Active Powers: ${activePowers.map(p => `${p.manifest.name} (${p.skills.length} skills, ${p.mcpServers.length} MCP servers)`).join(', ')}`
 		: undefined;
+	const summaryContext = header
+		? [header, ...steeringSections].join('\n\n')
+		: undefined;
 
-	return { activePowers, skills, mcpServers, summaryContext };
+	return { activePowers, skills, mcpServers, hooks, summaryContext };
 }
 
 /**
@@ -519,8 +542,16 @@ export class TarotPowersService {
 		return path.join(os.homedir(), '.tarot', 'powers');
 	}
 
+	getGlobalKiroPowersDir(): string {
+		return path.join(getGlobalKiroDir(), 'powers');
+	}
+
 	getWorkspacePowersDir(workspaceRoot: string): string {
 		return path.join(workspaceRoot, '.tarot', 'powers');
+	}
+
+	getWorkspaceKiroPowersDir(workspaceRoot: string): string {
+		return path.join(getWorkspaceKiroDir(workspaceRoot), 'powers');
 	}
 
 	getCuratedCatalog(): readonly CuratedPowerTemplate[] {
@@ -528,18 +559,33 @@ export class TarotPowersService {
 	}
 
 	/**
-	 * `trusted` is mandatory (TD-16, AGENTS.md §2d): workspace powers under `.tarot/powers/` are
-	 * skipped unless `trusted === true`, even if a caller passes a real `workspaceRoot`.
+	 * `trusted` is mandatory (TD-16, AGENTS.md §2d): workspace powers under `.tarot/powers/` and
+	 * `.kiro/powers/` are skipped unless `trusted === true`, even if a caller passes a real `workspaceRoot`.
 	 */
-	async discover(workspaceRoot: string | undefined, trusted: boolean): Promise<PowerDefinition[]> {
+	async discover(
+		workspaceRoot: string | undefined,
+		trusted: boolean,
+		options?: { readonly includeKiro?: boolean },
+	): Promise<PowerDefinition[]> {
 		if (isTarotSafeModeActive()) {
 			return [];
 		}
+		const includeKiro = options?.includeKiro ?? isKiroInteropEnabled();
 		const byId = new Map<string, PowerDefinition>();
+		if (includeKiro) {
+			for (const p of await this.readPowersDir(this.getGlobalKiroPowersDir(), 'global')) {
+				byId.set(p.id.toLowerCase(), p);
+			}
+		}
 		for (const p of await this.readPowersDir(this.getGlobalPowersDir(), 'global')) {
 			byId.set(p.id.toLowerCase(), p);
 		}
 		if (workspaceRoot && trusted) {
+			if (includeKiro) {
+				for (const p of await this.readPowersDir(this.getWorkspaceKiroPowersDir(workspaceRoot), 'workspace')) {
+					byId.set(p.id.toLowerCase(), p);
+				}
+			}
 			for (const p of await this.readPowersDir(this.getWorkspacePowersDir(workspaceRoot), 'workspace')) {
 				byId.set(p.id.toLowerCase(), p);
 			}
@@ -594,7 +640,56 @@ export class TarotPowersService {
 		} catch {
 			// Optional mcp.json
 		}
-		return { id, manifest, scope, dirPath: powerDir, manifestPath, skills, mcpServers };
+
+		// KI-06: Optional Kiro Power steering files under `dev.kiro/*.md`
+		let steeringContext: string | undefined;
+		try {
+			const devKiroDir = path.join(powerDir, 'dev.kiro');
+			const mdEntries = (await fs.readdir(devKiroDir, { withFileTypes: true }))
+				.filter(e => e.isFile() && e.name.toLowerCase().endsWith('.md'))
+				.sort((a, b) => a.name.localeCompare(b.name));
+			const parts: string[] = [];
+			for (const entry of mdEntries) {
+				const content = (await fs.readFile(path.join(devKiroDir, entry.name), 'utf8')).trim();
+				if (content) {
+					parts.push(content);
+				}
+			}
+			if (parts.length > 0) {
+				steeringContext = parts.join('\n\n');
+			}
+		} catch {
+			// Optional dev.kiro/
+		}
+
+		// KI-06: Optional Agent Plugins 1.1 `hooks.json` (accepts v1 file, legacy object, or bare array)
+		let hooks: readonly HookDefinition[] | undefined;
+		try {
+			const hooksPath = path.join(powerDir, 'hooks.json');
+			const hooksRaw = JSON.parse(await fs.readFile(hooksPath, 'utf8'));
+			const collectedHooks: HookDefinition[] = [];
+			if (Array.isArray(hooksRaw)) {
+				for (const item of hooksRaw) {
+					const single = parseHookFile(item, hooksPath, scope);
+					if (single.hooks.length > 0) {
+						collectedHooks.push(...single.hooks);
+					} else if (item && typeof item === 'object') {
+						const wrapped = parseHookFile({ version: 'v1', hooks: [item] }, hooksPath, scope);
+						collectedHooks.push(...wrapped.hooks);
+					}
+				}
+			} else {
+				const parsedHooks = parseHookFile(hooksRaw, hooksPath, scope);
+				collectedHooks.push(...parsedHooks.hooks);
+			}
+			if (collectedHooks.length > 0) {
+				hooks = collectedHooks;
+			}
+		} catch {
+			// Optional hooks.json
+		}
+
+		return { id, manifest, scope, dirPath: powerDir, manifestPath, skills, mcpServers, steeringContext, hooks };
 	}
 
 	private async readPowersDir(dirPath: string, scope: PowerScope): Promise<PowerDefinition[]> {

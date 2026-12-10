@@ -368,7 +368,7 @@ export class McpServersTreeProvider extends BaseTarotTreeProvider {
 		private readonly catalogService?: TarotMcpCatalogService,
 		private readonly oauthManager?: McpDeferredOAuthManager,
 	) {
-		super(['**/.tarot/settings/mcp.json', '**/.tarot/settings/mcp-catalog.json']);
+		super(['**/{.tarot,.kiro}/settings/mcp.json', '**/.tarot/settings/mcp-catalog.json']);
 		if (oauthManager) {
 			const unsub = oauthManager.onDidChangeStatus(() => this.refresh());
 			this.disposables.push(new vscode.Disposable(unsub));

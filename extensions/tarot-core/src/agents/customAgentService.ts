@@ -6,6 +6,7 @@
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { getGlobalKiroDir, getWorkspaceKiroDir, isKiroInteropEnabled } from '../config/kiroInterop';
 import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { parsePermissionsDocument, PermissionRule } from '../permissions/permissionTypes';
 import { parseYamlLite } from '../permissions/yamlLite';
@@ -86,9 +87,14 @@ function parseAgentPermissions(rawPermissions: unknown, sourceFile: string): rea
 	if (!rawPermissions) {
 		return undefined;
 	}
-	const doc = Array.isArray(rawPermissions)
-		? { version: 1, rules: rawPermissions }
-		: rawPermissions;
+	// KI-08: Accept both bare rule array (`permissions: [...]`) and Kiro's nested
+	// `permissions: { rules: [...] }` object (with or without explicit `version: 1`).
+	let doc: unknown = rawPermissions;
+	if (Array.isArray(rawPermissions)) {
+		doc = { version: 1, rules: rawPermissions };
+	} else if (typeof rawPermissions === 'object' && !('version' in (rawPermissions as Record<string, unknown>))) {
+		doc = { version: 1, ...(rawPermissions as Record<string, unknown>) };
+	}
 	const parsed = parsePermissionsDocument(doc, sourceFile);
 	return parsed.rules.length > 0 ? parsed.rules : undefined;
 }
@@ -165,26 +171,49 @@ export class TarotCustomAgentService {
 		return path.join(os.homedir(), '.tarot', 'agents');
 	}
 
+	getUserKiroAgentsDir(): string {
+		return path.join(getGlobalKiroDir(), 'agents');
+	}
+
 	getWorkspaceAgentsDir(workspaceRoot: string): string {
 		return path.join(workspaceRoot, '.tarot', 'agents');
 	}
 
+	getWorkspaceKiroAgentsDir(workspaceRoot: string): string {
+		return path.join(getWorkspaceKiroDir(workspaceRoot), 'agents');
+	}
+
 	/**
 	 * `trusted` is mandatory (TD-16, AGENTS.md §2d): workspace custom agents under `.tarot/agents/`
-	 * are skipped unless `trusted === true`, even if a caller passes a real `workspaceRoot`.
+	 * and `.kiro/agents/` are skipped unless `trusted === true`, even if a caller passes a real `workspaceRoot`.
 	 */
-	async discover(workspaceRoot: string | undefined, trusted: boolean): Promise<CustomAgentProfile[]> {
+	async discover(
+		workspaceRoot: string | undefined,
+		trusted: boolean,
+		options?: { readonly includeKiro?: boolean },
+	): Promise<CustomAgentProfile[]> {
 		if (isTarotSafeModeActive()) {
 			return [...BUILT_IN_AGENT_PROFILES];
 		}
+		const includeKiro = options?.includeKiro ?? isKiroInteropEnabled();
 		const byId = new Map<string, CustomAgentProfile>();
 		for (const b of BUILT_IN_AGENT_PROFILES) {
 			byId.set(b.id.toLowerCase(), b);
+		}
+		if (includeKiro) {
+			for (const ku of await this.readAgentsDir(this.getUserKiroAgentsDir(), 'user')) {
+				byId.set(ku.id.toLowerCase(), ku);
+			}
 		}
 		for (const u of await this.readAgentsDir(this.getUserAgentsDir(), 'user')) {
 			byId.set(u.id.toLowerCase(), u);
 		}
 		if (workspaceRoot && trusted) {
+			if (includeKiro) {
+				for (const kw of await this.readAgentsDir(this.getWorkspaceKiroAgentsDir(workspaceRoot), 'workspace')) {
+					byId.set(kw.id.toLowerCase(), kw);
+				}
+			}
 			for (const w of await this.readAgentsDir(this.getWorkspaceAgentsDir(workspaceRoot), 'workspace')) {
 				byId.set(w.id.toLowerCase(), w);
 			}
@@ -226,4 +255,64 @@ export class TarotCustomAgentService {
 		}
 		return results;
 	}
+}
+
+export interface ResolvedAgentResourceBlock {
+	readonly relativePath: string;
+	readonly content: string;
+}
+
+/**
+ * KI-08: Resolves `file://...` entries declared in a custom agent's `resources` array.
+ * Strictly confines resolution inside `workspaceRoot` (blocking `..` and symlink escapes),
+ * respects `includeKiro` for `.kiro/...` targets, and optionally checks an ignore predicate.
+ */
+export async function resolveConfinedAgentFileResources(
+	resources: readonly string[] | undefined,
+	workspaceRoot: string,
+	options?: {
+		readonly includeKiro?: boolean;
+		readonly isIgnored?: (relPath: string) => boolean;
+		readonly maxCharsPerResource?: number;
+	},
+): Promise<ResolvedAgentResourceBlock[]> {
+	if (!resources || resources.length === 0) {
+		return [];
+	}
+	const includeKiro = options?.includeKiro ?? isKiroInteropEnabled();
+	const maxChars = options?.maxCharsPerResource ?? 8_000;
+	const rootAbs = path.resolve(workspaceRoot);
+	const rootReal = await fs.realpath(rootAbs).catch(() => rootAbs);
+
+	const out: ResolvedAgentResourceBlock[] = [];
+	for (const resUri of resources) {
+		if (!resUri.startsWith('file://')) {
+			continue;
+		}
+		const rel = resUri.slice('file://'.length).replace(/^\/+/, '');
+		if (!rel) {
+			continue;
+		}
+		const normalizedRel = rel.replace(/\\/g, '/');
+		if (!includeKiro && (normalizedRel === '.kiro' || normalizedRel.startsWith('.kiro/'))) {
+			continue;
+		}
+		const target = path.resolve(rootAbs, rel);
+		if (!target.startsWith(rootAbs + path.sep)) {
+			continue;
+		}
+		const targetReal = await fs.realpath(target).catch(() => undefined);
+		if (!targetReal || !targetReal.startsWith(rootReal + path.sep)) {
+			continue;
+		}
+		const relReal = path.relative(rootReal, targetReal).replace(/\\/g, '/');
+		if (options?.isIgnored?.(relReal)) {
+			continue;
+		}
+		const text = await fs.readFile(targetReal, 'utf8').catch(() => undefined);
+		if (text) {
+			out.push({ relativePath: relReal, content: text.slice(0, maxChars) });
+		}
+	}
+	return out;
 }

@@ -525,9 +525,13 @@ async function loadRecipeFromTarget(
 	const isFilePath = /\.(json|ya?ml)$/i.test(target);
 	if (isFilePath) {
 		const tarotDir = path.resolve(workspaceRoot, '.tarot');
-		if (!trusted && (maybeFile === tarotDir || maybeFile.startsWith(tarotDir + path.sep))) {
+		const kiroDir = path.resolve(workspaceRoot, '.kiro');
+		const inWorkspaceAgentDir =
+			maybeFile === tarotDir || maybeFile.startsWith(tarotDir + path.sep) ||
+			maybeFile === kiroDir || maybeFile.startsWith(kiroDir + path.sep);
+		if (!trusted && inWorkspaceAgentDir) {
 			return {
-				errors: ['Workspace recipe under .tarot/ requires --trust in headless/CI mode.'],
+				errors: ['Workspace recipe under .tarot/ or .kiro/ requires --trust in headless/CI mode.'],
 				untrustedBlocked: true,
 			};
 		}
@@ -572,6 +576,9 @@ class IsolatedRecipeLoader extends TarotRecipeLoader {
 	}
 	override getUserWorkflowsDir(): string {
 		return path.join(this.homeDir, '.tarot', 'workflows');
+	}
+	override getUserKiroWorkflowsDir(): string {
+		return path.join(this.homeDir, '.kiro', 'workflows');
 	}
 }
 

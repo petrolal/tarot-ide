@@ -3,10 +3,8 @@
  *  Licensed under the GNU General Public License v3.0 (GPL-3.0). See LICENSE and NOTICE.md.
  *--------------------------------------------------------------------------------------------*/
 
-import * as fs from 'node:fs/promises';
-import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { CustomAgentProfile } from '../agents/customAgentService';
+import { CustomAgentProfile, resolveConfinedAgentFileResources } from '../agents/customAgentService';
 import { AttachedContext } from '../agents/types';
 import { loadTarotIgnoreMatcher } from '../context/ignoreService';
 import { McpDeferredOAuthManager, partitionReadyAndPendingMcpServers, TarotMcpConfigService } from '../mcp/mcpConfigService';
@@ -64,23 +62,16 @@ export async function assembleTurnSystemContext(
 	const wsRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 
 	const activeProfile = input.activeProfile;
-	const fileResourcePromises = (
+	const ignoreMatcher = await loadTarotIgnoreMatcher(wsRoot);
+
+	const resolvedResourcesPromise = (
 		isTrusted && activeProfile && activeProfile.origin !== 'builtIn'
 		&& activeProfile.resources && activeProfile.resources.length > 0 && input.workspaceRoot
 	)
-		? activeProfile.resources
-			.filter(resUri => resUri.startsWith('file://'))
-			.map(async (resUri) => {
-				const rootAbs = path.resolve(input.workspaceRoot!);
-				const rel = resUri.slice('file://'.length).replace(/^\/+/, '');
-				const target = path.resolve(rootAbs, rel);
-				if (!target.startsWith(rootAbs + path.sep)) {
-					return undefined;
-				}
-				const text = await fs.readFile(target, 'utf8').catch(() => undefined);
-				return text ? `\n#### Resource: ${rel}\n${text.slice(0, 8_000)}` : undefined;
-			})
-		: [];
+		? resolveConfinedAgentFileResources(activeProfile.resources, input.workspaceRoot, {
+			isIgnored: rel => ignoreMatcher.isIgnored(rel),
+		}).then(blocks => blocks.map(b => `\n#### Resource: ${b.relativePath}\n${b.content}`))
+		: Promise.resolve([] as string[]);
 
 	const [steeringResolution, discoveredPowers, resolvedResources, activeOutputStyle] = await Promise.all([
 		isTrusted
@@ -97,7 +88,7 @@ export async function assembleTurnSystemContext(
 				? deps.discoveryCache.getPowers(deps.powersService, wsRoot, isTrusted)
 				: deps.powersService.discover(wsRoot, isTrusted))
 			: Promise.resolve(undefined),
-		Promise.all(fileResourcePromises),
+		resolvedResourcesPromise,
 		input.outputStyleId
 			? deps.steeringService.resolveOutputStyle(input.outputStyleId, wsRoot, isTrusted)
 			: Promise.resolve(undefined),
@@ -126,8 +117,6 @@ export async function assembleTurnSystemContext(
 	if (steeringResolution.formattedContext) {
 		systemContextSections.push(steeringResolution.formattedContext);
 	}
-
-	const ignoreMatcher = await loadTarotIgnoreMatcher(wsRoot);
 	const ignoreNotice = ignoreMatcher.formatAdvisoryIgnoreNotice();
 	if (ignoreNotice) {
 		systemContextSections.push(ignoreNotice);

@@ -6,6 +6,7 @@
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { getGlobalKiroDir, getWorkspaceKiroDir, isKiroInteropEnabled } from '../config/kiroInterop';
 import { parseYamlLite } from '../permissions/yamlLite';
 import { validateWorkflow } from './recipeValidator';
 import { LoadedRecipe, RecipeScope, WorkflowRecipe } from './workflowTypes';
@@ -32,27 +33,47 @@ export class TarotRecipeLoader {
 		return path.join(os.homedir(), '.tarot', 'workflows');
 	}
 
+	getUserKiroWorkflowsDir(): string {
+		return path.join(getGlobalKiroDir(), 'workflows');
+	}
+
 	getWorkspaceWorkflowsDir(workspaceRoot: string): string {
 		return path.join(workspaceRoot, '.tarot', 'workflows');
 	}
 
+	getWorkspaceKiroWorkflowsDir(workspaceRoot: string): string {
+		return path.join(getWorkspaceKiroDir(workspaceRoot), 'workflows');
+	}
+
 	/**
 	 * `trusted` is mandatory (TD-16, AGENTS.md §2d): workspace recipes under `.tarot/workflows/`
-	 * are skipped unless `trusted === true`, even if a caller passes a real `workspaceRoot`.
+	 * and `.kiro/workflows/` are skipped unless `trusted === true`, even if a caller passes a real `workspaceRoot`.
 	 */
-	async discover(workspaceRoot: string | undefined, trusted: boolean): Promise<RecipeDiscoveryResult> {
+	async discover(
+		workspaceRoot: string | undefined,
+		trusted: boolean,
+		options?: { readonly includeKiro?: boolean },
+	): Promise<RecipeDiscoveryResult> {
+		const includeKiro = options?.includeKiro ?? isKiroInteropEnabled();
 		const byName = new Map<string, LoadedRecipe>();
 		const errors: string[] = [];
 		const warnings: string[] = [];
 
 		// Load lowest -> highest priority so valid higher-priority recipes overwrite lower ones,
 		// while invalid higher-priority recipes never hide a valid lower-priority recipe.
+		// Precedence: .tarot/workspace > .kiro/workspace > ~/.tarot/user > ~/.kiro/user > bundled.
 		const scopes: Array<{ dir: string; scope: RecipeScope }> = [];
 		if (this.bundledRecipesDir) {
 			scopes.push({ dir: this.bundledRecipesDir, scope: 'bundled' });
 		}
+		if (includeKiro) {
+			scopes.push({ dir: this.getUserKiroWorkflowsDir(), scope: 'user' });
+		}
 		scopes.push({ dir: this.getUserWorkflowsDir(), scope: 'user' });
 		if (workspaceRoot && trusted) {
+			if (includeKiro) {
+				scopes.push({ dir: this.getWorkspaceKiroWorkflowsDir(workspaceRoot), scope: 'workspace' });
+			}
 			scopes.push({ dir: this.getWorkspaceWorkflowsDir(workspaceRoot), scope: 'workspace' });
 		}
 

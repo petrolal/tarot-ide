@@ -34,8 +34,8 @@ export class SkillsTreeProvider extends BaseTarotTreeProvider {
 		private readonly extensionUri: vscode.Uri,
 	) {
 		super([
-			'**/.tarot/skills/**/SKILL.md',
-			'**/.tarot/powers/**/skills/**/SKILL.md',
+			'**/{.tarot,.kiro}/skills/**/SKILL.md',
+			'**/{.tarot,.kiro}/powers/**/skills/**/SKILL.md',
 		]);
 	}
 
@@ -109,8 +109,8 @@ export class CustomAgentsTreeProvider extends BaseTarotTreeProvider {
 		private readonly extensionUri: vscode.Uri,
 	) {
 		super([
-			'**/.tarot/agents/**/*.md',
-			'**/.tarot/agents/**/*.json',
+			'**/{.tarot,.kiro}/agents/**/*.md',
+			'**/{.tarot,.kiro}/agents/**/*.json',
 		]);
 	}
 

@@ -43,7 +43,7 @@ export class RecipesTreeProvider implements vscode.TreeDataProvider<RecipeTreeIt
 		private readonly recipeLoader: TarotRecipeLoader,
 		private readonly extensionUri: vscode.Uri,
 	) {
-		const watcher = vscode.workspace.createFileSystemWatcher('**/.tarot/workflows/*.workflow.{json,yaml,yml}');
+		const watcher = vscode.workspace.createFileSystemWatcher('**/{.tarot,.kiro}/workflows/*.workflow.{json,yaml,yml}');
 		this.disposables.push(
 			this._onDidChangeTreeData,
 			watcher,

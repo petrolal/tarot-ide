@@ -6,6 +6,7 @@
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { getGlobalKiroDir, getWorkspaceKiroDir, isKiroInteropEnabled } from '../config/kiroInterop';
 import { isTarotSafeModeActive } from '../permissions/safeMode';
 
 export type McpScope = 'workspace' | 'global';
@@ -146,17 +147,41 @@ export function parseMcpConfigJson(raw: unknown, sourceFile: string, scope: McpS
 	}
 	const root = raw as Record<string, unknown>;
 	const map = root.mcpServers;
-	if (map === undefined) {
+	const legacyPowers = root.Powers ?? root.powers;
+	if (map === undefined && legacyPowers === undefined) {
 		return { servers: [], errors: [] };
 	}
-	if (!map || typeof map !== 'object' || Array.isArray(map)) {
+	if (map !== undefined && (!map || typeof map !== 'object' || Array.isArray(map))) {
 		return { servers: [], errors: [`${sourceFile}: "mcpServers" must be an object.`] };
+	}
+
+	const combinedEntries: Array<[string, unknown]> = [];
+	if (legacyPowers && typeof legacyPowers === 'object' && !Array.isArray(legacyPowers)) {
+		// KI-06: Legacy Kiro `~/.kiro/settings/mcp.json` may register Power servers under `Powers`.
+		for (const [powerKey, powerVal] of Object.entries(legacyPowers as Record<string, unknown>)) {
+			if (!powerVal || typeof powerVal !== 'object' || Array.isArray(powerVal)) {
+				continue;
+			}
+			const powerObj = powerVal as Record<string, unknown>;
+			if (powerObj.mcpServers && typeof powerObj.mcpServers === 'object' && !Array.isArray(powerObj.mcpServers)) {
+				for (const [srvName, srvEntry] of Object.entries(powerObj.mcpServers as Record<string, unknown>)) {
+					combinedEntries.push([srvName, srvEntry]);
+				}
+			} else if (typeof powerObj.command === 'string' || typeof powerObj.url === 'string') {
+				combinedEntries.push([powerKey, powerObj]);
+			}
+		}
+	}
+	if (map && typeof map === 'object' && !Array.isArray(map)) {
+		for (const [srvName, srvEntry] of Object.entries(map as Record<string, unknown>)) {
+			combinedEntries.push([srvName, srvEntry]);
+		}
 	}
 
 	const servers: McpServerConfig[] = [];
 	const errors: string[] = [];
 
-	for (const [name, entry] of Object.entries(map as Record<string, unknown>)) {
+	for (const [name, entry] of combinedEntries) {
 		if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
 			errors.push(`${sourceFile}: server "${name}" must be an object.`);
 			continue;
@@ -432,18 +457,27 @@ export class TarotMcpConfigService {
 		return path.join(os.homedir(), '.tarot', 'settings', 'mcp.json');
 	}
 
+	getGlobalKiroMcpConfigPath(): string {
+		return path.join(getGlobalKiroDir(), 'settings', 'mcp.json');
+	}
+
 	getWorkspaceMcpConfigPath(workspaceRoot: string): string {
 		return path.join(workspaceRoot, '.tarot', 'settings', 'mcp.json');
 	}
 
+	getWorkspaceKiroMcpConfigPath(workspaceRoot: string): string {
+		return path.join(getWorkspaceKiroDir(workspaceRoot), 'settings', 'mcp.json');
+	}
+
 	/**
-	 * `trusted` is mandatory (TD-16, AGENTS.md §2d): workspace `.tarot/settings/mcp.json` is never
-	 * read unless `trusted === true`, even if a caller passes a real `workspaceRoot`.
+	 * `trusted` is mandatory (TD-16, AGENTS.md §2d): workspace `.tarot/settings/mcp.json` and
+	 * `.kiro/settings/mcp.json` are never read unless `trusted === true`, even if a caller passes a real `workspaceRoot`.
 	 */
 	async discover(
 		workspaceRoot: string | undefined,
 		trusted: boolean,
 		extraPowerServers?: readonly McpServerConfig[],
+		options?: { readonly includeKiro?: boolean },
 	): Promise<{
 		readonly servers: McpServerConfig[];
 		readonly errors: readonly string[];
@@ -451,8 +485,17 @@ export class TarotMcpConfigService {
 		if (isTarotSafeModeActive()) {
 			return { servers: [], errors: [] };
 		}
+		const includeKiro = options?.includeKiro ?? isKiroInteropEnabled();
 		const byName = new Map<string, McpServerConfig>();
 		const errors: string[] = [];
+
+		if (includeKiro) {
+			const kiroGlobalRes = await this.readFile(this.getGlobalKiroMcpConfigPath(), 'global');
+			errors.push(...kiroGlobalRes.errors);
+			for (const s of kiroGlobalRes.servers) {
+				byName.set(s.name, s);
+			}
+		}
 
 		const globalRes = await this.readFile(this.getGlobalMcpConfigPath(), 'global');
 		errors.push(...globalRes.errors);
@@ -465,6 +508,13 @@ export class TarotMcpConfigService {
 		}
 
 		if (workspaceRoot && trusted) {
+			if (includeKiro) {
+				const kiroWsRes = await this.readFile(this.getWorkspaceKiroMcpConfigPath(workspaceRoot), 'workspace');
+				errors.push(...kiroWsRes.errors);
+				for (const s of kiroWsRes.servers) {
+					byName.set(s.name, s);
+				}
+			}
 			const wsRes = await this.readFile(this.getWorkspaceMcpConfigPath(workspaceRoot), 'workspace');
 			errors.push(...wsRes.errors);
 			for (const s of wsRes.servers) {

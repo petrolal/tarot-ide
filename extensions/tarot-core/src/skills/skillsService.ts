@@ -8,6 +8,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { execSimple, resolveBinaryPath } from '../agents/processRunner';
+import { isKiroInteropEnabled } from '../config/kiroInterop';
 
 export type SkillScope = 'workspace' | 'global' | 'power';
 
@@ -152,32 +153,49 @@ export function resolveSkillsForPrompt(
 
 /**
  * Discovers, resolves and imports Agent Skills (`SKILL.md` + optional `scripts/`, `references/`)
- * from `.tarot/skills/` (workspace, higher priority) and `~/.tarot/skills/` (global).
+ * from `.tarot/skills/` / `.kiro/skills/` (workspace, higher priority; `.tarot/` wins on conflict)
+ * and `~/.tarot/skills/` / `~/.kiro/skills/` (global).
  */
 export class TarotSkillsService {
 	getGlobalSkillsDir(): string {
 		return path.join(os.homedir(), '.tarot', 'skills');
 	}
 
+	getGlobalKiroSkillsDir(): string {
+		return path.join(os.homedir(), '.kiro', 'skills');
+	}
+
 	getWorkspaceSkillsDir(workspaceRoot: string): string {
 		return path.join(workspaceRoot, '.tarot', 'skills');
 	}
 
+	getWorkspaceKiroSkillsDir(workspaceRoot: string): string {
+		return path.join(workspaceRoot, '.kiro', 'skills');
+	}
+
 	/**
-	 * `trusted` is mandatory (TD-16, AGENTS.md §2d): workspace skills under `.tarot/skills/` are
-	 * skipped unless `trusted === true`, even if a caller passes a non-undefined `workspaceRoot`.
+	 * `trusted` is mandatory (TD-16, AGENTS.md §2d): workspace skills under `.tarot/skills/`
+	 * and `.kiro/skills/` are skipped unless `trusted === true`, even if a caller passes a
+	 * non-undefined `workspaceRoot`.
 	 */
 	async discover(
 		workspaceRoot: string | undefined,
 		trusted: boolean,
 		extraPowerSkills?: readonly SkillDefinition[],
+		options?: { readonly includeKiro?: boolean },
 	): Promise<SkillDefinition[]> {
 		if (isTarotSafeModeActive()) {
 			return [];
 		}
+		const includeKiro = options?.includeKiro ?? isKiroInteropEnabled();
 		const byId = new Map<string, SkillDefinition>();
 
-		// 1. Global ~/.tarot/skills/<name>/SKILL.md
+		// 1. Global: ~/.kiro/skills (if enabled) < ~/.tarot/skills
+		if (includeKiro) {
+			for (const s of await this.readSkillsDir(this.getGlobalKiroSkillsDir(), 'global')) {
+				byId.set(s.id.toLowerCase(), s);
+			}
+		}
 		for (const s of await this.readSkillsDir(this.getGlobalSkillsDir(), 'global')) {
 			byId.set(s.id.toLowerCase(), s);
 		}
@@ -185,8 +203,13 @@ export class TarotSkillsService {
 		for (const s of extraPowerSkills ?? []) {
 			byId.set(s.id.toLowerCase(), s);
 		}
-		// 3. Workspace .tarot/skills/<name>/SKILL.md (wins over global/power)
+		// 3. Workspace: .kiro/skills (if enabled) < .tarot/skills (wins over global/power)
 		if (workspaceRoot && trusted) {
+			if (includeKiro) {
+				for (const s of await this.readSkillsDir(this.getWorkspaceKiroSkillsDir(workspaceRoot), 'workspace')) {
+					byId.set(s.id.toLowerCase(), s);
+				}
+			}
 			for (const s of await this.readSkillsDir(this.getWorkspaceSkillsDir(workspaceRoot), 'workspace')) {
 				byId.set(s.id.toLowerCase(), s);
 			}

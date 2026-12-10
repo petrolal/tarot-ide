@@ -35,9 +35,9 @@ export class InstalledPowersTreeProvider extends BaseTarotTreeProvider {
 		private readonly extensionUri: vscode.Uri,
 	) {
 		super([
-			'**/.tarot/powers/**/plugin.json',
-			'**/.tarot/powers/**/POWER.md',
-			'**/.tarot/powers/**/skills/**/SKILL.md',
+			'**/{.tarot,.kiro}/powers/**/plugin.json',
+			'**/{.tarot,.kiro}/powers/**/POWER.md',
+			'**/{.tarot,.kiro}/powers/**/skills/**/SKILL.md',
 		]);
 	}
 
