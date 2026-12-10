@@ -3,7 +3,7 @@
  *  Licensed under the GNU General Public License v3.0 (GPL-3.0). See LICENSE and NOTICE.md.
  *--------------------------------------------------------------------------------------------*/
 
-import { AgentEvent, AgentMode, AutonomyMode } from '../types';
+import { AgentEvent, AgentMode, AttachedContext, AutonomyMode } from '../types';
 
 export interface JsonRpcMessage {
 	readonly jsonrpc?: string;
@@ -17,6 +17,65 @@ export interface JsonRpcMessage {
 export interface AcpPermissionOption {
 	readonly optionId?: string;
 	readonly kind?: string;
+}
+
+export interface AcpAgentCapabilities {
+	readonly loadSession: boolean;
+	readonly supportsImagePrompt: boolean;
+}
+
+export type AcpPromptContentBlock =
+	| { readonly type: 'text'; readonly text: string }
+	| { readonly type: 'image'; readonly mimeType: string; readonly data: string };
+
+/**
+ * KI-10: Extracts relevant ACP server capabilities from the `initialize` JSON-RPC result
+ * (`agentCapabilities.loadSession` and `agentCapabilities.promptCapabilities.image`). Pure.
+ */
+export function parseAcpCapabilities(initResult: Record<string, unknown> | undefined): AcpAgentCapabilities {
+	const caps = (initResult?.agentCapabilities && typeof initResult.agentCapabilities === 'object'
+		? initResult.agentCapabilities
+		: undefined) as Record<string, unknown> | undefined;
+	const promptCaps = (caps?.promptCapabilities && typeof caps.promptCapabilities === 'object'
+		? caps.promptCapabilities
+		: undefined) as Record<string, unknown> | undefined;
+	return {
+		loadSession: caps?.loadSession === true,
+		supportsImagePrompt: promptCaps?.image === true,
+	};
+}
+
+const DATA_URL_IMAGE_RE = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/;
+
+/**
+ * KI-10: Builds the ACP `session/prompt` content blocks array.
+ * Always emits the text block; when `supportsImagePrompt === true`, also emits native ACP
+ * `{ type: 'image', mimeType, data }` blocks for attached images that carry a valid base64 data URL.
+ */
+export function buildAcpPromptContentBlocks(
+	promptText: string,
+	attachments: readonly AttachedContext[] | undefined,
+	supportsImagePrompt: boolean,
+): AcpPromptContentBlock[] {
+	const blocks: AcpPromptContentBlock[] = [{ type: 'text', text: promptText }];
+	if (!supportsImagePrompt || !attachments || attachments.length === 0) {
+		return blocks;
+	}
+	for (const att of attachments) {
+		if (att.kind !== 'image' || !att.previewDataUrl) {
+			continue;
+		}
+		const match = att.previewDataUrl.trim().match(DATA_URL_IMAGE_RE);
+		if (!match) {
+			continue;
+		}
+		const mimeType = att.mimeType?.startsWith('image/') ? att.mimeType : match[1];
+		const data = match[2].replace(/\s+/g, '');
+		if (data.length > 0) {
+			blocks.push({ type: 'image', mimeType, data });
+		}
+	}
+	return blocks;
 }
 
 /**

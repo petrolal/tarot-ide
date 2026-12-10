@@ -10,7 +10,13 @@ import { resolveBinaryPath } from '../processRunner';
 import { detectAdapterBinary } from './detectBinary';
 import { buildEffectivePrompt } from '../promptBuilder';
 import { AgentAdapter, AgentEvent, AgentId, AgentRunRequest, AgentStatus } from '../types';
-import { JsonRpcMessage, parseAcpSessionUpdate, resolveAcpPermissionOption } from './acpParser';
+import {
+	buildAcpPromptContentBlocks,
+	JsonRpcMessage,
+	parseAcpCapabilities,
+	parseAcpSessionUpdate,
+	resolveAcpPermissionOption,
+} from './acpParser';
 
 export interface AcpAdapterDependencies {
 	readonly evaluatePermission?: (toolName: string, params: Record<string, unknown> | undefined) => Promise<'allow' | 'deny' | 'ask'>;
@@ -231,11 +237,12 @@ export class AcpAgentAdapter implements AgentAdapter {
 
 			void (async () => {
 				try {
-					await callRpc('initialize', {
+					const initRes = await callRpc('initialize', {
 						protocolVersion: 1,
 						clientCapabilities: {},
 						clientInfo: { name: 'tarot-ide', version: '0.2.0' },
 					});
+					const capabilities = parseAcpCapabilities(initRes);
 					const mcpServers = this.deps?.getMcpServers
 						? await this.deps.getMcpServers(request.cwd).catch(() => [])
 						: [];
@@ -246,18 +253,43 @@ export class AcpAgentAdapter implements AgentAdapter {
 					if (request.effort && request.effort !== 'auto') {
 						meta.effort = request.effort;
 					}
-					const created = await callRpc('session/new', {
-						cwd: request.cwd,
-						mcpServers,
-						...(Object.keys(meta).length > 0 ? { _meta: meta } : {}),
-					});
-					sessionId = typeof created.sessionId === 'string' ? created.sessionId : undefined;
+
+					// KI-10: Reuse prior ACP session via `session/load` when advertised, falling back cleanly to `session/new`.
+					if (request.acpSessionId && capabilities.loadSession) {
+						try {
+							const loaded = await callRpc('session/load', {
+								sessionId: request.acpSessionId,
+								cwd: request.cwd,
+								mcpServers,
+								...(Object.keys(meta).length > 0 ? { _meta: meta } : {}),
+							});
+							sessionId = typeof loaded.sessionId === 'string' && loaded.sessionId.trim()
+								? loaded.sessionId
+								: request.acpSessionId;
+						} catch {
+							sessionId = undefined;
+						}
+					}
+
+					if (!sessionId) {
+						const created = await callRpc('session/new', {
+							cwd: request.cwd,
+							mcpServers,
+							...(Object.keys(meta).length > 0 ? { _meta: meta } : {}),
+						});
+						sessionId = typeof created.sessionId === 'string' ? created.sessionId : undefined;
+					}
 					if (!sessionId) {
 						throw new Error('ACP server did not return a sessionId.');
 					}
+					onEvent({
+						type: 'status',
+						metadata: { acpSessionId: sessionId, acpCapabilities: capabilities },
+					});
+					const promptBlocks = buildAcpPromptContentBlocks(prompt, request.attachments, capabilities.supportsImagePrompt);
 					await callRpc('session/prompt', {
 						sessionId,
-						prompt: [{ type: 'text', text: prompt }],
+						prompt: promptBlocks,
 						...(Object.keys(meta).length > 0 ? { _meta: meta } : {}),
 					});
 					child.kill('SIGTERM');

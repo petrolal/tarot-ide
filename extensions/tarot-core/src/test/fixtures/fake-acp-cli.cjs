@@ -14,6 +14,9 @@ const fs = require('fs');
 
 const logFile = process.env.TAROT_FAKE_ACP_LOG_FILE;
 const askPermission = process.env.TAROT_FAKE_ACP_REQUEST_PERMISSION === '1';
+const advertiseLoadSession = process.env.TAROT_FAKE_ACP_LOAD_SESSION === '1';
+const failLoadSession = process.env.TAROT_FAKE_ACP_LOAD_SESSION_FAIL === '1';
+const advertiseImageCap = process.env.TAROT_FAKE_ACP_IMAGE_CAP === '1';
 
 function log(entry) {
 	if (logFile) {
@@ -81,7 +84,21 @@ process.stdin.on('data', chunk => {
 		}
 
 		if (msg.method === 'initialize') {
-			send({ id: msg.id, result: { protocolVersion: 1, agentCapabilities: {} } });
+			const agentCapabilities = {};
+			if (advertiseLoadSession) {
+				agentCapabilities.loadSession = true;
+			}
+			if (advertiseImageCap) {
+				agentCapabilities.promptCapabilities = { image: true };
+			}
+			send({ id: msg.id, result: { protocolVersion: 1, agentCapabilities } });
+		} else if (msg.method === 'session/load') {
+			log({ method: 'session/load', params: msg.params });
+			if (failLoadSession) {
+				send({ id: msg.id, error: { code: -32004, message: 'Session not found' } });
+			} else {
+				send({ id: msg.id, result: { sessionId: msg.params && msg.params.sessionId ? msg.params.sessionId : 'loaded-session' } });
+			}
 		} else if (msg.method === 'session/new') {
 			log({ method: 'session/new', params: msg.params });
 			send({ id: msg.id, result: { sessionId: 'fake-session-1' } });

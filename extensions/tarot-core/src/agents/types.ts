@@ -86,6 +86,8 @@ export interface AgentRunRequest {
 	readonly conversationHistory?: readonly SessionMessage[];
 	/** KI-16: MCP tools explicitly blocked via `disabledTools` in `mcp.json` (forwarded as `--disallowedTools` where supported). */
 	readonly disallowedMcpTools?: readonly string[];
+	/** KI-10: Previously negotiated ACP `sessionId` to resume via `session/load` when the agent advertises `loadSession: true`. */
+	readonly acpSessionId?: string;
 	readonly timeoutMs: number;
 }
 

@@ -13,10 +13,14 @@ import {
 	resolveConfinedAgentFileResources,
 	TarotCustomAgentService,
 } from '../agents/customAgentService';
-import { TarotMcpConfigService } from '../mcp/mcpConfigService';
+import { TarotMcpConfigService, isMcpToolDisabled } from '../mcp/mcpConfigService';
+import { loadTarotIgnoreMatcher } from '../context/ignoreService';
+import { TarotHookEngine } from '../hooks/hookEngine';
 import { buildAgentScopeRules, evaluateCapability } from '../permissions/policyEngine';
 import { matchPowersForPrompt, parsePowerManifest, TarotPowersService } from '../powers/powersService';
 import { TarotSkillsService } from '../skills/skillsService';
+import { TarotSpecService } from '../specs/specService';
+import { TarotSteeringService } from '../steering/steeringService';
 import { TarotRecipeLoader } from '../workflows/recipeLoader';
 
 describe('KI-05 & KI-08 — Custom Agents dual discovery (.kiro/agents/), Kiro permissions schema & file://.kiro/ confinement', () => {
@@ -388,6 +392,167 @@ describe('KI-05 & KI-06 — Skills, Powers (Agent Plugins 1.0/1.1), Workflows & 
 
 			const tarotOnly = await svc.discover(ws, true, undefined, { includeKiro: false });
 			assert.deepEqual(tarotOnly.servers.map(s => s.name), ['shared']);
+		} finally {
+			await fs.rm(tmp, { recursive: true, force: true });
+		}
+	});
+});
+
+describe('KI-14 — End-to-end drop-in .kiro/ workspace interoperability suite (100% BYOA, zero kiro-cli required)', () => {
+	it('loads a complete Kiro workspace across all layers (specs + .config.kiro, steering, hooks, agents, skills, powers, workflows, mcp, .kiroignore)', async () => {
+		const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-ki14-e2e-'));
+		try {
+			const ws = path.join(tmp, 'repo');
+			const emptyHome = path.join(tmp, 'empty-home');
+			await fs.mkdir(path.join(ws, '.kiro', 'specs', 'payments'), { recursive: true });
+			await fs.mkdir(path.join(ws, '.kiro', 'steering'), { recursive: true });
+			await fs.mkdir(path.join(ws, '.kiro', 'hooks'), { recursive: true });
+			await fs.mkdir(path.join(ws, '.kiro', 'agents'), { recursive: true });
+			await fs.mkdir(path.join(ws, '.kiro', 'skills', 'audit'), { recursive: true });
+			await fs.mkdir(path.join(ws, '.kiro', 'powers', 'billing', 'dev.kiro'), { recursive: true });
+			await fs.mkdir(path.join(ws, '.kiro', 'workflows'), { recursive: true });
+			await fs.mkdir(path.join(ws, '.kiro', 'settings'), { recursive: true });
+
+			// 1. .kiroignore
+			await fs.writeFile(path.join(ws, '.kiroignore'), '.env\nsecrets/**\n', 'utf8');
+			// 2. Spec + .config.kiro (design-first)
+			await fs.writeFile(
+				path.join(ws, '.kiro', 'specs', 'payments', '.config.kiro'),
+				JSON.stringify({ specId: 'spec-pay-1', specType: 'feature', workflowType: 'design-first' }),
+				'utf8',
+			);
+			await fs.writeFile(path.join(ws, '.kiro', 'specs', 'payments', 'design.md'), '# Payments Design\n', 'utf8');
+			await fs.writeFile(path.join(ws, '.kiro', 'specs', 'payments', 'tasks.md'), '- [ ] 1. Implement ledger\n', 'utf8');
+			// 3. Steering
+			await fs.writeFile(path.join(ws, '.kiro', 'steering', 'standards.md'), '---\ninclusion: always\n---\nUse strict TypeScript.', 'utf8');
+			// 4. Legacy .kiro.hook with PreTaskExec alias
+			await fs.writeFile(
+				path.join(ws, '.kiro', 'hooks', 'pre-task.kiro.hook'),
+				JSON.stringify({
+					name: 'pre-task-check',
+					when: { type: 'PreTaskExec' },
+					then: { type: 'askAgent', prompt: 'Check invariants before task.' },
+				}),
+				'utf8',
+			);
+			// 5. Custom Agent with Kiro permissions.rules + file://.kiro/ resource
+			await fs.writeFile(
+				path.join(ws, '.kiro', 'agents', 'finops.json'),
+				JSON.stringify({
+					name: 'FinOps',
+					description: 'Billing specialist',
+					resources: ['file://.kiro/steering/standards.md'],
+					permissions: { rules: [{ capability: 'shell', effect: 'deny', match: ['rm *'] }] },
+				}),
+				'utf8',
+			);
+			// 6. Skill
+			await fs.writeFile(path.join(ws, '.kiro', 'skills', 'audit', 'SKILL.md'), '---\nname: Audit\ndescription: Ledger audit\n---\nVerify totals.', 'utf8');
+			// 7. Power (Agent Plugins 1.1 with object author, dev.kiro/*.md, ${PLUGIN_ROOT} mcp.json)
+			await fs.writeFile(
+				path.join(ws, '.kiro', 'powers', 'billing', 'plugin.json'),
+				JSON.stringify({ name: 'Billing Power', author: { name: 'FinTeam' }, keywords: ['invoice'] }),
+				'utf8',
+			);
+			await fs.writeFile(path.join(ws, '.kiro', 'powers', 'billing', 'dev.kiro', 'rules.md'), 'Round cents with banker rounding.', 'utf8');
+			await fs.writeFile(
+				path.join(ws, '.kiro', 'powers', 'billing', 'mcp.json'),
+				JSON.stringify({ mcpServers: { ledger: { command: '${PLUGIN_ROOT}/bin/ledger', disabledTools: ['drop_db'] } } }),
+				'utf8',
+			);
+			// 8. Workflow
+			await fs.writeFile(
+				path.join(ws, '.kiro', 'workflows', 'ship.workflow.json'),
+				JSON.stringify({ name: 'ship', description: 'Ship checks', steps: [{ id: 's1', type: 'step', agent: 'reviewer', prompt: 'Review' }] }),
+				'utf8',
+			);
+			// 9. Workspace MCP with streamable-http + disabledTools + timeout
+			await fs.writeFile(
+				path.join(ws, '.kiro', 'settings', 'mcp.json'),
+				JSON.stringify({
+					mcpServers: {
+						stripe: {
+							type: 'streamable-http',
+							url: 'https://mcp.stripe.example/v1',
+							disabledTools: ['refund_all'],
+							timeout: 20000,
+						},
+					},
+				}),
+				'utf8',
+			);
+
+			// Verify every layer end-to-end
+			const ignore = await loadTarotIgnoreMatcher(ws, { homeDir: emptyHome, includeKiro: true });
+			assert.equal(ignore.isIgnored('secrets/api.key'), true);
+
+			const specs = await new TarotSpecService().listSpecs(ws);
+			assert.equal(specs.length, 1);
+			assert.equal(specs[0].workflowType, 'design-first');
+			assert.equal(specs[0].specId, 'spec-pay-1');
+
+			class IsolatedSteering extends TarotSteeringService {
+				override getGlobalSteeringDir(): string { return path.join(emptyHome, '.tarot', 'steering'); }
+				override getGlobalKiroSteeringDir(): string { return path.join(emptyHome, '.kiro', 'steering'); }
+			}
+			const steering = await new IsolatedSteering().resolveForTurn({
+				workspaceRoot: ws,
+				prompt: 'implement invoice',
+				activeFiles: [],
+				attachments: [],
+				trusted: true,
+			});
+			assert.match(steering.formattedContext ?? '', /strict TypeScript/);
+
+			class IsolatedHooks extends TarotHookEngine {
+				override getGlobalHooksDir(): string { return path.join(emptyHome, '.tarot', 'hooks'); }
+				override getGlobalKiroHooksDir(): string { return path.join(emptyHome, '.kiro', 'hooks'); }
+			}
+			const hooks = await new IsolatedHooks().discover(ws, true, { includeKiro: true });
+			assert.equal(hooks.some(h => h.name === 'pre-task-check' && h.trigger === 'PreTaskExecution'), true);
+
+			class IsolatedAgents extends TarotCustomAgentService {
+				override getUserAgentsDir(): string { return path.join(emptyHome, '.tarot', 'agents'); }
+				override getUserKiroAgentsDir(): string { return path.join(emptyHome, '.kiro', 'agents'); }
+			}
+			const agents = await new IsolatedAgents().discover(ws, true, { includeKiro: true });
+			const finops = agents.find(a => a.id === 'finops');
+			assert.ok(finops);
+			const resBlocks = await resolveConfinedAgentFileResources(finops.resources, ws, { includeKiro: true });
+			assert.equal(resBlocks.length, 1);
+
+			class IsolatedSkills extends TarotSkillsService {
+				override getGlobalSkillsDir(): string { return path.join(emptyHome, '.tarot', 'skills'); }
+				override getGlobalKiroSkillsDir(): string { return path.join(emptyHome, '.kiro', 'skills'); }
+			}
+			const skillsSvc = new IsolatedSkills();
+			const skills = await skillsSvc.discover(ws, true, undefined, { includeKiro: true });
+			assert.equal(skills.some(s => s.id === 'audit'), true);
+
+			class IsolatedPowers extends TarotPowersService {
+				override getGlobalPowersDir(): string { return path.join(emptyHome, '.tarot', 'powers'); }
+				override getGlobalKiroPowersDir(): string { return path.join(emptyHome, '.kiro', 'powers'); }
+			}
+			const powers = await new IsolatedPowers(skillsSvc).discover(ws, true, { includeKiro: true });
+			const activated = matchPowersForPrompt(powers, 'generate invoice');
+			assert.equal(activated.activePowers.length, 1);
+			assert.match(activated.summaryContext ?? '', /banker rounding/);
+			assert.equal(activated.mcpServers[0].command, path.join(ws, '.kiro', 'powers', 'billing', 'bin', 'ledger'));
+
+			class IsolatedRecipes extends TarotRecipeLoader {
+				override getUserWorkflowsDir(): string { return path.join(emptyHome, '.tarot', 'workflows'); }
+				override getUserKiroWorkflowsDir(): string { return path.join(emptyHome, '.kiro', 'workflows'); }
+			}
+			const wf = await new IsolatedRecipes(undefined).discover(ws, true, { includeKiro: true });
+			assert.equal(wf.recipes.some(r => r.name === 'ship'), true);
+
+			class IsolatedMcp extends TarotMcpConfigService {
+				override getGlobalMcpConfigPath(): string { return path.join(emptyHome, '.tarot', 'settings', 'mcp.json'); }
+				override getGlobalKiroMcpConfigPath(): string { return path.join(emptyHome, '.kiro', 'settings', 'mcp.json'); }
+			}
+			const mcp = await new IsolatedMcp().discover(ws, true, activated.mcpServers, { includeKiro: true });
+			assert.equal(isMcpToolDisabled('mcp__stripe__refund_all', mcp.servers).disabled, true);
+			assert.equal(isMcpToolDisabled('mcp__ledger__drop_db', mcp.servers).disabled, true);
 		} finally {
 			await fs.rm(tmp, { recursive: true, force: true });
 		}

@@ -93,6 +93,8 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	private activeProfileId = 'default';
 	/** Tracks sessions that already fired their one-time `SessionStart` hook (M7.8). */
 	private readonly startedSessionHookIds = new Set<string>();
+	/** KI-10: Maps `${tarotSessionId}::${agentId}` -> last negotiated ACP `sessionId` for `session/load` reuse. */
+	private readonly acpSessionIds = new Map<string, string>();
 	private manualSteeringCommands: ManualSteeringCommand[] = [];
 	private slashCommands: SlashCommandItem[] = [...BUILT_IN_SLASH_COMMANDS];
 	private attachments: AttachedContext[] = [];
@@ -1921,6 +1923,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 						attachments: requestAttachments,
 						conversationHistory: historySnapshot,
 						disallowedMcpTools: ctx.disabledMcpTools,
+						acpSessionId: this.acpSessionIds.get(`${session.id}::${adapter.id}`),
 						timeoutMs: getTarotConfig().timeoutMs,
 					},
 					event => {
@@ -1951,6 +1954,9 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 								void this.runPostToolUseHook(workspaceHooks, event.toolName, cwd, session.id);
 							}
 						} else if (event.type === 'status') {
+							if (typeof event.metadata?.acpSessionId === 'string' && event.metadata.acpSessionId.trim()) {
+								this.acpSessionIds.set(`${session.id}::${adapter.id}`, event.metadata.acpSessionId.trim());
+							}
 							const legacyUsage = event.metadata?.usage as { total_tokens?: number } | undefined;
 							if (legacyUsage && typeof legacyUsage.total_tokens === 'number' && legacyUsage.total_tokens > 0) {
 								totalTokens = legacyUsage.total_tokens;

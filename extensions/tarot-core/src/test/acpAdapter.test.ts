@@ -44,18 +44,32 @@ interface AcpSession {
 	cleanup(): void;
 }
 
-function setupAcpSession(options: { requestPermission?: boolean } = {}): AcpSession {
+function setupAcpSession(options: {
+	requestPermission?: boolean;
+	loadSession?: boolean;
+	failLoadSession?: boolean;
+	imageCap?: boolean;
+} = {}): AcpSession {
 	const logFile = path.join(os.tmpdir(), `tarot-fake-acp-log-${process.pid}-${crypto.randomUUID()}.ndjson`);
 	const previous = {
 		TAROT_FAKE_ACP_LOG_FILE: process.env.TAROT_FAKE_ACP_LOG_FILE,
 		TAROT_FAKE_ACP_REQUEST_PERMISSION: process.env.TAROT_FAKE_ACP_REQUEST_PERMISSION,
+		TAROT_FAKE_ACP_LOAD_SESSION: process.env.TAROT_FAKE_ACP_LOAD_SESSION,
+		TAROT_FAKE_ACP_LOAD_SESSION_FAIL: process.env.TAROT_FAKE_ACP_LOAD_SESSION_FAIL,
+		TAROT_FAKE_ACP_IMAGE_CAP: process.env.TAROT_FAKE_ACP_IMAGE_CAP,
 	};
 	process.env.TAROT_FAKE_ACP_LOG_FILE = logFile;
-	if (options.requestPermission) {
-		process.env.TAROT_FAKE_ACP_REQUEST_PERMISSION = '1';
-	} else {
-		delete process.env.TAROT_FAKE_ACP_REQUEST_PERMISSION;
-	}
+	const setFlag = (key: keyof typeof previous, enabled?: boolean) => {
+		if (enabled) {
+			process.env[key] = '1';
+		} else {
+			delete process.env[key];
+		}
+	};
+	setFlag('TAROT_FAKE_ACP_REQUEST_PERMISSION', options.requestPermission);
+	setFlag('TAROT_FAKE_ACP_LOAD_SESSION', options.loadSession);
+	setFlag('TAROT_FAKE_ACP_LOAD_SESSION_FAIL', options.failLoadSession);
+	setFlag('TAROT_FAKE_ACP_IMAGE_CAP', options.imageCap);
 	return {
 		logFile,
 		readLogEntries: () => fs.existsSync(logFile)
@@ -143,5 +157,94 @@ describe('agents.adapters.AcpAgentAdapter (TD-42 contract tests)', () => {
 		assert.equal(events.length, 2);
 		assert.equal(events[0].type, 'error');
 		assert.equal(events[1].type, 'done');
+	});
+
+	it('KI-10: reuses session via session/load when loadSession capability is advertised and emits acpSessionId', async () => {
+		const session = setupAcpSession({ loadSession: true });
+		try {
+			const adapter = new AcpAgentAdapter(fakeEntry(), {});
+			const events: AgentEvent[] = [];
+			await adapter.run(
+				baseRequest({ acpSessionId: 'prev-session-42' }),
+				e => events.push(e),
+				makeTestCancellationToken().token,
+			);
+
+			const entries = session.readLogEntries();
+			assert.ok(entries.some(e => e.method === 'session/load'), 'expected session/load to be called');
+			assert.equal(entries.some(e => e.method === 'session/new'), false, 'session/new should be skipped on load success');
+			const promptEntry = entries.find(e => e.method === 'session/prompt');
+			assert.equal((promptEntry?.params as Record<string, unknown>)?.sessionId, 'prev-session-42');
+			const sessionStatus = events.find(e => e.type === 'status' && e.metadata?.acpSessionId === 'prev-session-42');
+			assert.ok(sessionStatus, 'expected status event carrying acpSessionId');
+		} finally {
+			session.cleanup();
+		}
+	});
+
+	it('KI-10: falls back cleanly to session/new when session/load returns an error', async () => {
+		const session = setupAcpSession({ loadSession: true, failLoadSession: true });
+		try {
+			const adapter = new AcpAgentAdapter(fakeEntry(), {});
+			const events: AgentEvent[] = [];
+			await adapter.run(
+				baseRequest({ acpSessionId: 'expired-session-99' }),
+				e => events.push(e),
+				makeTestCancellationToken().token,
+			);
+
+			const entries = session.readLogEntries();
+			assert.ok(entries.some(e => e.method === 'session/load'));
+			assert.ok(entries.some(e => e.method === 'session/new'), 'expected fallback to session/new');
+			assert.ok(!events.some(e => e.type === 'error'));
+			assert.ok(events.some(e => e.type === 'text' && e.content === 'Hello from fake ACP'));
+		} finally {
+			session.cleanup();
+		}
+	});
+
+	it('KI-10: sends native ACP image content blocks in session/prompt when promptCapabilities.image is true', async () => {
+		const session = setupAcpSession({ imageCap: true });
+		try {
+			const adapter = new AcpAgentAdapter(fakeEntry(), {});
+			await adapter.run(
+				baseRequest({
+					attachments: [
+						{
+							kind: 'image',
+							label: 'ui-bug.png',
+							mimeType: 'image/png',
+							previewDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+						},
+					],
+				}),
+				() => { },
+				makeTestCancellationToken().token,
+			);
+
+			const promptEntry = session.readLogEntries().find(e => e.method === 'session/prompt');
+			assert.ok(promptEntry);
+			const promptBlocks = (promptEntry!.params as Record<string, unknown>).prompt as Array<Record<string, unknown>>;
+			assert.equal(promptBlocks.length, 2);
+			assert.equal(promptBlocks[0].type, 'text');
+			assert.deepEqual(promptBlocks[1], { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=' });
+		} finally {
+			session.cleanup();
+		}
+	});
+
+	it('KI-14 (TAROT_REAL_CLI=1): detects kiro-cli acp when installed on host', {
+		skip: process.env.TAROT_REAL_CLI !== '1' ? 'set TAROT_REAL_CLI=1 to run live kiro-cli smoke check' : false,
+	}, async () => {
+		const adapter = new AcpAgentAdapter({
+			id: 'kiro-cli',
+			displayName: 'Kiro CLI',
+			binary: 'kiro-cli',
+			acpArgs: ['acp'],
+			versionArgs: ['--version'],
+			installHint: 'https://kiro.dev/docs/cli/',
+		});
+		const status = await adapter.detect();
+		assert.equal(typeof status.available, 'boolean');
 	});
 });
