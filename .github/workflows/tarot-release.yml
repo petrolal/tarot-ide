@@ -175,10 +175,33 @@ jobs:
           if-no-files-found: error
           path: tarot-ide-win32-x64-PREVIEW.zip
 
+  smoke-test-win32-x64:
+    name: Smoke test Windows x64 (Portable ZIP)
+    needs: build-win32-x64
+    runs-on: windows-latest
+    steps:
+      - name: Download Windows x64 archive
+        uses: actions/download-artifact@v4
+        with:
+          name: tarot-ide-win32-x64
+          path: dist
+
+      - name: Extract and launch smoke check (no AI CLIs configured)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Get-ChildItem -Path dist -Filter *.zip | Select-Object -First 1
+          if (-not $zip) { throw 'No Windows ZIP artifact found' }
+          Expand-Archive -Path $zip.FullName -DestinationPath smoke-win32 -Force
+          $cmd = Join-Path (Resolve-Path 'smoke-win32').Path 'bin\tarot.cmd'
+          if (-not (Test-Path $cmd)) { throw "Expected launcher not found at $cmd" }
+          $userData = Join-Path $env:TEMP 'tarot-smoke-win32-userdata'
+          & $cmd --user-data-dir="$userData" --version
+          if ($LASTEXITCODE -ne 0) { throw "tarot.cmd --version exited with $LASTEXITCODE" }
+
   build-darwin-arm64:
-    # Preview per docs/STABILITY_CHECKLIST.md §1: unsigned, no install/smoke
-    # gate like the Linux .deb has (see smoke-test-linux-deb above). Only the
-    # Linux .deb is a "Stable" release target.
+    # Preview per docs/STABILITY_CHECKLIST.md §1: unsigned until signing secrets
+    # are configured; smoke-tested in CI below.
     name: macOS arm64 (Portable ZIP) [Preview]
     runs-on: macos-14
     steps:
@@ -201,11 +224,33 @@ jobs:
           if-no-files-found: error
           path: tarot-ide-darwin-arm64-PREVIEW.zip
 
+  smoke-test-darwin-arm64:
+    name: Smoke test macOS arm64 (Portable ZIP)
+    needs: build-darwin-arm64
+    runs-on: macos-14
+    steps:
+      - name: Download macOS arm64 archive
+        uses: actions/download-artifact@v4
+        with:
+          name: tarot-ide-darwin-arm64
+          path: dist
+
+      - name: Extract and launch smoke check (no AI CLIs configured)
+        run: |
+          set -euo pipefail
+          ZIP_FILE="$(find dist -name '*.zip' -print -quit)"
+          test -n "$ZIP_FILE"
+          mkdir -p smoke-darwin
+          ditto -x -k "$ZIP_FILE" smoke-darwin
+          BIN="smoke-darwin/Tarot IDE.app/Contents/Resources/app/bin/tarot"
+          test -x "$BIN"
+          "$BIN" --user-data-dir=/tmp/tarot-smoke-darwin-userdata --version
+
   release:
     name: Publish GitHub Release
     permissions:
       contents: write
-    needs: [build-linux-x64, smoke-test-linux-deb, build-win32-x64, build-darwin-arm64]
+    needs: [build-linux-x64, smoke-test-linux-deb, build-win32-x64, smoke-test-win32-x64, build-darwin-arm64, smoke-test-darwin-arm64]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
