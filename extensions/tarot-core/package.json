@@ -801,6 +801,14 @@
           "default": true,
           "description": "%config.interop.kiro.enabled.description%"
         },
+        "tarot.mcp.approvedEnvVars": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "%config.mcp.approvedEnvVars.description%"
+        },
         "tarot.agents.default": {
           "type": "string",
           "default": "auto",

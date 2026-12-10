@@ -76,7 +76,14 @@ import {
 } from './hooks/hookEngine';
 import { GitHookTrigger, HookTrigger, isGitHookTrigger, normalizeTrigger } from './hooks/hookTypes';
 import { TarotMcpCatalogService } from './mcp/mcpCatalogService';
-import { McpDeferredOAuthManager, partitionReadyAndPendingMcpServers, TarotMcpConfigService } from './mcp/mcpConfigService';
+import {
+	expandApprovedMcpEnvVars,
+	isMcpToolDisabled,
+	McpDeferredOAuthManager,
+	partitionReadyAndPendingMcpServers,
+	setApprovedMcpEnvVars,
+	TarotMcpConfigService,
+} from './mcp/mcpConfigService';
 import { TarotPermissionsService } from './permissions/permissionsService';
 import { createAcpApprovalBridge, PermissionDecisionSource, PermissionRequestHookCallback } from './agents/permissionBridge';
 import { SAFE_MODE_ENV_VAR, setTarotSafeModeController, TarotSafeModeController } from './permissions/safeMode';
@@ -241,15 +248,22 @@ export function activate(context: vscode.ExtensionContext): void {
 		outputChannel.appendLine(`[SafeMode] Booted in Safe Mode (source=${safeModeController.getState().source}). AGENTS.md, Steering, Hooks, MCP, and Skills are disabled.`);
 	}
 
-	// KI-01: Sync `tarot.interop.kiro.enabled` mirror for pure discovery services.
+	// KI-01 & KI-22: Sync `tarot.interop.kiro.enabled` and `tarot.mcp.approvedEnvVars` mirrors for pure discovery services.
 	setKiroInteropEnabled(getTarotConfig().kiroInteropEnabled);
+	setApprovedMcpEnvVars(getTarotConfig().approvedMcpEnvVars);
 	context.subscriptions.push(
 		vscode.workspace.onDidChangeConfiguration(e => {
 			if (e.affectsConfiguration('tarot.interop.kiro.enabled')) {
 				setKiroInteropEnabled(getTarotConfig().kiroInteropEnabled);
 			}
+			if (e.affectsConfiguration('tarot.mcp.approvedEnvVars')) {
+				setApprovedMcpEnvVars(getTarotConfig().approvedMcpEnvVars);
+			}
 		}),
-		new vscode.Disposable(() => setKiroInteropEnabled(true)),
+		new vscode.Disposable(() => {
+			setKiroInteropEnabled(true);
+			setApprovedMcpEnvVars([]);
+		}),
 	);
 
 	const trustService = new TarotTrustService();
@@ -294,10 +308,15 @@ export function activate(context: vscode.ExtensionContext): void {
 		evaluateShellCommand: command => permissionsService.evaluateShellCommand(command),
 		promptApproval: (capability, description, matchPatterns) => permissionsService.promptApproval(capability, description, matchPatterns),
 		onPermissionRequest: runPermissionRequestHooks,
+		isMcpToolDisabled: async toolName => {
+			const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+			const { servers } = await mcpConfigService.discover(cwd, vscode.workspace.isTrusted).catch(() => ({ servers: [] }));
+			return isMcpToolDisabled(toolName, servers).disabled;
+		},
 	};
 
 	const runtimeManager = new AgentRuntimeManager(context, outputChannel, {
-		// M7.3 + M7.8: real pre-write/pre-command approval bridge with PermissionRequest hooks.
+		// M7.3 + M7.8 + KI-16: real pre-write/pre-command approval bridge with PermissionRequest hooks & MCP disabledTools.
 		evaluatePermission: createAcpApprovalBridge(permissionBridgeSource),
 		getMcpServers: async cwd => {
 			if (!vscode.workspace.isTrusted) {
@@ -306,14 +325,29 @@ export function activate(context: vscode.ExtensionContext): void {
 			const { servers } = await mcpConfigService.discover(cwd, vscode.workspace.isTrusted);
 			// M6.28: Exclude OAuth servers still awaiting sign-in so they never block ready MCPs.
 			const { ready } = partitionReadyAndPendingMcpServers(servers, s => mcpOAuthManager.getStatus(s));
-			return ready
-				.filter(s => s.transport === 'stdio' && s.command)
-				.map(s => ({
-					name: s.name,
-					command: s.command,
-					args: s.args ?? [],
-					env: Object.entries(s.env ?? {}).map(([name, value]) => ({ name, value })),
-				}));
+			const acpServers: Record<string, unknown>[] = [];
+			for (const s of ready) {
+				if (s.transport === 'stdio' && s.command) {
+					const envExpanded = expandApprovedMcpEnvVars(s.env);
+					acpServers.push({
+						name: s.name,
+						command: s.command,
+						args: s.args ?? [],
+						env: Object.entries(envExpanded.resolved).map(([name, value]) => ({ name, value })),
+						...(s.timeoutMs ? { timeout: s.timeoutMs } : {}),
+					});
+				} else if (s.transport === 'remote' && s.url) {
+					const headersExpanded = expandApprovedMcpEnvVars(s.headers);
+					acpServers.push({
+						name: s.name,
+						type: s.transportSubtype ?? 'http',
+						url: s.url,
+						headers: Object.entries(headersExpanded.resolved).map(([name, value]) => ({ name, value })),
+						...(s.timeoutMs ? { timeout: s.timeoutMs } : {}),
+					});
+				}
+			}
+			return acpServers;
 		},
 	}, permissionBridgeSource);
 	const sessionStore = new TarotSessionStore();

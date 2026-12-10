@@ -84,6 +84,8 @@ export interface AgentRunRequest {
 	readonly specContext?: string;
 	readonly attachments?: readonly AttachedContext[];
 	readonly conversationHistory?: readonly SessionMessage[];
+	/** KI-16: MCP tools explicitly blocked via `disabledTools` in `mcp.json` (forwarded as `--disallowedTools` where supported). */
+	readonly disallowedMcpTools?: readonly string[];
 	readonly timeoutMs: number;
 }
 

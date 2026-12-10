@@ -23,6 +23,8 @@ export interface PermissionDecisionSource {
 	promptApproval(capability: Capability, description: string, matchPatterns: readonly string[]): Promise<boolean>;
 	/** M7.8: optional `PermissionRequest` hook runner invoked before evaluating/prompting. */
 	readonly onPermissionRequest?: PermissionRequestHookCallback;
+	/** KI-16: optional check against configured MCP `disabledTools` (immediately denies without prompting). */
+	readonly isMcpToolDisabled?: (toolName: string) => boolean | Promise<boolean>;
 }
 
 /**
@@ -74,6 +76,12 @@ export async function resolvePermissionRequest(
 	onPermissionRequest?: PermissionRequestHookCallback,
 ): Promise<'allow' | 'deny'> {
 	const { capability, target } = inferCapabilityAndTarget(toolName, params);
+	if (capability === 'mcp' && permissionsService.isMcpToolDisabled) {
+		const blockedByMcpConfig = await permissionsService.isMcpToolDisabled(target);
+		if (blockedByMcpConfig) {
+			return 'deny';
+		}
+	}
 	const hookCallback = onPermissionRequest ?? permissionsService.onPermissionRequest;
 	if (hookCallback) {
 		const hookResult = await hookCallback(toolName, capability, target);

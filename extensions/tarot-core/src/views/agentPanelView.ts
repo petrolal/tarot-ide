@@ -1920,6 +1920,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 						specContext,
 						attachments: requestAttachments,
 						conversationHistory: historySnapshot,
+						disallowedMcpTools: ctx.disabledMcpTools,
 						timeoutMs: getTarotConfig().timeoutMs,
 					},
 					event => {

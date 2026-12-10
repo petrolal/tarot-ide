@@ -113,4 +113,20 @@ describe('agents.permissionBridge (M7.3)', () => {
 		assert.equal(fake.calls.evaluate.length, 0);
 		assert.equal(fake.calls.promptApproval.length, 0);
 	});
+
+	it('KI-16: MCP tool blocked by disabledTools denies immediately without evaluating or prompting', async () => {
+		const fake = makeFakeSource({ evaluateEffect: 'allow', promptResult: true });
+		const sourceWithDisabled: PermissionDecisionSource = {
+			...fake.source,
+			isMcpToolDisabled: tool => tool === 'mcp__github__delete_repository',
+		};
+		const denied = await resolvePermissionRequest(sourceWithDisabled, 'mcp__github__delete_repository', {});
+		assert.equal(denied, 'deny');
+		assert.equal(fake.calls.evaluate.length, 0);
+		assert.equal(fake.calls.promptApproval.length, 0);
+
+		const allowed = await resolvePermissionRequest(sourceWithDisabled, 'mcp__github__list_issues', {});
+		assert.equal(allowed, 'allow');
+		assert.equal(fake.calls.evaluate.length, 1);
+	});
 });

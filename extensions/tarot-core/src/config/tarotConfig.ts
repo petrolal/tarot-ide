@@ -24,6 +24,7 @@ export interface TarotConfig {
 	readonly workflowsEnabled: boolean;
 	readonly useWorkflows: UseWorkflowsPolicy;
 	readonly kiroInteropEnabled: boolean;
+	readonly approvedMcpEnvVars: readonly string[];
 }
 
 /** Local Fill-in-the-Middle backend for Tab Autocomplete (`M6.22`). */
@@ -56,6 +57,9 @@ export function getTarotConfig(): TarotConfig {
 		workflowsEnabled: cfg.get<boolean>('workflows.enabled', false),
 		useWorkflows: cfg.get<UseWorkflowsPolicy>('workflows.useWorkflows', 'onlyWhenAsked'),
 		kiroInteropEnabled: cfg.get<boolean>('interop.kiro.enabled', true),
+		approvedMcpEnvVars: (cfg.get<readonly string[]>('mcp.approvedEnvVars', []) ?? [])
+			.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+			.map(v => v.trim()),
 	};
 }
 

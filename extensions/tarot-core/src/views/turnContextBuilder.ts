@@ -7,7 +7,12 @@ import * as vscode from 'vscode';
 import { CustomAgentProfile, resolveConfinedAgentFileResources } from '../agents/customAgentService';
 import { AttachedContext } from '../agents/types';
 import { loadTarotIgnoreMatcher } from '../context/ignoreService';
-import { McpDeferredOAuthManager, partitionReadyAndPendingMcpServers, TarotMcpConfigService } from '../mcp/mcpConfigService';
+import {
+	collectClaudeDisallowedMcpTools,
+	McpDeferredOAuthManager,
+	partitionReadyAndPendingMcpServers,
+	TarotMcpConfigService,
+} from '../mcp/mcpConfigService';
 import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { matchPowersForPrompt, TarotPowersService } from '../powers/powersService';
 import { resolveSkillsForPrompt, TarotSkillsService } from '../skills/skillsService';
@@ -43,6 +48,8 @@ export interface TurnContextInput {
 export interface TurnContextResult {
 	readonly systemContext?: string;
 	readonly appliedSteering: readonly string[];
+	/** KI-16: MCP tools blocked via `disabledTools` across enabled MCP servers. */
+	readonly disabledMcpTools?: readonly string[];
 }
 
 /**
@@ -126,6 +133,7 @@ export async function assembleTurnSystemContext(
 		systemContextSections.push(formatOutputStyleContext(activeOutputStyle));
 	}
 
+	let disabledMcpTools: readonly string[] | undefined;
 	if (isTrusted) {
 		const powerActivation = discoveredPowers
 			? matchPowersForPrompt(discoveredPowers, input.prompt)
@@ -163,7 +171,12 @@ export async function assembleTurnSystemContext(
 				s => deps.mcpOAuthManager ? deps.mcpOAuthManager.getStatus(s) : (s.oauth?.required ? 'pending-sign-in' : 'none'),
 			);
 			if (partitioned.ready.length > 0) {
-				systemContextSections.push(`Configured MCP Servers: ${partitioned.ready.map(s => `${s.name} (${s.transport})`).join(', ')}`);
+				systemContextSections.push(`Configured MCP Servers: ${partitioned.ready.map(s => `${s.name} (${s.transportSubtype ?? s.transport})`).join(', ')}`);
+			}
+			const disallowed = collectClaudeDisallowedMcpTools(partitioned.ready);
+			if (disallowed.length > 0) {
+				disabledMcpTools = disallowed;
+				systemContextSections.push(`Disabled MCP Tools (do not call): ${disallowed.join(', ')}`);
 			}
 			const waiting = [...partitioned.pendingSignIn, ...partitioned.expired];
 			if (waiting.length > 0) {
@@ -193,5 +206,6 @@ export async function assembleTurnSystemContext(
 	return {
 		systemContext: systemContextSections.length > 0 ? systemContextSections.join('\n\n') : undefined,
 		appliedSteering,
+		disabledMcpTools,
 	};
 }

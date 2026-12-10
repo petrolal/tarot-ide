@@ -111,6 +111,12 @@ export class ClaudeCodeAdapter implements AgentAdapter {
 			// "accept file changes" should not silently extend to "accept file deletion".
 			args.push('--permission-mode', 'acceptEdits', '--disallowedTools', 'Bash(rm *)');
 		}
+		if (request.disallowedMcpTools && request.disallowedMcpTools.length > 0) {
+			// KI-16: Enforce MCP `disabledTools` directly in Claude CLI regardless of autonomy mode.
+			for (const mcpTool of request.disallowedMcpTools) {
+				args.push('--disallowedTools', mcpTool);
+			}
+		}
 		let emittedText = false;
 		const stderrLines: string[] = [];
 		const pendingToolUses = new Map<string, string>();

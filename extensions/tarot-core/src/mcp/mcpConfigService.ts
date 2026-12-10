@@ -11,7 +11,92 @@ import { isTarotSafeModeActive } from '../permissions/safeMode';
 
 export type McpScope = 'workspace' | 'global';
 export type McpTransport = 'stdio' | 'remote';
+export type McpTransportSubtype = 'stdio' | 'sse' | 'http' | 'streamable-http';
 export type McpAuthStatus = 'none' | 'pending-sign-in' | 'authenticated' | 'expired';
+
+/**
+ * Pure mirror of `tarot.mcp.approvedEnvVars` (KI-22). Kept empty by default so cloned
+ * repositories can never exfiltrate arbitrary host environment variables via `${VAR_NAME}`.
+ */
+let approvedMcpEnvVarsMirror: readonly string[] = [];
+
+export function setApprovedMcpEnvVars(names: readonly string[]): void {
+	approvedMcpEnvVarsMirror = [...new Set(
+		names
+			.filter((n): n is string => typeof n === 'string' && /^[A-Z_][A-Z0-9_]*$/.test(n.trim()))
+			.map(n => n.trim()),
+	)];
+}
+
+export function getApprovedMcpEnvVars(): readonly string[] {
+	return approvedMcpEnvVarsMirror;
+}
+
+/** Confines a Power/plugin ID into a single safe directory segment under `~/.tarot/plugin-data/`. */
+export function sanitizePluginDataId(pluginId: string): string {
+	const cleaned = pluginId
+		.trim()
+		.replace(/\.\.+/g, '')
+		.replace(/[^a-zA-Z0-9._-]+/g, '-')
+		.replace(/^[.-]+|[.-]+$/g, '');
+	return cleaned || 'plugin';
+}
+
+export interface PluginMcpTokenContext {
+	readonly pluginRoot: string;
+	readonly pluginDataDir: string;
+}
+
+/**
+ * KI-16: Resolves Agent Plugins 1.0/1.1 `${PLUGIN_ROOT}` (plus `${CLAUDE_PLUGIN_ROOT}` alias)
+ * and `${PLUGIN_DATA}` tokens strictly to confined resolved paths.
+ */
+export function resolvePluginMcpTokens(value: string, ctx: PluginMcpTokenContext): string {
+	const root = path.resolve(ctx.pluginRoot);
+	const data = path.resolve(ctx.pluginDataDir);
+	return value
+		.replace(/\$\{(?:PLUGIN_ROOT|CLAUDE_PLUGIN_ROOT)\}/g, root)
+		.replace(/\$\{PLUGIN_DATA\}/g, data);
+}
+
+const PLUGIN_RESERVED_TOKENS = new Set(['PLUGIN_ROOT', 'CLAUDE_PLUGIN_ROOT', 'PLUGIN_DATA']);
+
+/**
+ * KI-22: Expands `${VAR_NAME}` placeholders inside MCP `env` or `headers` blocks ONLY when
+ * `VAR_NAME` is explicitly listed in `approvedEnvVars`. Unapproved variables are left unexpanded
+ * and reported by name in `blockedVars` (never logging or exposing secret values).
+ */
+export function expandApprovedMcpEnvVars(
+	record: Readonly<Record<string, string>> | undefined,
+	options?: {
+		readonly approvedEnvVars?: readonly string[];
+		readonly processEnv?: NodeJS.ProcessEnv;
+	},
+): { readonly resolved: Record<string, string>; readonly blockedVars: readonly string[] } {
+	if (!record) {
+		return { resolved: {}, blockedVars: [] };
+	}
+	const approved = new Set(options?.approvedEnvVars ?? approvedMcpEnvVarsMirror);
+	const env = options?.processEnv ?? process.env;
+	const blocked = new Set<string>();
+	const resolved: Record<string, string> = {};
+
+	for (const [k, rawVal] of Object.entries(record)) {
+		resolved[k] = rawVal.replace(/\$\{([A-Z_][A-Z0-9_]*)\}/g, (match, varName: string) => {
+			if (PLUGIN_RESERVED_TOKENS.has(varName)) {
+				return match;
+			}
+			if (!approved.has(varName)) {
+				blocked.add(varName);
+				return match;
+			}
+			const hostValue = env[varName];
+			return hostValue !== undefined ? hostValue : match;
+		});
+	}
+
+	return { resolved, blockedVars: [...blocked].sort() };
+}
 
 /**
  * Deferred OAuth metadata stored in `mcp.json` (M6.28).
@@ -28,15 +113,21 @@ export interface McpServerConfig {
 	readonly scope: McpScope;
 	readonly sourceFile: string;
 	readonly transport: McpTransport;
+	/** KI-16: Explicit transport subtype from `type` (e.g. `"streamable-http"`, `"sse"`, `"http"`, `"stdio"`). */
+	readonly transportSubtype?: McpTransportSubtype;
 	readonly enabled: boolean;
 	/** Local stdio transport */
 	readonly command?: string;
 	readonly args?: readonly string[];
 	readonly env?: Readonly<Record<string, string>>;
-	/** Remote HTTP/SSE transport */
+	/** Remote HTTP/SSE/Streamable-HTTP transport */
 	readonly url?: string;
 	readonly headers?: Readonly<Record<string, string>>;
 	readonly autoApprove?: readonly string[];
+	/** KI-16: Granular per-tool denylist for this MCP server (e.g. `["delete_repository", "force_*"]`). */
+	readonly disabledTools?: readonly string[];
+	/** KI-22: Optional per-server request/startup timeout in milliseconds. */
+	readonly timeoutMs?: number;
 	/** Optional deferred OAuth requirement (M6.28). */
 	readonly oauth?: McpOAuthConfig;
 }
@@ -48,12 +139,15 @@ export interface ParsedMcpConfig {
 
 /** Raw JSON entry written under `mcpServers.<name>` in `mcp.json`. */
 export interface RawMcpServerEntry {
+	readonly type?: McpTransportSubtype;
 	readonly command?: string;
 	readonly args?: readonly string[];
 	readonly env?: Readonly<Record<string, string>>;
 	readonly url?: string;
 	readonly headers?: Readonly<Record<string, string>>;
 	readonly autoApprove?: readonly string[];
+	readonly disabledTools?: readonly string[];
+	readonly timeout?: number;
 	readonly enabled?: boolean;
 	readonly auth?: {
 		readonly type: 'oauth';
@@ -140,8 +234,13 @@ function asStringRecord(value: unknown): Record<string, string> | undefined {
 	return Object.keys(out).length > 0 ? out : undefined;
 }
 
-/** Parses `.tarot/settings/mcp.json` or `~/.tarot/settings/mcp.json`. Pure — unit-testable. */
-export function parseMcpConfigJson(raw: unknown, sourceFile: string, scope: McpScope): ParsedMcpConfig {
+/** Parses `.tarot/settings/mcp.json`, `.kiro/settings/mcp.json`, or a Power `mcp.json`. Pure — unit-testable. */
+export function parseMcpConfigJson(
+	raw: unknown,
+	sourceFile: string,
+	scope: McpScope,
+	options?: { readonly pluginContext?: PluginMcpTokenContext },
+): ParsedMcpConfig {
 	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
 		return { servers: [], errors: [`${sourceFile}: root must be a JSON object.`] };
 	}
@@ -181,23 +280,51 @@ export function parseMcpConfigJson(raw: unknown, sourceFile: string, scope: McpS
 	const servers: McpServerConfig[] = [];
 	const errors: string[] = [];
 
+	const resolveToken = (s: string): string => options?.pluginContext ? resolvePluginMcpTokens(s, options.pluginContext) : s;
+	const resolveRecordTokens = (rec: Record<string, string> | undefined): Record<string, string> | undefined => {
+		if (!rec || !options?.pluginContext) {
+			return rec;
+		}
+		const out: Record<string, string> = {};
+		for (const [k, v] of Object.entries(rec)) {
+			out[k] = resolvePluginMcpTokens(v, options.pluginContext);
+		}
+		return out;
+	};
+
 	for (const [name, entry] of combinedEntries) {
 		if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
 			errors.push(`${sourceFile}: server "${name}" must be an object.`);
 			continue;
 		}
 		const obj = entry as Record<string, unknown>;
-		const command = typeof obj.command === 'string' && obj.command.trim() ? obj.command.trim() : undefined;
-		const url = typeof obj.url === 'string' && obj.url.trim() ? obj.url.trim() : undefined;
+		const command = typeof obj.command === 'string' && obj.command.trim() ? resolveToken(obj.command.trim()) : undefined;
+		const url = typeof obj.url === 'string' && obj.url.trim() ? resolveToken(obj.url.trim()) : undefined;
 		if (!command && !url) {
 			errors.push(`${sourceFile}: server "${name}" must specify either "command" (stdio) or "url" (remote).`);
 			continue;
 		}
+		const rawType = typeof obj.type === 'string' ? obj.type.trim().toLowerCase() : undefined;
+		const transportSubtype: McpTransportSubtype | undefined =
+			rawType === 'streamable-http' || rawType === 'streamable_http' || rawType === 'streamablehttp' ? 'streamable-http'
+				: rawType === 'sse' ? 'sse'
+					: rawType === 'http' ? 'http'
+						: rawType === 'stdio' ? 'stdio'
+							: undefined;
+		const transport: McpTransport = url || transportSubtype === 'streamable-http' || transportSubtype === 'sse' || transportSubtype === 'http'
+			? 'remote'
+			: 'stdio';
 		const args = Array.isArray(obj.args)
-			? obj.args.filter((a): a is string => typeof a === 'string')
+			? obj.args.filter((a): a is string => typeof a === 'string').map(resolveToken)
 			: undefined;
 		const autoApprove = Array.isArray(obj.autoApprove)
-			? obj.autoApprove.filter((a): a is string => typeof a === 'string')
+			? obj.autoApprove.filter((a): a is string => typeof a === 'string' && a.trim().length > 0).map(a => a.trim())
+			: undefined;
+		const disabledTools = Array.isArray(obj.disabledTools)
+			? obj.disabledTools.filter((a): a is string => typeof a === 'string' && a.trim().length > 0).map(a => a.trim())
+			: undefined;
+		const rawTimeout = typeof obj.timeout === 'number' && Number.isFinite(obj.timeout) && obj.timeout > 0
+			? Math.round(obj.timeout)
 			: undefined;
 		const disabled = obj.disabled === true || obj.enabled === false;
 		const oauth = parseOAuthBlock(obj, name, sourceFile, errors);
@@ -205,14 +332,17 @@ export function parseMcpConfigJson(raw: unknown, sourceFile: string, scope: McpS
 			name,
 			scope,
 			sourceFile,
-			transport: url ? 'remote' : 'stdio',
+			transport,
+			transportSubtype,
 			enabled: !disabled,
 			command,
 			args,
-			env: asStringRecord(obj.env),
+			env: resolveRecordTokens(asStringRecord(obj.env)),
 			url,
-			headers: asStringRecord(obj.headers),
-			autoApprove,
+			headers: resolveRecordTokens(asStringRecord(obj.headers)),
+			autoApprove: autoApprove && autoApprove.length > 0 ? autoApprove : undefined,
+			disabledTools: disabledTools && disabledTools.length > 0 ? disabledTools : undefined,
+			timeoutMs: rawTimeout,
 			oauth,
 		});
 	}
@@ -265,8 +395,9 @@ export function formatMcpContext(
 		return 'No MCP servers configured.';
 	}
 	return servers.map(s => {
+		const remoteLabel = s.transportSubtype && s.transportSubtype !== 'stdio' ? s.transportSubtype : 'remote';
 		const target = s.transport === 'remote'
-			? `remote ${s.url}`
+			? `${remoteLabel} ${s.url}`
 			: `stdio ${s.command}${s.args && s.args.length > 0 ? ' ' + s.args.join(' ') : ''}`;
 		const status = s.enabled ? 'enabled' : 'disabled';
 		const authStatus = getStatus ? getStatus(s) : (s.oauth?.required ? 'pending-sign-in' : 'none');
@@ -284,8 +415,85 @@ export function formatMcpContext(
 		if (s.env && Object.keys(s.env).length > 0) {
 			extras.push(`env: [${Object.keys(s.env).join(', ')}]`);
 		}
+		if (s.disabledTools && s.disabledTools.length > 0) {
+			extras.push(`disabledTools: [${s.disabledTools.join(', ')}]`);
+		}
+		if (s.timeoutMs) {
+			extras.push(`timeout: ${s.timeoutMs}ms`);
+		}
 		return `- ${s.name} (${s.scope}, ${status}${authTag}): ${target}${extras.length > 0 ? ' · ' + extras.join(' · ') : ''}`;
 	}).join('\n');
+}
+
+function wildcardMatches(pattern: string, candidate: string): boolean {
+	const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+	return new RegExp(`^${escaped}$`, 'i').test(candidate);
+}
+
+/**
+ * KI-16: Checks whether an MCP tool invocation (`mcp__<server>__<tool>`, `<server>:<tool>`,
+ * `<server>/<tool>`, or raw tool name) is blocked by any enabled server's `disabledTools` list.
+ */
+export function isMcpToolDisabled(
+	toolName: string,
+	servers: readonly McpServerConfig[],
+): { readonly disabled: boolean; readonly serverName?: string; readonly matchedPattern?: string } {
+	const trimmed = toolName.trim();
+	if (!trimmed) {
+		return { disabled: false };
+	}
+
+	let parsedServer: string | undefined;
+	let parsedTool = trimmed;
+
+	const claudeStyle = trimmed.match(/^mcp__([^_](?:[^_]|_(?!_))*)__(.+)$/i);
+	if (claudeStyle) {
+		parsedServer = claudeStyle[1];
+		parsedTool = claudeStyle[2];
+	} else {
+		const sepMatch = trimmed.match(/^([^:/]+)[:/](.+)$/);
+		if (sepMatch) {
+			parsedServer = sepMatch[1];
+			parsedTool = sepMatch[2];
+		}
+	}
+
+	for (const server of servers) {
+		if (!server.enabled || !server.disabledTools || server.disabledTools.length === 0) {
+			continue;
+		}
+		const serverMatches = !parsedServer || parsedServer.toLowerCase() === server.name.toLowerCase();
+		if (!serverMatches) {
+			continue;
+		}
+		for (const pattern of server.disabledTools) {
+			if (wildcardMatches(pattern, parsedTool) || wildcardMatches(pattern, trimmed)) {
+				return { disabled: true, serverName: server.name, matchedPattern: pattern };
+			}
+		}
+	}
+	return { disabled: false };
+}
+
+/**
+ * KI-16: Collects Claude CLI `--disallowedTools` specifiers (`mcp__<server>__<tool>`) for all
+ * enabled MCP servers that declare `disabledTools`.
+ */
+export function collectClaudeDisallowedMcpTools(servers: readonly McpServerConfig[]): string[] {
+	const out = new Set<string>();
+	for (const server of servers) {
+		if (!server.enabled || !server.disabledTools || server.disabledTools.length === 0) {
+			continue;
+		}
+		for (const tool of server.disabledTools) {
+			const cleaned = tool.trim();
+			if (!cleaned) {
+				continue;
+			}
+			out.add(cleaned.startsWith('mcp__') ? cleaned : `mcp__${server.name}__${cleaned}`);
+		}
+	}
+	return [...out];
 }
 
 interface StoredOAuthRecord {

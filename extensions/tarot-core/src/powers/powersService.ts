@@ -10,7 +10,7 @@ import { getGlobalKiroDir, getWorkspaceKiroDir, isKiroInteropEnabled } from '../
 import { HookDefinition, parseHookFile } from '../hooks/hookTypes';
 import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { execSimple, resolveBinaryPath } from '../agents/processRunner';
-import { McpServerConfig, parseMcpConfigJson } from '../mcp/mcpConfigService';
+import { McpServerConfig, parseMcpConfigJson, sanitizePluginDataId } from '../mcp/mcpConfigService';
 import { parseYamlLite } from '../permissions/yamlLite';
 import { parseGitSkillUrl, SkillDefinition, TarotSkillsService } from '../skills/skillsService';
 
@@ -635,8 +635,12 @@ export class TarotPowersService {
 		const skills = inlinePowerSkill && dirSkills.length === 0 ? [inlinePowerSkill] : dirSkills;
 		let mcpServers: McpServerConfig[] = [];
 		try {
-			const mcpRaw = JSON.parse(await fs.readFile(path.join(powerDir, 'mcp.json'), 'utf8'));
-			mcpServers = parseMcpConfigJson(mcpRaw, path.join(powerDir, 'mcp.json'), scope).servers;
+			const mcpPath = path.join(powerDir, 'mcp.json');
+			const mcpRaw = JSON.parse(await fs.readFile(mcpPath, 'utf8'));
+			const pluginDataDir = path.join(os.homedir(), '.tarot', 'plugin-data', sanitizePluginDataId(id));
+			mcpServers = parseMcpConfigJson(mcpRaw, mcpPath, scope, {
+				pluginContext: { pluginRoot: powerDir, pluginDataDir },
+			}).servers;
 		} catch {
 			// Optional mcp.json
 		}
