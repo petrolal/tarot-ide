@@ -1,6 +1,6 @@
 # Tarot IDE — Estabilidade, Release Gate ("Stable") & Backlog Ativo
 
-> **Status atual**: `0.x-beta` — **Fases 1–7 (`M6.1–M6.34`, `M7.1–M7.10`)**, **Interoperabilidade Externa (`KI-01–KI-23`)** e **Gates `G1`, `G2`, `G4`, `G6`** 100% concluídos em 2026-12-09 (`512/512` testes unitários/contrato + `28/28` testes ao vivo `TAROT_REAL_CLI=1`).
+> **Status atual**: `0.x-beta` — **Fases 1–7 (`M6.1–M6.34`, `M7.1–M7.10`)**, **Interoperabilidade Externa (`KI-01–KI-23`)** e **Gates `G1–G6`** 100% concluídos em 2026-12-11 (`515/515` testes unitários/contrato + `28/28` testes ao vivo `TAROT_REAL_CLI=1` + CI `tarot-release.yml` verde).
 > **Filosofia**: o Tarot IDE é **CLI-first (BYOA)** — orquestra `claude`, `codex`, `agy` e agentes ACP já instalados. Fora de escopo: modelos gerenciados em nuvem, telemetria, billing.
 > **Histórico completo** (Fases 1–7 & Interop): [`docs/archive/`](./archive/).
 > Legenda: `📋 Pendente` · `🚧 Em andamento` · `✅ Concluído`.
@@ -25,9 +25,9 @@
 | :---: | :--- | :--- | :---: |
 | **G1** | Smoke E2E real (Code OSS + `tarot-core`, CLI fake) passando em CI | `extensions/tarot-core/e2e/` (`tarot-e2e.yml`, 7/7 em CI real) | ✅ |
 | **G2** | Todos os adapters + ACP validados ao vivo contra versões reais dos CLIs (§3) | `TAROT_REAL_CLI=1` (`28/28` em `*Adapter.test.js`) | ✅ |
-| **G3** | Zero bug P0/P1 aberto | `TD-01–TD-46`, `TD-48` concluídos; falta confirmar `smoke-test-linux-deb` em CI | 🚧 |
+| **G3** | Zero bug P0/P1 aberto | `TD-01–TD-46`, `TD-48` concluídos; `smoke-test-linux-deb` confirmado em CI | ✅ |
 | **G4** | Sync multi-janela sem regressão de CPU/IO (500 sessões, tick ocioso `0 fs.readFile`) | `sessionSyncPerf.test.ts` + `sessionStoreSync.test.ts` | ✅ |
-| **G5** | `.deb` instalado e testado em contêiner limpo (com e sem CLIs) | `smoke-test-linux-deb` em `.github/workflows/tarot-release.yml` (aguarda execução em CI) | 🚧 |
+| **G5** | `.deb` instalado e testado em contêiner limpo (com e sem CLIs) | `smoke-test-linux-deb` (`debian:stable-slim` + `ubuntu:24.04`) passou em CI (`tarot-release.yml`) | ✅ |
 | **G6** | Docs sincronizadas (`AGENTS.md`, `PROJECT_CONTEXT.md`, `UPSTREAM_SYNC.md`, `STABILITY_CHECKLIST.md`) | Consolidado em 3 docs vivos | ✅ |
 
 ---
@@ -49,7 +49,7 @@
 
 *(Itens já fechados — `TD-01–TD-46`, `TD-48`, `M6.1–M6.34`, `M7.1–M7.10`, `KI-01–KI-23` — estão preservados em [`docs/archive/`](./archive/).)*
 
-- [ ] **CI `smoke-test-linux-deb` (`G3`/`G5`, P1)**: rodar `.github/workflows/tarot-release.yml` em GitHub Actions confirmando instala → lança → desinstala → reinstala do `.deb` em contêiner limpo (`debian:stable-slim`/`ubuntu:24.04`) + `SHA256SUMS`.
+- [x] **CI `smoke-test-linux-deb` (`G3`/`G5`, P1)**: `.github/workflows/tarot-release.yml` confirmado em GitHub Actions (`debian:stable-slim` + `ubuntu:24.04`: instala → lança → desinstala → reinstala do `.deb`).
 - [ ] **TD-47 (P2, manual)**: validação real com leitor de tela (Orca no Linux) do `tarot.accessibility.plainTextMode` e navegação só por teclado.
 
 ---
@@ -92,5 +92,5 @@ Executar **com** cada CLI real e **sem** nenhum CLI instalado antes da tag `v1.0
 | ID | Título | Prioridade | Escopo / Referência | Status |
 | :--- | :--- | :---: | :--- | :--- |
 | **POST-01** | Sincronização periódica com novas tags do `microsoft/vscode` | P2 | Sincronizado para `Code - OSS 1.150.0` seguindo [`docs/UPSTREAM_SYNC.md`](./UPSTREAM_SYNC.md) | ✅ Concluído |
-| **POST-02** | Promoção Windows x64 (*Preview* → *Stable*) | P3 | Job `smoke-test-win32-x64` e assinatura opt-in (`WINDOWS_PFX_BASE64`, `WINDOWS_PFX_PASSWORD`) prontos em `.github/workflows/tarot-release.yml`; macOS removido por falta de suporte ao runner `macos-14` nesta conta | 🚧 Em andamento |
+| **POST-02** | Promoção Windows x64 (*Preview* → *Stable*) | P3 | Job `smoke-test-win32-x64` verde em CI e assinatura opt-in (`WINDOWS_PFX_BASE64`, `WINDOWS_PFX_PASSWORD`) pronta em `.github/workflows/tarot-release.yml`; falta configurar secrets de certificado; macOS removido por falta de suporte ao runner `macos-14` nesta conta | 🚧 Em andamento |
 | **POST-03** | Pacotes de tradução (`l10n/bundle.l10n.pt-br.json`) para UI Chrome | P3 | Extração a partir de `vscode.l10n.t()` + `package.nls.json` (`1.167` chaves + `222` chaves NLS) | ✅ Concluído |
