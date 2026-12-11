@@ -3,7 +3,7 @@ title: 'Capture and rotate local AI CLI and opted-in MCP telemetry'
 type: feature
 ticket: 1
 created: '2026-12-11'
-status: built
+status: done
 baseline_revision: 'd3e4f59305c221840920084cbdb5a0f55451b50f'
 route: full
 route_source: auto

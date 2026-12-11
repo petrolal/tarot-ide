@@ -106,6 +106,7 @@ import { SpecTaskDecorator } from './specs/taskDecorations';
 import { SteeringInclusion, TarotSteeringService } from './steering/steeringService';
 import { LocalTelemetryService } from './telemetry/localTelemetryService';
 import { TarotAgentPanelProvider } from './views/agentPanelView';
+import { openAiToolsControlCenter } from './views/aiToolsControlCenter';
 import { CrewAutomationTreeProvider } from './views/crewAutomationView';
 import {
 	CrewmatesTreeProvider,
@@ -1088,6 +1089,15 @@ export function activate(context: vscode.ExtensionContext): void {
 
 		vscode.commands.registerCommand('tarot.agents.refresh', async () => {
 			await runtimeManager.refresh();
+		}),
+
+		vscode.commands.registerCommand('tarot.aiTools.controlCenter', async () => {
+			await openAiToolsControlCenter({
+				runtimeManager,
+				mcpConfigService,
+				localTelemetryService,
+				outputChannel,
+			});
 		}),
 
 		vscode.commands.registerCommand('tarot.agents.select', async () => {

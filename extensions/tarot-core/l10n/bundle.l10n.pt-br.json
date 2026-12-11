@@ -1165,5 +1165,14 @@
   "Needs you": "Precisa de você",
   "Paused": "Pausado",
   "Completed": "Concluído",
-  "Failed / Aborted": "Falhou / Abortado"
+  "Failed / Aborted": "Falhou / Abortado",
+  "AI Tools & MCP Control Center": "Central de Controle de Ferramentas IA e MCP",
+  "\"{0}\" cannot be set as the default agent.": "\"{0}\" não pode ser definido como agente padrão.",
+  "Could not update MCP telemetry setting for \"{0}\".": "Não foi possível atualizar a configuração de telemetria MCP para \"{0}\".",
+  "Tarot Safe Mode is active — exit Safe Mode before modifying MCP settings.": "O Modo Seguro do Tarot está ativo — saia do Modo Seguro antes de modificar as configurações MCP.",
+  "Trust this workspace before modifying workspace MCP settings.": "Confie neste workspace antes de modificar as configurações MCP do workspace.",
+  "External or Power MCP configs are read-only — only .tarot/settings/mcp.json can be updated.": "Configurações MCP externas ou de Powers são somente leitura — apenas .tarot/settings/mcp.json pode ser atualizado.",
+  "Purged {0} expired local telemetry file(s).": "{0} arquivo(s) de telemetria local expirado(s) removido(s).",
+  "Local telemetry logs are already within retention limits.": "Os logs de telemetria local já estão dentro dos limites de retenção.",
+  "AI Tools Control Center action failed: {0}": "Falha na ação da Central de Controle de Ferramentas IA: {0}"
 }

@@ -276,7 +276,12 @@
         {
           "command": "tarot.agents.refresh",
           "when": "view == tarot.views.agents",
-          "group": "navigation"
+          "group": "navigation@1"
+        },
+        {
+          "command": "tarot.aiTools.controlCenter",
+          "when": "view == tarot.views.agents",
+          "group": "navigation@2"
         },
         {
           "command": "tarot.mcp.browseCatalog",
@@ -287,6 +292,11 @@
           "command": "tarot.mcp.openConfig",
           "when": "view == tarot.views.mcp",
           "group": "navigation@2"
+        },
+        {
+          "command": "tarot.aiTools.controlCenter",
+          "when": "view == tarot.views.mcp",
+          "group": "navigation@3"
         },
         {
           "command": "tarot.workflows.searchRuns",
@@ -1086,6 +1096,12 @@
         "title": "%command.agents.refresh.title%",
         "category": "Tarot IDE",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "tarot.aiTools.controlCenter",
+        "title": "%command.aiTools.controlCenter.title%",
+        "category": "Tarot IDE",
+        "icon": "$(dashboard)"
       },
       {
         "command": "tarot.agents.selectById",

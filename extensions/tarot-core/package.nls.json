@@ -50,6 +50,7 @@
 	"command.git.generateCommitMessage.title": "Generate Commit Message with Local Agent",
 	"command.agents.select.title": "Select Local Agent",
 	"command.agents.refresh.title": "Refresh Local Agents",
+	"command.aiTools.controlCenter.title": "Open AI Tools & MCP Control Center",
 	"command.agents.selectById.title": "Select Agent by Id",
 	"command.agents.runOnAll.title": "Compare Multiple CLIs (Run on All)",
 	"command.agents.upgradeLegacy.title": "Upgrade Legacy Custom Agent Schema",
