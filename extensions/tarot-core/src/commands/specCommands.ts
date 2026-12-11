@@ -10,7 +10,9 @@ import { isKiroInteropEnabled } from '../config/kiroInterop';
 import { TarotCheckpointService } from '../checkpoints/checkpointService';
 import { executePendingShellCommand } from './pendingShellCard';
 import { TarotGitReviewService } from '../git/gitReviewService';
+import { migrateExternalSddToTarot } from '../interop/workspaceMigration';
 import { TarotPermissionsService } from '../permissions/permissionsService';
+import { isTarotSafeModeActive } from '../permissions/safeMode';
 import {
 	buildEvidenceSummary,
 	detectEvidenceCommands,
@@ -561,6 +563,52 @@ export function registerSpecCommands(deps: SpecCommandsDeps): vscode.Disposable[
 					? vscode.l10n.t('Evidence Summary pronto para PR ({0}) — copiado para a área de transferência.', specSlug)
 					: vscode.l10n.t('Evidence Summary de {0} tem {1} pendência(s) — copiado para a área de transferência.', specSlug, report.blockers.length),
 			);
+		}),
+
+		vscode.commands.registerCommand('tarot.sdd.migrateExternalToTarot', async () => {
+			if (!vscode.workspace.isTrusted) {
+				void vscode.window.showWarningMessage(
+					vscode.l10n.t('Trust this workspace before migrating external SDD artifacts into .tarot/.'),
+				);
+				return;
+			}
+			if (isTarotSafeModeActive()) {
+				void vscode.window.showWarningMessage(
+					vscode.l10n.t('External SDD migration is blocked while Safe Mode is active.'),
+				);
+				return;
+			}
+			const root = await deps.ensureWorkspaceFolder();
+			if (!root) {
+				return;
+			}
+
+			const report = await migrateExternalSddToTarot(root, {
+				trusted: vscode.workspace.isTrusted,
+				safeMode: isTarotSafeModeActive(),
+			});
+			deps.specsProvider.refresh();
+			deps.specCodeLensProvider.refresh();
+
+			if (report.importedFiles.length > 0) {
+				const doc = await vscode.workspace.openTextDocument({ content: report.summaryMarkdown, language: 'markdown' });
+				await vscode.window.showTextDocument(doc, { preview: true });
+				void vscode.window.showInformationMessage(
+					vscode.l10n.t(
+						'Migrated {0} external SDD file(s) into .tarot/specs/ ({1} skipped).',
+						report.importedFiles.length,
+						report.skippedExisting.length,
+					),
+				);
+			} else if (report.skippedExisting.length > 0) {
+				void vscode.window.showInformationMessage(
+					vscode.l10n.t('External SDD migration skipped {0} existing file(s) in .tarot/specs/.', report.skippedExisting.length),
+				);
+			} else {
+				void vscode.window.showInformationMessage(
+					report.warnings[0] ?? vscode.l10n.t('No external SDD artifacts found to migrate.'),
+				);
+			}
 		}),
 	];
 }

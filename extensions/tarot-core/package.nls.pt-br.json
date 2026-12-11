@@ -55,6 +55,7 @@
 	"command.agents.upgradeLegacy.title": "Atualizar Schema Legado de Agente Customizado",
 	"command.memory.manage.title": "Gerenciar Memória Local (/memory)",
 	"command.workspace.importExternal.title": "Importar Configuração Externa de Workspace para .tarot/",
+	"command.sdd.migrateExternalToTarot.title": "Migrar Artefatos SDD Externos para .tarot/",
 	"command.workspace.exportCompatible.title": "Exportar Configuração de Workspace .tarot/",
 	"command.doctor.title": "Doctor: Diagnosticar CLIs de Agentes Locais",
 	"command.specs.create.title": "Nova Spec",

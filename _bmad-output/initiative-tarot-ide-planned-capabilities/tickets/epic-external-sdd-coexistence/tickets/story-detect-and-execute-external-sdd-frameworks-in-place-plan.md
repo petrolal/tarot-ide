@@ -3,14 +3,14 @@ title: 'Detect and execute external SDD frameworks in place'
 type: feature
 ticket: 1
 created: '2026-12-11'
-status: draft
+status: done
 baseline_revision: 'ceaaefa22465a7e7a7ffbbe1d7c23e093270778e'
 route: full
 route_source: auto
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 context:
   - _bmad-output/ux-system-tarot-ide/DESIGN.md
@@ -67,10 +67,10 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `extensions/tarot-core/src/interop/sddAdapter.ts` -- Create pure-logic `SddWorkspaceAdapter` registry detecting `.tarot/`, `bmad`, `github-spec-kit`, `openspec`, `superpowers`, and `kiro`, resolving `.tarot/` precedence and enforcing `isTrusted && !safeMode` write checks -- Satisfies `E01-REQ-01`, `E01-REQ-02`, `E01-REQ-05`, `AD-3`, `AD-4`.
-- [ ] `extensions/tarot-core/src/specs/specService.ts` -- Integrate `SddWorkspaceAdapter` into `TarotSpecService.listSpecs` and expose `framework` metadata on `SpecInfo` while preserving `.tarot/specs/` precedence -- Connects pure adapter to existing spec service (`E01-REQ-01`–`E01-REQ-03`).
-- [ ] `extensions/tarot-core/src/views/tarotSidebarViews.ts` -- Update `SpecsTreeProvider` to watch external SDD paths, enforce `!vscode.workspace.isTrusted || isTarotSafeModeActive()`, and show the detected framework badge in description/tooltip -- Delivers in-place UI visibility (`E01-REQ-03`, `EXPERIENCE.md#key-flows`).
-- [ ] `extensions/tarot-core/src/test/sddAdapter.test.ts` -- Add `node --test` suite covering all I/O Matrix scenarios plus `fileWriteReviewGate` coverage on external SDD paths -- Proves `E01-REQ-01`–`E01-REQ-05` and `INV-1`–`INV-3`.
+- [x] `extensions/tarot-core/src/interop/sddAdapter.ts` -- Create pure-logic `SddWorkspaceAdapter` registry detecting `.tarot/`, `bmad`, `github-spec-kit`, `openspec`, `superpowers`, and `kiro`, resolving `.tarot/` precedence and enforcing `isTrusted && !safeMode` write checks -- Satisfies `E01-REQ-01`, `E01-REQ-02`, `E01-REQ-05`, `AD-3`, `AD-4`.
+- [x] `extensions/tarot-core/src/specs/specService.ts` -- Integrate `SddWorkspaceAdapter` into `TarotSpecService.listSpecs` and expose `framework` metadata on `SpecInfo` while preserving `.tarot/specs/` precedence -- Connects pure adapter to existing spec service (`E01-REQ-01`–`E01-REQ-03`).
+- [x] `extensions/tarot-core/src/views/tarotSidebarViews.ts` -- Update `SpecsTreeProvider` to watch external SDD paths, enforce `!vscode.workspace.isTrusted || isTarotSafeModeActive()`, and show the detected framework badge in description/tooltip -- Delivers in-place UI visibility (`E01-REQ-03`, `EXPERIENCE.md#key-flows`).
+- [x] `extensions/tarot-core/src/test/sddAdapter.test.ts` -- Add `node --test` suite covering all I/O Matrix scenarios plus `fileWriteReviewGate` coverage on external SDD paths -- Proves `E01-REQ-01`–`E01-REQ-05` and `INV-1`–`INV-3`.
 
 **Acceptance Criteria:**
 - E01-REQ-01: WHEN a trusted workspace opens, `SddWorkspaceAdapter` shall detect `.tarot/`, `BMAD`, `GitHub Spec Kit`, `OpenSpec`, `Superpowers`, and `Kiro` layouts.
@@ -84,6 +84,17 @@ context:
 ## Plan Change Log
 
 ## Review Triage Log
+
+### Pass 1 (Quick) — `high`: 1, `medium`: 2, `low`: 4, `false`: 0, `maybe-false`: 0
+| Finding | Verdict | Route | Evidence |
+|---|---|---|---|
+| Dangling symlink escape in `SddWorkspaceAdapter.guardWrite` / `resolveNearestExistingReal` (`sddAdapter.ts`) | `high` | `patch` | `fs.realpath` throws `ENOENT` on a dangling symlink so `resolveNearestExistingReal` resolves the parent inside workspace and `fs.writeFile` follows the symlink outside. |
+| Ancestor path misclassification in `detectSddFrameworkFromPath` (`sddAdapter.ts`) | `medium` | `patch` | Precedence-order `includes('/' + candidate + '/')` matches an ancestor dir (e.g. `/openspec/.../.kiro/specs/`) before the deeper framework dir. |
+| `getSpecRelDir` returns absolute path for non-tarot/non-kiro frameworks (`specService.ts`) | `medium` | `patch` | `spec.dirPath.replace(/\\/g, '/')` is absolute instead of workspace-relative for `bmad`, `github-spec-kit`, `openspec`, `superpowers`. |
+| `TarotSpecService.listSpecs` / `listSpecsWithPrecedence` omits `trusted` forwarding (`specService.ts`) | `low` | `patch` | `trusted` option is not exposed on `listSpecs` / `listSpecsWithPrecedence` so callers cannot forward `vscode.workspace.isTrusted`. |
+| `.tarot/` precedence notes discarded by callers (`tarotSidebarViews.ts`) | `low` | `patch` | `SpecsTreeProvider` calls `listSpecs` instead of `listSpecsWithPrecedence` and never surfaces `precedenceNotes`. |
+| `resolveSpecDirFromUriOrPick` ignores active external SDD editors (`specCommands.ts`) | `low` | `defer` | Pre-existing hardcoded `'/.tarot/specs/'` / `'/.kiro/specs/'` check in `specCommands.ts`, not touched by this diff. |
+| `SpecsTreeProvider` does not subscribe to Safe Mode changes (`tarotSidebarViews.ts`) | `low` | `defer` | Pre-existing `BaseTarotTreeProvider` only subscribes to `onDidGrantWorkspaceTrust`, not Safe Mode controller events. |
 
 ## Design Notes
 

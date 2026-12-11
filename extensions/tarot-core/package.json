@@ -1111,6 +1111,12 @@
         "icon": "$(folder-opened)"
       },
       {
+        "command": "tarot.sdd.migrateExternalToTarot",
+        "title": "%command.sdd.migrateExternalToTarot.title%",
+        "category": "Tarot IDE",
+        "icon": "$(folder-opened)"
+      },
+      {
         "command": "tarot.workspace.exportCompatible",
         "title": "%command.workspace.exportCompatible.title%",
         "category": "Tarot IDE",

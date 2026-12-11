@@ -6,11 +6,14 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { upgradeLegacyAgentJson } from '../agents/customAgentService';
+import { isPathInsideRoot } from '../checkpoints/pathGuard';
 import { parseHookFile } from '../hooks/hookTypes';
 import { parseMcpConfigJson } from '../mcp/mcpConfigService';
+import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { parseYamlLite } from '../permissions/yamlLite';
 import { validateWorkflow } from '../workflows/recipeValidator';
 import { WorkflowRecipe } from '../workflows/workflowTypes';
+import { SddFrameworkId, SddWorkspaceAdapter } from './sddAdapter';
 
 export interface WorkspaceMigrationReport {
 	readonly importedFiles: readonly string[];
@@ -24,6 +27,79 @@ export interface WorkspaceExportReport {
 	readonly exportedFiles: readonly string[];
 	readonly skippedExisting: readonly string[];
 	readonly warnings: readonly string[];
+}
+
+export interface MigrateExternalSddOptions {
+	readonly overwrite?: boolean;
+	readonly trusted?: boolean;
+	readonly safeMode?: boolean;
+	readonly frameworks?: readonly Exclude<SddFrameworkId, 'tarot'>[];
+}
+
+function buildMigrationSummaryMarkdown(
+	importedFiles: readonly string[],
+	skippedExisting: readonly string[],
+	warnings: readonly string[],
+	validationErrors: readonly string[],
+): string {
+	return [
+		'# Workspace Migration Report',
+		'',
+		`- **Imported**: ${importedFiles.length} file(s)`,
+		`- **Skipped (already existed in \`.tarot/\`)**: ${skippedExisting.length} file(s)`,
+		`- **Warnings**: ${warnings.length}`,
+		`- **Validation Errors**: ${validationErrors.length}`,
+		...(importedFiles.length > 0 ? ['', '## Imported Files', ...importedFiles.map(f => `- \`${f}\``)] : []),
+		...(warnings.length > 0 ? ['', '## Warnings', ...warnings.map(w => `- ${w}`)] : []),
+		...(validationErrors.length > 0 ? ['', '## Validation Errors', ...validationErrors.map(e => `- ${e}`)] : []),
+		'',
+	].join('\n');
+}
+
+function normalizeMigrationSlug(slug: string): string {
+	const normalized = slug
+		.trim()
+		.toLowerCase()
+		.replace(/[^a-z0-9-_]+/g, '-')
+		.replace(/^-+|-+$/g, '');
+	return normalized || 'external-spec';
+}
+
+function createSafeTarotWriter(
+	rootAbs: string,
+	rootReal: string,
+	overwrite: boolean,
+	importedFiles: string[],
+	skippedExisting: string[],
+	warnings: string[],
+): (targetPath: string, content: string) => Promise<boolean> {
+	return async (targetPath: string, content: string): Promise<boolean> => {
+		if (!isPathInsideRoot(targetPath, rootAbs)) {
+			warnings.push(`Skipped out-of-workspace path: ${targetPath}`);
+			return false;
+		}
+		if (!overwrite && await exists(targetPath)) {
+			skippedExisting.push(path.relative(rootAbs, targetPath).replace(/\\/g, '/'));
+			return false;
+		}
+		await fs.mkdir(path.dirname(targetPath), { recursive: true });
+		const parentReal = await fs.realpath(path.dirname(targetPath)).catch(() => undefined);
+		if (!parentReal || !isPathInsideRoot(parentReal, rootReal)) {
+			warnings.push(`Skipped out-of-workspace symlink target: ${targetPath}`);
+			return false;
+		}
+		const targetStat = await fs.lstat(targetPath).catch(() => undefined);
+		if (targetStat?.isSymbolicLink()) {
+			const targetReal = await fs.realpath(targetPath).catch(() => undefined);
+			if (!targetReal || !isPathInsideRoot(targetReal, rootReal)) {
+				warnings.push(`Skipped out-of-workspace symlink target: ${targetPath}`);
+				return false;
+			}
+		}
+		await fs.writeFile(targetPath, content, 'utf8');
+		importedFiles.push(path.relative(rootAbs, targetPath).replace(/\\/g, '/'));
+		return true;
+	};
 }
 
 async function exists(p: string): Promise<boolean> {
@@ -89,6 +165,7 @@ export async function importExternalWorkspaceToTarot(
 	const overwrite = options?.overwrite === true;
 	const sourceDirName = assertSafeDirName(options?.sourceDirName ?? '.kiro');
 	const rootAbs = path.resolve(workspaceRoot);
+	const rootReal = await fs.realpath(rootAbs).catch(() => rootAbs);
 	const sourceRoot = path.join(rootAbs, sourceDirName);
 	const tarotRoot = path.join(rootAbs, '.tarot');
 
@@ -97,20 +174,7 @@ export async function importExternalWorkspaceToTarot(
 	const warnings: string[] = [];
 	const validationErrors: string[] = [];
 
-	const writeSafe = async (targetPath: string, content: string): Promise<boolean> => {
-		if (!targetPath.startsWith(rootAbs + path.sep)) {
-			warnings.push(`Skipped out-of-workspace path: ${targetPath}`);
-			return false;
-		}
-		if (!overwrite && await exists(targetPath)) {
-			skippedExisting.push(path.relative(rootAbs, targetPath).replace(/\\/g, '/'));
-			return false;
-		}
-		await fs.mkdir(path.dirname(targetPath), { recursive: true });
-		await fs.writeFile(targetPath, content, 'utf8');
-		importedFiles.push(path.relative(rootAbs, targetPath).replace(/\\/g, '/'));
-		return true;
-	};
+	const writeSafe = createSafeTarotWriter(rootAbs, rootReal, overwrite, importedFiles, skippedExisting, warnings);
 
 	// 1. Copy & normalize known subdirectories
 	const subdirs = ['specs', 'steering', 'hooks', 'agents', 'skills', 'powers', 'workflows', 'settings'] as const;
@@ -230,18 +294,7 @@ export async function importExternalWorkspaceToTarot(
 		}
 	}
 
-	const summaryMarkdown = [
-		'# Workspace Migration Report',
-		'',
-		`- **Imported**: ${importedFiles.length} file(s)`,
-		`- **Skipped (already existed in \`.tarot/\`)**: ${skippedExisting.length} file(s)`,
-		`- **Warnings**: ${warnings.length}`,
-		`- **Validation Errors**: ${validationErrors.length}`,
-		...(importedFiles.length > 0 ? ['', '## Imported Files', ...importedFiles.map(f => `- \`${f}\``)] : []),
-		...(warnings.length > 0 ? ['', '## Warnings', ...warnings.map(w => `- ${w}`)] : []),
-		...(validationErrors.length > 0 ? ['', '## Validation Errors', ...validationErrors.map(e => `- ${e}`)] : []),
-		'',
-	].join('\n');
+	const summaryMarkdown = buildMigrationSummaryMarkdown(importedFiles, skippedExisting, warnings, validationErrors);
 
 	return {
 		importedFiles,
@@ -249,6 +302,111 @@ export async function importExternalWorkspaceToTarot(
 		warnings,
 		validationErrors,
 		summaryMarkdown,
+	};
+}
+
+/**
+ * E01-REQ-06 — Non-destructively migrates external SDD artifacts (`bmad`, `github-spec-kit`,
+ * `openspec`, `superpowers`, `kiro`) discovered by `SddWorkspaceAdapter` into `.tarot/specs/`.
+ * Blocked when `trusted === false` or Safe Mode is active (INV-1), never overwrites existing
+ * `.tarot/` files unless `overwrite: true` (INV-2), and never deletes source files (INV-3).
+ */
+export async function migrateExternalSddToTarot(
+	workspaceRoot: string,
+	options?: MigrateExternalSddOptions,
+): Promise<WorkspaceMigrationReport> {
+	const importedFiles: string[] = [];
+	const skippedExisting: string[] = [];
+	const warnings: string[] = [];
+	const validationErrors: string[] = [];
+
+	const safeMode = options?.safeMode ?? isTarotSafeModeActive();
+	if (options?.trusted === false) {
+		warnings.push('Migration blocked: workspace is untrusted.');
+		return {
+			importedFiles,
+			skippedExisting,
+			warnings,
+			validationErrors,
+			summaryMarkdown: buildMigrationSummaryMarkdown(importedFiles, skippedExisting, warnings, validationErrors),
+		};
+	}
+	if (safeMode) {
+		warnings.push('Migration blocked: Safe Mode is active.');
+		return {
+			importedFiles,
+			skippedExisting,
+			warnings,
+			validationErrors,
+			summaryMarkdown: buildMigrationSummaryMarkdown(importedFiles, skippedExisting, warnings, validationErrors),
+		};
+	}
+
+	const overwrite = options?.overwrite === true;
+	const rootAbs = path.resolve(workspaceRoot);
+	const rootReal = await fs.realpath(rootAbs).catch(() => rootAbs);
+	const tarotSpecsRoot = path.join(rootAbs, '.tarot', 'specs');
+	const writeSafe = createSafeTarotWriter(rootAbs, rootReal, overwrite, importedFiles, skippedExisting, warnings);
+
+	const adapter = new SddWorkspaceAdapter();
+	const discovery = await adapter.discover(rootAbs, {
+		trusted: true,
+		safeMode: false,
+		includeExternal: true,
+		includeKiro: true,
+	});
+
+	const allowedFrameworks = options?.frameworks ? new Set<SddFrameworkId>(options.frameworks) : undefined;
+	const externalFrameworks = discovery.frameworks.filter(
+		fw => fw.id !== 'tarot' && (!allowedFrameworks || allowedFrameworks.has(fw.id)),
+	);
+
+	let foundArtifacts = 0;
+	const migratedTargets = new Set<string>();
+	for (const fw of externalFrameworks) {
+		for (const entry of fw.artifacts) {
+			foundArtifacts++;
+			const targetSlug = normalizeMigrationSlug(entry.slug);
+			const targetSpecDir = path.join(tarotSpecsRoot, targetSlug);
+			if (!isPathInsideRoot(targetSpecDir, tarotSpecsRoot)) {
+				warnings.push(`Skipped invalid target spec directory for "${entry.slug}".`);
+				continue;
+			}
+
+			for (const fileName of entry.files) {
+				const targetRelKey = `${targetSlug}/${fileName}`;
+				if (migratedTargets.has(targetRelKey)) {
+					warnings.push(`Skipped "${targetRelKey}" from ${fw.id}: already migrated from a higher-precedence framework.`);
+					continue;
+				}
+				const srcFile = path.join(entry.dirPath, fileName);
+				const realSrc = await fs.realpath(srcFile).catch(() => undefined);
+				if (!realSrc || !isPathInsideRoot(realSrc, rootReal)) {
+					warnings.push(`Skipped out-of-workspace symlink or path: ${srcFile}`);
+					continue;
+				}
+				const rawContent = await fs.readFile(realSrc, 'utf8');
+				const finalContent = entry.framework === 'kiro' && fileName.toLowerCase().endsWith('.md')
+					? rewriteExternalPointersToTarot(rawContent, '.kiro')
+					: rawContent;
+				const written = await writeSafe(path.join(targetSpecDir, fileName), finalContent);
+				if (written) {
+					migratedTargets.add(targetRelKey);
+				}
+			}
+		}
+	}
+
+	if (foundArtifacts === 0) {
+		warnings.push('No external SDD artifacts found to migrate.');
+	}
+
+	return {
+		importedFiles,
+		skippedExisting,
+		warnings,
+		validationErrors,
+		summaryMarkdown: buildMigrationSummaryMarkdown(importedFiles, skippedExisting, warnings, validationErrors),
 	};
 }
 

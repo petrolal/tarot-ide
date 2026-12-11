@@ -8,7 +8,8 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, it } from 'node:test';
-import { exportTarotWorkspace, importExternalWorkspaceToTarot } from '../interop/workspaceMigration';
+import { SddWorkspaceAdapter } from '../interop/sddAdapter';
+import { exportTarotWorkspace, importExternalWorkspaceToTarot, migrateExternalSddToTarot } from '../interop/workspaceMigration';
 
 describe('KI-12 & KI-13 — Bidirectional workspace migration (.kiro <-> .tarot)', () => {
 	it('imports external workspace artifacts into .tarot/, normalizes legacy hooks/agents, rewrites pointers, merges ignore rules, and skips existing files', async () => {
@@ -102,6 +103,166 @@ describe('KI-12 & KI-13 — Bidirectional workspace migration (.kiro <-> .tarot)
 
 			const exportedAgent = JSON.parse(await fs.readFile(path.join(tmp, '.kiro', 'agents', 'reviewer.json'), 'utf8')) as { resources: string[] };
 			assert.deepEqual(exportedAgent.resources, ['file://.kiro/specs/checkout/design.md']);
+		} finally {
+			await fs.rm(tmp, { recursive: true, force: true });
+		}
+	});
+});
+
+describe('E01-REQ-06 — Non-destructive external SDD migration into .tarot/specs/', () => {
+	it('migrates all 5 external SDD frameworks non-destructively into .tarot/specs/ and preserves source files', async () => {
+		const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-e01-mig-all-'));
+		try {
+			await fs.mkdir(path.join(tmp, '_bmad-output', 'bmad-epic'), { recursive: true });
+			await fs.mkdir(path.join(tmp, '.specify', 'spec-kit-auth'), { recursive: true });
+			await fs.mkdir(path.join(tmp, 'openspec', 'changes', 'add-oauth'), { recursive: true });
+			await fs.mkdir(path.join(tmp, 'docs', 'plans', 'super-plan'), { recursive: true });
+			await fs.mkdir(path.join(tmp, '.kiro', 'specs', 'kiro-checkout'), { recursive: true });
+
+			await fs.writeFile(path.join(tmp, '_bmad-output', 'bmad-epic', 'requirements.md'), '# BMAD Req\n', 'utf8');
+			await fs.writeFile(path.join(tmp, '.specify', 'spec-kit-auth', 'spec.md'), '# SpecKit Auth\n', 'utf8');
+			await fs.writeFile(path.join(tmp, 'openspec', 'changes', 'add-oauth', 'tasks.md'), '- [ ] 1. Wire OAuth\n', 'utf8');
+			await fs.writeFile(path.join(tmp, 'docs', 'plans', 'super-plan', 'design.md'), '# Super Design\n', 'utf8');
+			await fs.writeFile(
+				path.join(tmp, '.kiro', 'specs', 'kiro-checkout', 'requirements.md'),
+				'See #[[file:.kiro/specs/kiro-checkout/design.md]]\n',
+				'utf8',
+			);
+
+			const report = await migrateExternalSddToTarot(tmp, { trusted: true, safeMode: false });
+			assert.equal(report.validationErrors.length, 0);
+			assert.ok(report.importedFiles.includes('.tarot/specs/bmad-epic/requirements.md'));
+			assert.ok(report.importedFiles.includes('.tarot/specs/spec-kit-auth/spec.md'));
+			assert.ok(report.importedFiles.includes('.tarot/specs/changes-add-oauth/tasks.md'));
+			assert.ok(report.importedFiles.includes('.tarot/specs/super-plan/design.md'));
+			assert.ok(report.importedFiles.includes('.tarot/specs/kiro-checkout/requirements.md'));
+
+			// Pointer rewritten for .kiro markdown
+			const migratedKiroReq = await fs.readFile(path.join(tmp, '.tarot', 'specs', 'kiro-checkout', 'requirements.md'), 'utf8');
+			assert.match(migratedKiroReq, /#\[\[file:\.tarot\/specs\/kiro-checkout\/design\.md\]\]/);
+
+			// Original external files preserved
+			assert.equal(await fs.readFile(path.join(tmp, '_bmad-output', 'bmad-epic', 'requirements.md'), 'utf8'), '# BMAD Req\n');
+			assert.equal(await fs.readFile(path.join(tmp, 'openspec', 'changes', 'add-oauth', 'tasks.md'), 'utf8'), '- [ ] 1. Wire OAuth\n');
+
+			// Round-trip: SddWorkspaceAdapter sees .tarot entries taking precedence
+			const discovery = await new SddWorkspaceAdapter().discover(tmp, { trusted: true, safeMode: false });
+			const tarotSlugs = new Set(discovery.entries.filter(e => e.framework === 'tarot').map(e => e.slug));
+			assert.ok(tarotSlugs.has('bmad-epic'));
+			assert.ok(tarotSlugs.has('spec-kit-auth'));
+			assert.ok(tarotSlugs.has('changes-add-oauth'));
+			assert.ok(tarotSlugs.has('super-plan'));
+			assert.ok(tarotSlugs.has('kiro-checkout'));
+		} finally {
+			await fs.rm(tmp, { recursive: true, force: true });
+		}
+	});
+
+	it('skips existing .tarot/specs/ files when overwrite is false and overwrites when overwrite is true', async () => {
+		const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-e01-mig-skip-'));
+		try {
+			await fs.mkdir(path.join(tmp, '.tarot', 'specs', 'auth'), { recursive: true });
+			await fs.mkdir(path.join(tmp, '.specify', 'auth'), { recursive: true });
+			await fs.writeFile(path.join(tmp, '.tarot', 'specs', 'auth', 'spec.md'), 'Tarot wins', 'utf8');
+			await fs.writeFile(path.join(tmp, '.specify', 'auth', 'spec.md'), 'External spec', 'utf8');
+
+			const skippedReport = await migrateExternalSddToTarot(tmp, { trusted: true, safeMode: false, overwrite: false });
+			assert.deepEqual(skippedReport.importedFiles, []);
+			assert.ok(skippedReport.skippedExisting.includes('.tarot/specs/auth/spec.md'));
+			assert.equal(await fs.readFile(path.join(tmp, '.tarot', 'specs', 'auth', 'spec.md'), 'utf8'), 'Tarot wins');
+
+			const overwriteReport = await migrateExternalSddToTarot(tmp, { trusted: true, safeMode: false, overwrite: true });
+			assert.ok(overwriteReport.importedFiles.includes('.tarot/specs/auth/spec.md'));
+			assert.equal(await fs.readFile(path.join(tmp, '.tarot', 'specs', 'auth', 'spec.md'), 'utf8'), 'External spec');
+		} finally {
+			await fs.rm(tmp, { recursive: true, force: true });
+		}
+	});
+
+	it('returns empty importedFiles with warning when no external SDD artifacts exist', async () => {
+		const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-e01-mig-empty-'));
+		try {
+			const report = await migrateExternalSddToTarot(tmp, { trusted: true, safeMode: false });
+			assert.deepEqual(report.importedFiles, []);
+			assert.ok(report.warnings.some(w => /no external sdd/i.test(w)));
+		} finally {
+			await fs.rm(tmp, { recursive: true, force: true });
+		}
+	});
+
+	it('blocks migration in untrusted workspaces or Safe Mode without writing files (INV-1)', async () => {
+		const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-e01-mig-inv1-'));
+		try {
+			await fs.mkdir(path.join(tmp, 'openspec', 'auth'), { recursive: true });
+			await fs.writeFile(path.join(tmp, 'openspec', 'auth', 'tasks.md'), '- [ ] 1. Task\n', 'utf8');
+
+			const untrustedReport = await migrateExternalSddToTarot(tmp, { trusted: false, safeMode: false });
+			assert.deepEqual(untrustedReport.importedFiles, []);
+			assert.ok(untrustedReport.warnings.some(w => /untrusted/i.test(w)));
+
+			const safeModeReport = await migrateExternalSddToTarot(tmp, { trusted: true, safeMode: true });
+			assert.deepEqual(safeModeReport.importedFiles, []);
+			assert.ok(safeModeReport.warnings.some(w => /safe mode/i.test(w)));
+
+			await assert.rejects(() => fs.access(path.join(tmp, '.tarot', 'specs', 'auth', 'tasks.md')));
+		} finally {
+			await fs.rm(tmp, { recursive: true, force: true });
+		}
+	});
+
+	it('skips symlinked external artifacts that escape the workspace root (pathGuard)', async () => {
+		const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-e01-mig-sym-'));
+		const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-e01-outside-'));
+		try {
+			await fs.mkdir(path.join(tmp, 'openspec', 'leak'), { recursive: true });
+			const outsideFile = path.join(outsideDir, 'secret.md');
+			await fs.writeFile(outsideFile, 'top-secret', 'utf8');
+			await fs.symlink(outsideFile, path.join(tmp, 'openspec', 'leak', 'secret.md'));
+
+			const report = await migrateExternalSddToTarot(tmp, { trusted: true, safeMode: false });
+			assert.deepEqual(report.importedFiles, []);
+			await assert.rejects(() => fs.access(path.join(tmp, '.tarot', 'specs', 'leak', 'secret.md')));
+		} finally {
+			await fs.rm(tmp, { recursive: true, force: true });
+			await fs.rm(outsideDir, { recursive: true, force: true });
+		}
+	});
+
+	it('rejects writing when targetPath is a symlink escaping the workspace root', async () => {
+		const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-e01-mig-tsym-'));
+		const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-e01-outside-t-'));
+		try {
+			await fs.mkdir(path.join(tmp, 'openspec', 'auth'), { recursive: true });
+			await fs.writeFile(path.join(tmp, 'openspec', 'auth', 'tasks.md'), '- [ ] 1. Task\n', 'utf8');
+
+			const outsideTarget = path.join(outsideDir, 'pwned.md');
+			await fs.writeFile(outsideTarget, 'original-outside', 'utf8');
+			await fs.mkdir(path.join(tmp, '.tarot', 'specs', 'auth'), { recursive: true });
+			await fs.symlink(outsideTarget, path.join(tmp, '.tarot', 'specs', 'auth', 'tasks.md'));
+
+			const report = await migrateExternalSddToTarot(tmp, { trusted: true, safeMode: false, overwrite: true });
+			assert.deepEqual(report.importedFiles, []);
+			assert.ok(report.warnings.some(w => /symlink target/i.test(w)));
+			assert.equal(await fs.readFile(outsideTarget, 'utf8'), 'original-outside');
+		} finally {
+			await fs.rm(tmp, { recursive: true, force: true });
+			await fs.rm(outsideDir, { recursive: true, force: true });
+		}
+	});
+
+	it('deduplicates colliding slug/file across external frameworks by precedence even when overwrite is true', async () => {
+		const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-e01-mig-col-'));
+		try {
+			await fs.mkdir(path.join(tmp, '_bmad-output', 'shared-auth'), { recursive: true });
+			await fs.mkdir(path.join(tmp, 'openspec', 'shared-auth'), { recursive: true });
+			await fs.writeFile(path.join(tmp, '_bmad-output', 'shared-auth', 'tasks.md'), 'BMAD wins', 'utf8');
+			await fs.writeFile(path.join(tmp, 'openspec', 'shared-auth', 'tasks.md'), 'OpenSpec loses', 'utf8');
+
+			const report = await migrateExternalSddToTarot(tmp, { trusted: true, safeMode: false, overwrite: true });
+			assert.deepEqual(report.importedFiles, ['.tarot/specs/shared-auth/tasks.md']);
+			assert.deepEqual(report.skippedExisting, []);
+			assert.ok(report.warnings.some(w => /already migrated from a higher-precedence framework/i.test(w)));
+			assert.equal(await fs.readFile(path.join(tmp, '.tarot', 'specs', 'shared-auth', 'tasks.md'), 'utf8'), 'BMAD wins');
 		} finally {
 			await fs.rm(tmp, { recursive: true, force: true });
 		}
