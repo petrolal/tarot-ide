@@ -5,6 +5,7 @@
 
 .tarot-spec-stepper {
 	position: absolute;
+	top: 0;
 	left: 0;
 	right: 0;
 	height: 44px;
@@ -14,6 +15,7 @@
 	padding: 0 18px;
 	box-sizing: border-box;
 	background: var(--vscode-editor-background);
+	border-bottom: 1px solid var(--vscode-editorWidget-border, rgba(255, 255, 255, 0.08));
 	z-index: 4;
 	user-select: none;
 	overflow: hidden;

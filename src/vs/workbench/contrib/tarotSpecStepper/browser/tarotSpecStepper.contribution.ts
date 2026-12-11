@@ -192,9 +192,6 @@ class TarotSpecStepperContribution extends Disposable implements IEditorContribu
 					afterLineNumber: 0,
 					heightInPx: STEPPER_HEIGHT_PX,
 					domNode: $('div'),
-					onDomNodeTop: top => {
-						this.overlayDomNode.style.top = `${top}px`;
-					},
 				});
 			});
 		}
