@@ -53,6 +53,7 @@ Developers opening a trusted repository with an existing external SDD framework 
 - **E01-REQ-04 — Gated agent writes:** IF an agent initiates a write to an external SDD artifact, THEN `fileWriteReviewGate` shall require approval and record a checkpoint.
 - **E01-REQ-05 — Untrusted workspace protection:** IF Workspace Trust is missing or Safe Mode is active, THEN `SddWorkspaceAdapter` shall block all external SDD writes.
 - **E01-REQ-06 (OKR-1) — Secondary `.tarot/` migration:** WHEN a user invokes migration from an external SDD framework, `workspaceMigration` shall convert artifacts into `.tarot/` without data loss.
+- **E01-REQ-07 — External skill discovery:** WHEN a trusted workspace opens, `TarotSkillsService` shall discover skills from `.agents/skills/` and `.claude/skills/` with `.tarot/skills/` precedence.
 
 ## Story Coverage Matrix
 
@@ -60,6 +61,7 @@ Developers opening a trusted repository with an existing external SDD framework 
 | --- | --- | --- | --- | --- |
 | **S1** | External SDD detection, `.tarot/` precedence, and gated in-place editing/execution | E01-REQ-01, E01-REQ-02, E01-REQ-03, E01-REQ-04, E01-REQ-05 | INV-1, INV-2, INV-3 | OKR-1 |
 | **S2** | Optional non-destructive migration of external SDD artifacts into `.tarot/` | E01-REQ-06 | INV-1, INV-2, INV-3 | OKR-1 |
+| **S3** | Discover external Agent Skills from `.agents/skills/` and `.claude/skills/` | E01-REQ-07 | INV-1, INV-3 | OKR-1 |
 
 ## Done when
 

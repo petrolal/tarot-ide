@@ -88,4 +88,34 @@ describe('skillsService', () => {
 			await fs.rm(tmp, { recursive: true, force: true });
 		}
 	});
+
+	it('E01-REQ-07: discovers .agents/skills/ and .claude/skills/ in trusted workspaces with .tarot/skills/ precedence', async () => {
+		const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-ext-skills-'));
+		try {
+			await fs.mkdir(path.join(tmp, '.agents', 'skills', 'bmad-plan'), { recursive: true });
+			await fs.writeFile(path.join(tmp, '.agents', 'skills', 'bmad-plan', 'SKILL.md'), '---\nname: BMad Plan\ndescription: Agent skill\n---\nBody', 'utf8');
+
+			await fs.mkdir(path.join(tmp, '.claude', 'skills', 'claude-lint'), { recursive: true });
+			await fs.writeFile(path.join(tmp, '.claude', 'skills', 'claude-lint', 'SKILL.md'), '---\nname: Claude Lint\ndescription: Claude skill\n---\nBody', 'utf8');
+
+			await fs.mkdir(path.join(tmp, '.agents', 'skills', 'shared-skill'), { recursive: true });
+			await fs.writeFile(path.join(tmp, '.agents', 'skills', 'shared-skill', 'SKILL.md'), '---\nname: External Shared\n---\nExt', 'utf8');
+
+			await fs.mkdir(path.join(tmp, '.tarot', 'skills', 'shared-skill'), { recursive: true });
+			await fs.writeFile(path.join(tmp, '.tarot', 'skills', 'shared-skill', 'SKILL.md'), '---\nname: Tarot Shared\n---\nTarot', 'utf8');
+
+			const service = new TarotSkillsService();
+			const untrusted = await service.discover(tmp, false);
+			assert.equal(untrusted.some(s => s.id === 'bmad-plan'), false);
+			assert.equal(untrusted.some(s => s.id === 'claude-lint'), false);
+
+			const discovered = await service.discover(tmp, true);
+			assert.ok(discovered.some(s => s.id === 'bmad-plan' && s.scope === 'workspace'));
+			assert.ok(discovered.some(s => s.id === 'claude-lint' && s.scope === 'workspace'));
+			const shared = discovered.find(s => s.id === 'shared-skill');
+			assert.equal(shared?.name, 'Tarot Shared');
+		} finally {
+			await fs.rm(tmp, { recursive: true, force: true });
+		}
+	});
 });

@@ -173,21 +173,29 @@ export class TarotSkillsService {
 		return path.join(workspaceRoot, '.kiro', 'skills');
 	}
 
+	getWorkspaceExternalSkillsDirs(workspaceRoot: string): readonly string[] {
+		return [
+			path.join(workspaceRoot, '.claude', 'skills'),
+			path.join(workspaceRoot, '.agents', 'skills'),
+		];
+	}
+
 	/**
-	 * `trusted` is mandatory (TD-16, AGENTS.md §2d): workspace skills under `.tarot/skills/`
-	 * and `.kiro/skills/` are skipped unless `trusted === true`, even if a caller passes a
-	 * non-undefined `workspaceRoot`.
+	 * `trusted` is mandatory (TD-16, AGENTS.md §2d): workspace skills under `.tarot/skills/`,
+	 * `.kiro/skills/`, `.agents/skills/`, and `.claude/skills/` are skipped unless `trusted === true`,
+	 * even if a caller passes a non-undefined `workspaceRoot`.
 	 */
 	async discover(
 		workspaceRoot: string | undefined,
 		trusted: boolean,
 		extraPowerSkills?: readonly SkillDefinition[],
-		options?: { readonly includeKiro?: boolean },
+		options?: { readonly includeKiro?: boolean; readonly includeExternal?: boolean },
 	): Promise<SkillDefinition[]> {
 		if (isTarotSafeModeActive()) {
 			return [];
 		}
 		const includeKiro = options?.includeKiro ?? isKiroInteropEnabled();
+		const includeExternal = options?.includeExternal ?? isKiroInteropEnabled();
 		const byId = new Map<string, SkillDefinition>();
 
 		// 1. Global: ~/.kiro/skills (if enabled) < ~/.tarot/skills
@@ -203,11 +211,18 @@ export class TarotSkillsService {
 		for (const s of extraPowerSkills ?? []) {
 			byId.set(s.id.toLowerCase(), s);
 		}
-		// 3. Workspace: .kiro/skills (if enabled) < .tarot/skills (wins over global/power)
+		// 3. Workspace: .kiro/skills < .claude/skills & .agents/skills < .tarot/skills (wins over all)
 		if (workspaceRoot && trusted) {
 			if (includeKiro) {
 				for (const s of await this.readSkillsDir(this.getWorkspaceKiroSkillsDir(workspaceRoot), 'workspace')) {
 					byId.set(s.id.toLowerCase(), s);
+				}
+			}
+			if (includeExternal) {
+				for (const extDir of this.getWorkspaceExternalSkillsDirs(workspaceRoot)) {
+					for (const s of await this.readSkillsDir(extDir, 'workspace')) {
+						byId.set(s.id.toLowerCase(), s);
+					}
 				}
 			}
 			for (const s of await this.readSkillsDir(this.getWorkspaceSkillsDir(workspaceRoot), 'workspace')) {
