@@ -9,4 +9,4 @@
 
 - [x] 2.1 Verify `node build/next/index.ts transpile` exits 0
 - [x] 2.2 Verify `pnpm run typecheck-client` exits 0
-- [ ] 2.3 Confirm non-spec files remain unaffected and archive change after final review
+- [x] 2.3 Confirm non-spec files remain unaffected and archive change after final review

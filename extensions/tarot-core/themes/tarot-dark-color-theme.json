@@ -169,7 +169,33 @@
 		"gitDecoration.modifiedResourceForeground": "#E5C07B",
 		"gitDecoration.deletedResourceForeground": "#F87171",
 		"gitDecoration.untrackedResourceForeground": "#86D9A5",
-		"gitDecoration.ignoredResourceForeground": "#5C5770"
+		"gitDecoration.ignoredResourceForeground": "#5C5770",
+
+		"textCodeBlock.background": "#1E1B2B",
+		"textPreformat.foreground": "#E6E2F0",
+		"textPreformat.background": "#1E1B2B",
+		"textBlockQuote.background": "#181622",
+		"textBlockQuote.border": "#8B5CF6",
+		"textSeparator.foreground": "#FFFFFF14",
+
+		"notebook.editorBackground": "#12111A",
+		"notebook.cellEditorBackground": "#16141E",
+		"notebook.outputContainerBackgroundColor": "#100F17",
+		"notebook.outputContainerBorderColor": "#FFFFFF10",
+		"notebook.cellBorderColor": "#FFFFFF14",
+		"notebook.focusedCellBorder": "#8B5CF6",
+		"notebook.focusedEditorBorder": "#8B5CF688",
+		"notebook.inactiveFocusedCellBorder": "#8B5CF644",
+		"notebook.selectedCellBackground": "#6D28D91F",
+		"notebook.selectedCellBorder": "#8B5CF655",
+		"notebook.cellHoverBackground": "#FFFFFF06",
+		"notebook.cellInsertionIndicator": "#D4AF37",
+		"notebook.cellStatusBarItemHoverBackground": "#FFFFFF14",
+		"notebook.cellToolbarSeparator": "#FFFFFF14",
+		"notebook.symbolHighlightBackground": "#D4AF3722",
+		"notebookStatusSuccessIcon.foreground": "#4FD1C5",
+		"notebookStatusRunningIcon.foreground": "#D4AF37",
+		"notebookStatusErrorIcon.foreground": "#F87171"
 	},
 	"tokenColors": [
 		{
