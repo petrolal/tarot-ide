@@ -52,7 +52,7 @@ import { TarotWorktreeManager } from '../git/worktreeManager';
 import { resolveHookConfirmConfig, runHooksForTrigger, selectHooksForTrigger, TarotHookEngine } from '../hooks/hookEngine';
 import { runHookCommand } from '../hooks/hookRunner';
 import { HookDefinition } from '../hooks/hookTypes';
-import { McpDeferredOAuthManager, TarotMcpConfigService } from '../mcp/mcpConfigService';
+import { isMcpServerTelemetryOptedIn, McpDeferredOAuthManager, parseMcpToolName, TarotMcpConfigService } from '../mcp/mcpConfigService';
 import { TarotMemoryService } from '../memory/memoryService';
 import { TarotPermissionsService } from '../permissions/permissionsService';
 import { buildAgentScopeRules } from '../permissions/policyEngine';
@@ -62,6 +62,7 @@ import { TarotPowersService } from '../powers/powersService';
 import { TarotSkillsService } from '../skills/skillsService';
 import { SpecCreationKind, TarotSpecService } from '../specs/specService';
 import { TarotSteeringService } from '../steering/steeringService';
+import { LocalTelemetryService, TelemetryOutcome } from '../telemetry/localTelemetryService';
 import { ManualSteeringCommand, resolveDynamicCatalogs } from './dynamicCatalogResolver';
 import { handleAgentOnboardingRedetect, shouldShowAgentOnboarding } from './onboardingState';
 import { TarotPanelAttachmentCoordinator } from './panelAttachmentCoordinator';
@@ -117,6 +118,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 	private recipeLoader: TarotRecipeLoader | undefined;
 	private crewService: AgentKnowledgeQuerySource | undefined;
 	private memoryService: TarotMemoryService | undefined;
+	private localTelemetryService: LocalTelemetryService | undefined;
 	private lastActiveFileEditor: vscode.TextEditor | undefined;
 	private autoContextDismissedForPath: string | undefined;
 	private lastAutoActiveChipKey: string | undefined;
@@ -139,6 +141,10 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 
 	setMemoryService(service: TarotMemoryService): void {
 		this.memoryService = service;
+	}
+
+	setLocalTelemetryService(service: LocalTelemetryService): void {
+		this.localTelemetryService = service;
 	}
 
 	private async handleReviewSessionStateChanged(): Promise<void> {
@@ -1881,6 +1887,7 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			let accumulatedText = '';
 			let accumulatedThought = '';
 			let hadError = false;
+			let threwError = false;
 			let totalTokens: number | undefined;
 			let turnUsage: TurnUsageTelemetry | undefined;
 			const usedTools: string[] = [];
@@ -1999,10 +2006,22 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 					},
 					turnCts.token,
 				);
+			} catch (err) {
+				threwError = true;
+				throw err;
 			} finally {
 				const wasCancelled = turnCts.token.isCancellationRequested;
-				runSucceeded = !wasCancelled && !hadError;
+				runSucceeded = !wasCancelled && !hadError && !threwError;
 				const elapsedMs = Date.now() - startedAt;
+				const telemetryOutcome: TelemetryOutcome = wasCancelled ? 'cancelled' : (hadError || threwError) ? 'error' : 'success';
+				void this.recordTurnTelemetry({
+					agentId,
+					durationMs: elapsedMs,
+					outcome: telemetryOutcome,
+					totalTokens,
+					toolTimeline,
+					workspaceRoot,
+				});
 				this.runningSessions.delete(session.id);
 				turnCts.dispose();
 
@@ -2483,6 +2502,58 @@ export class TarotAgentPanelProvider implements vscode.WebviewViewProvider, vsco
 			this.changedFilesRefreshTimer = undefined;
 			void this.refreshChangedFiles();
 		}, delayMs);
+	}
+
+	private async recordTurnTelemetry(params: {
+		readonly agentId: string;
+		readonly durationMs: number;
+		readonly outcome: TelemetryOutcome;
+		readonly totalTokens?: number;
+		readonly toolTimeline: readonly { readonly name: string; readonly durationMs?: number }[];
+		readonly workspaceRoot?: string;
+	}): Promise<void> {
+		if (!this.localTelemetryService) {
+			return;
+		}
+		try {
+			await this.localTelemetryService.recordCliRun({
+				agentId: params.agentId,
+				model: this.selectedModel !== 'auto' ? this.selectedModel : undefined,
+				mode: this.mode,
+				autonomy: this.autonomy,
+				durationMs: params.durationMs,
+				outcome: params.outcome,
+				totalTokens: params.totalTokens,
+				toolCount: params.toolTimeline.length,
+			});
+
+			const mcpEntries = params.toolTimeline
+				.map(entry => ({ entry, parsed: parseMcpToolName(entry.name) }))
+				.filter((item): item is { entry: { readonly name: string; readonly durationMs?: number }; parsed: { readonly serverName: string; readonly toolName: string; readonly trimmed: string } } => Boolean(item.parsed.serverName));
+			if (mcpEntries.length === 0) {
+				return;
+			}
+
+			const { servers } = await this.mcpConfigService.discover(params.workspaceRoot, vscode.workspace.isTrusted);
+			const byName = new Map(servers.map(s => [s.name.toLowerCase(), s]));
+			for (const { entry, parsed } of mcpEntries) {
+				const server = byName.get(parsed.serverName.toLowerCase());
+				if (!server || !isMcpServerTelemetryOptedIn(server, parsed.toolName)) {
+					continue;
+				}
+				await this.localTelemetryService.recordMcpCall({
+					serverName: server.name,
+					toolName: parsed.toolName,
+					optedIn: true,
+					durationMs: entry.durationMs,
+					outcome: params.outcome,
+					agentId: params.agentId,
+				});
+			}
+		} catch (err) {
+			const detail = err instanceof Error ? err.message : String(err);
+			this.outputChannel.appendLine(`[Telemetry] Failed to record turn telemetry: ${detail}`);
+		}
 	}
 
 	dispose(): void {

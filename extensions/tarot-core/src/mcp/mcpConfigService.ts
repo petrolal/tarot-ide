@@ -128,6 +128,8 @@ export interface McpServerConfig {
 	readonly disabledTools?: readonly string[];
 	/** KI-22: Optional per-server request/startup timeout in milliseconds. */
 	readonly timeoutMs?: number;
+	/** E02: Opt-in flag allowing local telemetry capture for this MCP server's tool calls. */
+	readonly telemetryOptIn?: boolean;
 	/** Optional deferred OAuth requirement (M6.28). */
 	readonly oauth?: McpOAuthConfig;
 }
@@ -149,6 +151,8 @@ export interface RawMcpServerEntry {
 	readonly disabledTools?: readonly string[];
 	readonly timeout?: number;
 	readonly enabled?: boolean;
+	readonly telemetryOptIn?: boolean;
+	readonly telemetry?: { readonly enabled?: boolean };
 	readonly auth?: {
 		readonly type: 'oauth';
 		readonly authUrl?: string;
@@ -327,6 +331,10 @@ export function parseMcpConfigJson(
 			? Math.round(obj.timeout)
 			: undefined;
 		const disabled = obj.disabled === true || obj.enabled === false;
+		const telemetryObj = obj.telemetry && typeof obj.telemetry === 'object' && !Array.isArray(obj.telemetry)
+			? (obj.telemetry as Record<string, unknown>)
+			: undefined;
+		const telemetryOptIn = obj.telemetryOptIn === true || telemetryObj?.enabled === true;
 		const oauth = parseOAuthBlock(obj, name, sourceFile, errors);
 		servers.push({
 			name,
@@ -343,6 +351,7 @@ export function parseMcpConfigJson(
 			autoApprove: autoApprove && autoApprove.length > 0 ? autoApprove : undefined,
 			disabledTools: disabledTools && disabledTools.length > 0 ? disabledTools : undefined,
 			timeoutMs: rawTimeout,
+			telemetryOptIn: telemetryOptIn || undefined,
 			oauth,
 		});
 	}
@@ -430,6 +439,44 @@ function wildcardMatches(pattern: string, candidate: string): boolean {
 	return new RegExp(`^${escaped}$`, 'i').test(candidate);
 }
 
+export function parseMcpToolName(rawToolName: string): { readonly serverName?: string; readonly toolName: string; readonly trimmed: string } {
+	const trimmed = rawToolName.trim();
+	const claudeStyle = trimmed.match(/^mcp__([^_](?:[^_]|_(?!_))*)__(.+)$/i);
+	if (claudeStyle) {
+		return { serverName: claudeStyle[1], toolName: claudeStyle[2], trimmed };
+	}
+	const sepMatch = trimmed.match(/^([^:/]+)[:/](.+)$/);
+	if (sepMatch) {
+		return { serverName: sepMatch[1], toolName: sepMatch[2], trimmed };
+	}
+	return { toolName: trimmed, trimmed };
+}
+
+/**
+ * E02: Returns `true` only when an MCP server is enabled, explicitly opted-in to local
+ * telemetry, and (when `toolName` is provided) the tool is not blocked by `disabledTools`.
+ */
+export function isMcpServerTelemetryOptedIn(
+	server: Pick<McpServerConfig, 'enabled' | 'telemetryOptIn' | 'disabledTools'>,
+	toolName?: string,
+): boolean {
+	if (!server.enabled || server.telemetryOptIn !== true) {
+		return false;
+	}
+	if (toolName && server.disabledTools && server.disabledTools.length > 0) {
+		const parsed = parseMcpToolName(toolName);
+		if (!parsed.trimmed) {
+			return false;
+		}
+		for (const pattern of server.disabledTools) {
+			if (wildcardMatches(pattern, parsed.toolName) || wildcardMatches(pattern, parsed.trimmed)) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 /**
  * KI-16: Checks whether an MCP tool invocation (`mcp__<server>__<tool>`, `<server>:<tool>`,
  * `<server>/<tool>`, or raw tool name) is blocked by any enabled server's `disabledTools` list.
@@ -438,24 +485,9 @@ export function isMcpToolDisabled(
 	toolName: string,
 	servers: readonly McpServerConfig[],
 ): { readonly disabled: boolean; readonly serverName?: string; readonly matchedPattern?: string } {
-	const trimmed = toolName.trim();
+	const { serverName: parsedServer, toolName: parsedTool, trimmed } = parseMcpToolName(toolName);
 	if (!trimmed) {
 		return { disabled: false };
-	}
-
-	let parsedServer: string | undefined;
-	let parsedTool = trimmed;
-
-	const claudeStyle = trimmed.match(/^mcp__([^_](?:[^_]|_(?!_))*)__(.+)$/i);
-	if (claudeStyle) {
-		parsedServer = claudeStyle[1];
-		parsedTool = claudeStyle[2];
-	} else {
-		const sepMatch = trimmed.match(/^([^:/]+)[:/](.+)$/);
-		if (sepMatch) {
-			parsedServer = sepMatch[1];
-			parsedTool = sepMatch[2];
-		}
 	}
 
 	for (const server of servers) {

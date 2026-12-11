@@ -104,6 +104,7 @@ import { TarotSpecService } from './specs/specService';
 import { SpecTaskCodeLensProvider } from './specs/taskCodeLensProvider';
 import { SpecTaskDecorator } from './specs/taskDecorations';
 import { SteeringInclusion, TarotSteeringService } from './steering/steeringService';
+import { LocalTelemetryService } from './telemetry/localTelemetryService';
 import { TarotAgentPanelProvider } from './views/agentPanelView';
 import { CrewAutomationTreeProvider } from './views/crewAutomationView';
 import {
@@ -141,6 +142,7 @@ import { TarotWorkflowRunStore } from './workflows/runStore';
 import { TarotWorkflowEngine } from './workflows/workflowEngine';
 
 let outputChannel: vscode.OutputChannel | undefined;
+let activeLocalTelemetryService: LocalTelemetryService | undefined;
 
 async function ensureWorkspaceFolder(): Promise<string | undefined> {
 	const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -242,6 +244,14 @@ const tarotFimCompletionProvider: vscode.InlineCompletionItemProvider = {
 export function activate(context: vscode.ExtensionContext): void {
 	outputChannel = vscode.window.createOutputChannel('Tarot IDE');
 	outputChannel.appendLine('Tarot Core extension activated.');
+
+	const localTelemetryService = new LocalTelemetryService({
+		onWarn: msg => outputChannel?.appendLine(msg),
+	});
+	activeLocalTelemetryService = localTelemetryService;
+	void localTelemetryService.enforceRetention().catch(err => {
+		outputChannel?.appendLine(`[Telemetry] Retention check failed: ${err instanceof Error ? err.message : String(err)}`);
+	});
 
 	// M6.33: Safe Mode controller — boots active on `TAROT_SAFE_MODE=1` or `tarot.safeMode: true`,
 	// disabling AGENTS.md/Steering, Hooks, MCP, Skills, Powers, and Custom Agents until explicit confirmation.
@@ -448,6 +458,7 @@ export function activate(context: vscode.ExtensionContext): void {
 		outputChannel,
 		mcpOAuthManager,
 	);
+	agentPanelProvider.setLocalTelemetryService(localTelemetryService);
 
 	const sessionsProvider = new SessionsTreeProvider(
 		sessionStore,
@@ -2803,6 +2814,9 @@ export function activate(context: vscode.ExtensionContext): void {
 	}
 }
 
-export function deactivate(): void {
+export function deactivate(): Promise<void> | undefined {
+	const service = activeLocalTelemetryService;
+	activeLocalTelemetryService = undefined;
 	outputChannel = undefined;
+	return service?.enforceRetention().then(() => undefined, () => undefined);
 }
