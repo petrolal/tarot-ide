@@ -12,7 +12,8 @@
 | Plataforma | Alvo | Observação |
 | :--- | :---: | :--- |
 | Linux x64 (`.deb`/`.rpm`) | **Stable** | Único alvo com Release Gate completo |
-| Windows x64 / macOS arm64 (zip) | **Preview** | Sem assinatura; sem gate de smoke |
+| Windows x64 (zip) | **Preview** | Sem assinatura; smoke-tested em CI (`smoke-test-win32-x64`) |
+| macOS arm64 | **Não suportado em CI** | Runner `macos-14` indisponível nesta conta GitHub Actions |
 
 **Regra de release**: só se tageia `vX.Y.0` (Stable) com **G1–G6 ✅** e **nenhum bug P0/P1 aberto**. Antes disso, tags são `vX.Y.0-beta.N`.
 
@@ -91,5 +92,5 @@ Executar **com** cada CLI real e **sem** nenhum CLI instalado antes da tag `v1.0
 | ID | Título | Prioridade | Escopo / Referência | Status |
 | :--- | :--- | :---: | :--- | :--- |
 | **POST-01** | Sincronização periódica com novas tags do `microsoft/vscode` | P2 | Sincronizado para `Code - OSS 1.150.0` seguindo [`docs/UPSTREAM_SYNC.md`](./UPSTREAM_SYNC.md) | ✅ Concluído |
-| **POST-02** | Promoção Windows x64 / macOS arm64 (*Preview* → *Stable*) | P3 | Jobs `smoke-test-win32-x64`/`smoke-test-darwin-arm64` e assinatura opt-in (`WINDOWS_PFX_BASE64`, `APPLE_CERTIFICATE_BASE64`, `APPLE_SIGNING_IDENTITY`) prontos em `.github/workflows/tarot-release.yml`; falta configurar secrets de certificado + 1ª execução verde em CI | 🚧 Em andamento |
+| **POST-02** | Promoção Windows x64 (*Preview* → *Stable*) | P3 | Job `smoke-test-win32-x64` e assinatura opt-in (`WINDOWS_PFX_BASE64`, `WINDOWS_PFX_PASSWORD`) prontos em `.github/workflows/tarot-release.yml`; macOS removido por falta de suporte ao runner `macos-14` nesta conta | 🚧 Em andamento |
 | **POST-03** | Pacotes de tradução (`l10n/bundle.l10n.pt-br.json`) para UI Chrome | P3 | Extração a partir de `vscode.l10n.t()` + `package.nls.json` (`1.167` chaves + `222` chaves NLS) | ✅ Concluído |

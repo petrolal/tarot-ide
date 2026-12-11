@@ -227,97 +227,11 @@ jobs:
           & $cmd --user-data-dir="$userData" --version
           if ($LASTEXITCODE -ne 0) { throw "tarot.cmd --version exited with $LASTEXITCODE" }
 
-  build-darwin-arm64:
-    # Preview until APPLE_CERTIFICATE_BASE64 / APPLE_SIGNING_IDENTITY secrets
-    # are configured; smoke-tested in CI below.
-    name: macOS arm64 (Portable ZIP)
-    runs-on: macos-14
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: '.nvmrc'
-          cache: 'pnpm'
-      - env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm install --frozen-lockfile
-      - name: Build macOS arm64
-        env:
-          NODE_OPTIONS: --max-old-space-size=8192
-        run: pnpm exec gulp vscode-darwin-arm64-min
-      - name: Sign & notarize macOS app (opt-in when Apple signing secrets are configured)
-        id: sign
-        env:
-          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-        run: |
-          set -euo pipefail
-          if [ -z "$APPLE_CERTIFICATE_BASE64" ] || [ -z "$APPLE_SIGNING_IDENTITY" ]; then
-            echo "Apple signing secrets not set; packaging unsigned Preview ZIP."
-            echo "archive=tarot-ide-darwin-arm64-PREVIEW.zip" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          KEYCHAIN_PATH="$RUNNER_TEMP/tarot-signing.keychain-db"
-          CERT_PATH="$RUNNER_TEMP/tarot-cert.p12"
-          KEYCHAIN_PASS="$(openssl rand -hex 16)"
-          echo "$APPLE_CERTIFICATE_BASE64" | base64 --decode > "$CERT_PATH"
-          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
-          security import "$CERT_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-          security list-keychain -d user -s "$KEYCHAIN_PATH"
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
-          APP_PATH="../VSCode-darwin-arm64/Tarot IDE.app"
-          codesign --deep --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$APP_PATH"
-          codesign --verify --deep --strict "$APP_PATH"
-          if [ -n "$APPLE_ID" ] && [ -n "$APPLE_TEAM_ID" ] && [ -n "$APPLE_APP_PASSWORD" ]; then
-            ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$RUNNER_TEMP/notarize.zip"
-            xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
-            xcrun stapler staple "$APP_PATH"
-            rm -f "$RUNNER_TEMP/notarize.zip"
-          fi
-          rm -f "$CERT_PATH"
-          echo "archive=tarot-ide-darwin-arm64.zip" >> "$GITHUB_OUTPUT"
-      - name: Archive macOS arm64
-        run: ditto -c -k --sequesterRsrc --keepParent "../VSCode-darwin-arm64/Tarot IDE.app" "${{ steps.sign.outputs.archive }}"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tarot-ide-darwin-arm64
-          if-no-files-found: error
-          path: ${{ steps.sign.outputs.archive }}
-
-  smoke-test-darwin-arm64:
-    name: Smoke test macOS arm64 (Portable ZIP)
-    needs: build-darwin-arm64
-    runs-on: macos-14
-    steps:
-      - name: Download macOS arm64 archive
-        uses: actions/download-artifact@v4
-        with:
-          name: tarot-ide-darwin-arm64
-          path: dist
-
-      - name: Extract and launch smoke check (no AI CLIs configured)
-        run: |
-          set -euo pipefail
-          ZIP_FILE="$(find dist -name '*.zip' -print -quit)"
-          test -n "$ZIP_FILE"
-          mkdir -p smoke-darwin
-          ditto -x -k "$ZIP_FILE" smoke-darwin
-          BIN="smoke-darwin/Tarot IDE.app/Contents/Resources/app/bin/tarot"
-          test -x "$BIN"
-          "$BIN" --user-data-dir=/tmp/tarot-smoke-darwin-userdata --version
-
   release:
     name: Publish GitHub Release
     permissions:
       contents: write
-    needs: [build-linux-x64, smoke-test-linux-deb, build-win32-x64, smoke-test-win32-x64, build-darwin-arm64, smoke-test-darwin-arm64]
+    needs: [build-linux-x64, smoke-test-linux-deb, build-win32-x64, smoke-test-win32-x64]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -346,10 +260,7 @@ jobs:
               (with no AI CLIs present), confirms it launches, then
               uninstalls and reinstalls cleanly before this release is
               published.
-            - **Windows x64 — Preview.** Unsigned portable ZIP; no install or
-              launch smoke gate.
-            - **macOS arm64 — Preview.** Unsigned portable ZIP; no install or
-              launch smoke gate.
+            - **Windows x64 — Preview.** Portable ZIP smoke-tested in CI (`smoke-test-win32-x64`); unsigned unless `WINDOWS_PFX_*` secrets are configured.
 
             Verify any downloaded artifact against `SHA256SUMS` in this
             release, e.g. `sha256sum --ignore-missing -c SHA256SUMS`.
@@ -358,5 +269,4 @@ jobs:
             release-artifacts/tarot-ide-linux-x64/**/*.deb
             release-artifacts/tarot-ide-linux-x64/**/*.rpm
             release-artifacts/tarot-ide-win32-x64/*.zip
-            release-artifacts/tarot-ide-darwin-arm64/*.zip
             release-artifacts/SHA256SUMS
