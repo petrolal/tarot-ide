@@ -22,6 +22,7 @@
 | **Claude Code** | `claude` | `2.1.329` | `--permission-mode default/acceptEdits/plan/auto`, `--permission-prompts none`, `--effort`, `--output-format stream-json`, `--disallowedTools`, `--permission-prompt-tool` (MCP local em *Supervised*) |
 | **OpenAI Codex** | `codex` | `0.174.0` | `exec --json --skip-git-repo-check`, `--sandbox workspace-write`, `--approve-for-me`, `--config model_reasoning_effort=`, `--model` |
 | **Antigravity** | `agy` | `1.5.13` | `--mode plan/accept-edits/auto`, `--settings`, `--dangerously-skip-permissions`, `--print=`, `models`, `--effort`, `--output-format stream-json` |
+| **Hermes Agent** | `hermes` | `0.23.5` | `chat --oneshot -Q --format stream-json`, `-m`, `--reasoning`, `--safe-mode`/`--yolo`, `-q` |
 | **ACP** (`opencode`, `kiro-cli`, custom) | `opencode` / custom | `1.19.6` | JSON-RPC 2.0 `initialize` (`protocolVersion: 1`, `loadSession`, `image`), `session/{load,new,prompt,request_permission}`, `mcpServers`; opcional `_kiro.dev/{metadata,commands/*}` |
 | **CLI Headless** | `bin/tarot-cli.mts` | — | `workflow/spec/policy` sem UI (`ask = deny`, exige `--trust`); exit codes: `0` OK, `1` RUNTIME, `2` USAGE, `3` PERMISSION_DENIED, `4` PAUSED, `5` UNTRUSTED |
 

@@ -850,7 +850,8 @@
             "auto",
             "claude",
             "agy",
-            "codex"
+            "codex",
+            "hermes"
           ],
           "description": "%config.agents.default.description%"
         },
@@ -871,6 +872,12 @@
           "default": "",
           "scope": "machine",
           "description": "%config.agents.paths.codex.description%"
+        },
+        "tarot.agents.paths.hermes": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "%config.agents.paths.hermes.description%"
         },
         "tarot.agents.timeoutMs": {
           "type": "number",

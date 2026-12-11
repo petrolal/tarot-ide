@@ -11,6 +11,7 @@ export interface TarotAgentPathsConfig {
 	readonly claude: string;
 	readonly codex: string;
 	readonly agy: string;
+	readonly hermes: string;
 }
 
 export type DefaultSpecWorkflow = 'ask' | 'spec' | 'plan' | 'bugfix' | 'quick-spec';
@@ -53,6 +54,7 @@ export function getTarotConfig(): TarotConfig {
 			claude: (rawPaths.claude ?? '').trim(),
 			codex: (rawPaths.codex ?? '').trim(),
 			agy: (rawPaths.agy ?? '').trim(),
+			hermes: (rawPaths.hermes ?? '').trim(),
 		},
 		timeoutMs: Math.max(10_000, cfg.get<number>('agents.timeoutMs', 300_000)),
 		customAgents: Array.isArray(rawCustom) ? rawCustom.filter(c => Boolean(c && c.id && c.binary)) : [],

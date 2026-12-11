@@ -14,6 +14,7 @@ const KNOWN_MINIMUM_VERSIONS: Readonly<Partial<Record<AgentId, string>>> = {
 	claude: '2.1.329',
 	agy: '1.5.13',
 	codex: '0.174.0',
+	hermes: '0.23.5',
 	opencode: '1.19.6',
 };
 

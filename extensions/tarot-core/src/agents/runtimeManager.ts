@@ -10,6 +10,7 @@ import { AgyAdapter } from './adapters/agyAdapter';
 import { ClaudeCodeAdapter } from './adapters/claudeAdapter';
 import { CodexAdapter } from './adapters/codexAdapter';
 import { CustomCliAdapter } from './adapters/customAdapter';
+import { HermesAdapter } from './adapters/hermesAdapter';
 import { ACP_AGENT_CATALOG } from './agentCatalog';
 import { PermissionDecisionSource } from './permissionBridge';
 import { AgentAdapter, AgentId, AgentModelOption, AgentStatus } from './types';
@@ -64,6 +65,7 @@ export class AgentRuntimeManager implements vscode.Disposable {
 			new ClaudeCodeAdapter(() => getTarotConfig().agentPaths.claude, this.claudePermissionsService),
 			new AgyAdapter(() => getTarotConfig().agentPaths.agy),
 			new CodexAdapter(() => getTarotConfig().agentPaths.codex),
+			new HermesAdapter(() => getTarotConfig().agentPaths.hermes),
 		];
 		for (const adapter of builtIns) {
 			this.adapters.set(adapter.id, adapter);

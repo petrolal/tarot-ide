@@ -186,6 +186,7 @@
 	"config.agents.paths.claude.description": "Caminho de executável customizado opcional para o Claude Code CLI ('claude').",
 	"config.agents.paths.agy.description": "Caminho de executável customizado opcional para o Antigravity CLI ('agy').",
 	"config.agents.paths.codex.description": "Caminho de executável customizado opcional para o OpenAI Codex CLI ('codex').",
+	"config.agents.paths.hermes.description": "Caminho de executável customizado opcional para o Hermes Agent CLI ('hermes').",
 	"config.agents.timeoutMs.description": "Tempo máximo de execução em milissegundos para uma única execução de agente local.",
 	"config.agents.custom.description": "CLIs de agentes locais customizados adicionais para expor no Tarot IDE.",
 	"config.autocomplete.enabled.description": "Habilitar Autocomplete com Tab em ghost-text (opt-in, Fill-in-the-Middle 100% local; desabilitado por padrão).",

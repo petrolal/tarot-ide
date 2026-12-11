@@ -5,7 +5,7 @@
 
 import type * as vscode from 'vscode';
 
-export type BuiltInAgentId = 'claude' | 'codex' | 'agy';
+export type BuiltInAgentId = 'claude' | 'codex' | 'agy' | 'hermes';
 export type AgentId = BuiltInAgentId | (string & {});
 export type AgentMode = 'vibe' | 'spec' | 'plan';
 /**
