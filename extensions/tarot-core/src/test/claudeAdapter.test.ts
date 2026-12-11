@@ -59,8 +59,11 @@ describe('agents.adapters.ClaudeCodeAdapter (TD-42 contract tests)', () => {
 				// so only the structural flags (not the exact prompt text) are checked here.
 				const argv = scenario.readCapturedArgv();
 				assert.equal(argv[0], '-p');
+				assert.equal(argv[1], '--output-format');
 				assert.equal(argv[argv.indexOf('--output-format') + 1], 'stream-json');
 				assert.ok(argv.includes('--verbose'));
+				assert.ok(!argv.includes('say hi'), 'prompt should be delivered via stdin, not argv');
+				assert.ok(scenario.readCapturedStdin().includes('say hi'));
 				for (const flag of expectedTail) {
 					assert.ok(argv.includes(flag), `expected ${flag} in argv for ${JSON.stringify(overrides)}: ${JSON.stringify(argv)}`);
 				}
@@ -183,6 +186,30 @@ describe('agents.adapters.ClaudeCodeAdapter (TD-42 contract tests)', () => {
 			assert.equal(events[0].type, 'error');
 			assert.equal(events[1].type, 'done');
 		});
+	});
+
+	it('delivers prompts exceeding 131,072 bytes via stdin without E2BIG', async () => {
+		const largePrompt = 'x'.repeat(140_000);
+		const scenario = setupFakeCliScenario({
+			stdoutLines: [
+				JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'ok' }] } }),
+			],
+			exitCode: 0,
+		});
+		try {
+			const adapter = new ClaudeCodeAdapter(() => FAKE_CLI_PATH);
+			const events: AgentEvent[] = [];
+			await adapter.run(baseRequest({ prompt: largePrompt }), e => events.push(e), makeTestCancellationToken().token);
+
+			const argv = scenario.readCapturedArgv();
+			assert.equal(argv[0], '-p');
+			assert.ok(!argv.includes(largePrompt), 'large prompt must not appear in argv');
+			assert.equal(scenario.readCapturedStdin(), largePrompt);
+			assert.ok(!events.some(e => e.type === 'error'));
+			assert.ok(events.some(e => e.type === 'text' && e.content === 'ok'));
+		} finally {
+			scenario.cleanup();
+		}
 	});
 
 	it('TAROT_REAL_CLI=1: the real "claude --help" still documents every flag this adapter emits', async t => {

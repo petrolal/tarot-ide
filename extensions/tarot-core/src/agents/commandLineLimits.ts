@@ -15,6 +15,12 @@
  */
 const WINDOWS_COMMAND_LINE_LIMIT = 30_000;
 const POSIX_COMMAND_LINE_LIMIT = 400_000;
+/**
+ * Linux `MAX_ARG_STRLEN` caps any single `execve` argv element at 128 KiB (131,072 bytes including
+ * the trailing NUL). Keep a conservative UTF-8 byte ceiling per argument on POSIX so adapters
+ * that still pass prompts via argv fail fast with an actionable message instead of `spawn E2BIG`.
+ */
+const POSIX_SINGLE_ARG_BYTES_LIMIT = 120_000;
 
 export interface CommandLineCheck {
 	readonly ok: boolean;
@@ -30,5 +36,16 @@ export function checkCommandLineLength(
 	const limit = platform === 'win32' ? WINDOWS_COMMAND_LINE_LIMIT : POSIX_COMMAND_LINE_LIMIT;
 	// +1 per argument for the separating space (or NUL, on POSIX argv) the OS itself adds.
 	const totalChars = binaryPath.length + args.reduce((sum, arg) => sum + arg.length + 1, 0);
-	return { ok: totalChars <= limit, totalChars, limit };
+	if (totalChars > limit) {
+		return { ok: false, totalChars, limit };
+	}
+	if (platform !== 'win32') {
+		for (const arg of args) {
+			const argBytes = Buffer.byteLength(arg, 'utf8');
+			if (argBytes > POSIX_SINGLE_ARG_BYTES_LIMIT) {
+				return { ok: false, totalChars: argBytes, limit: POSIX_SINGLE_ARG_BYTES_LIMIT };
+			}
+		}
+	}
+	return { ok: true, totalChars, limit };
 }

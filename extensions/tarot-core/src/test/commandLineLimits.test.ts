@@ -25,4 +25,21 @@ describe('commandLineLimits.checkCommandLineLength', () => {
 		assert.equal(check.ok, false);
 		assert.ok(check.totalChars > check.limit);
 	});
+
+	it('flags a single POSIX argument exceeding 120,000 UTF-8 bytes to prevent E2BIG', () => {
+		const args = ['--print=' + 'a'.repeat(130_000)];
+		const check = checkCommandLineLength('/usr/bin/agy', args, 'linux');
+		assert.equal(check.ok, false);
+		assert.equal(check.limit, 120_000);
+		assert.ok(check.totalChars > check.limit);
+	});
+
+	it('measures single-argument ceiling in UTF-8 bytes for multibyte characters on POSIX', () => {
+		// 70,000 'é' characters = 70,000 UTF-16 code units, but 140,000 UTF-8 bytes (> 120,000).
+		const args = ['--print=' + 'é'.repeat(70_000)];
+		const check = checkCommandLineLength('/usr/bin/agy', args, 'linux');
+		assert.equal(check.ok, false);
+		assert.equal(check.limit, 120_000);
+		assert.ok(check.totalChars > check.limit);
+	});
 });

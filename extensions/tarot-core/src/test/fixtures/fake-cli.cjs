@@ -17,6 +17,7 @@ if (argvFile) {
 	fs.writeFileSync(argvFile, JSON.stringify(process.argv.slice(2)), 'utf8');
 }
 
+const stdinFile = process.env.TAROT_FAKE_CLI_STDIN_FILE;
 const stdoutLines = JSON.parse(process.env.TAROT_FAKE_CLI_STDOUT || '[]');
 const stderrLines = JSON.parse(process.env.TAROT_FAKE_CLI_STDERR || '[]');
 const exitCode = Number(process.env.TAROT_FAKE_CLI_EXIT_CODE || '0');
@@ -32,8 +33,21 @@ function emitAndExit() {
 	process.exit(exitCode);
 }
 
-if (delayMs > 0) {
-	setTimeout(emitAndExit, delayMs);
+function scheduleExit() {
+	if (delayMs > 0) {
+		setTimeout(emitAndExit, delayMs);
+	} else {
+		emitAndExit();
+	}
+}
+
+if (stdinFile) {
+	const chunks = [];
+	process.stdin.on('data', chunk => chunks.push(chunk));
+	process.stdin.on('end', () => {
+		fs.writeFileSync(stdinFile, Buffer.concat(chunks));
+		scheduleExit();
+	});
 } else {
-	emitAndExit();
+	scheduleExit();
 }

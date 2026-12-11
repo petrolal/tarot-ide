@@ -81,7 +81,7 @@ export class CodexAdapter implements AgentAdapter {
 			const codexEffort = request.effort === 'max' ? 'xhigh' : request.effort;
 			args.push('--config', `model_reasoning_effort=${codexEffort}`);
 		}
-		args.push(prompt);
+		args.push('-');
 		let emittedText = false;
 		const stderrLines: string[] = [];
 
@@ -92,6 +92,7 @@ export class CodexAdapter implements AgentAdapter {
 				cwd: request.cwd,
 				timeoutMs: request.timeoutMs,
 				token,
+				stdinText: prompt,
 				onStdoutLine: line => {
 					const trimmed = line.trim();
 					if (!trimmed) {

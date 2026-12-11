@@ -56,7 +56,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
 		}
 
 		const prompt = buildEffectivePrompt(request);
-		const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose'];
+		const args = ['-p', '--output-format', 'stream-json', '--verbose'];
 		if (request.model && request.model !== 'auto') {
 			args.push('--model', request.model);
 		}
@@ -128,6 +128,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
 				cwd: request.cwd,
 				timeoutMs: request.timeoutMs,
 				token,
+				stdinText: prompt,
 				onStdoutLine: line => {
 					const trimmed = line.trim();
 					if (!trimmed) {

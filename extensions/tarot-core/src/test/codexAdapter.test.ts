@@ -24,14 +24,16 @@ function baseRequest(overrides: Partial<AgentRunRequest> = {}): AgentRunRequest 
 }
 
 describe('agents.adapters.CodexAdapter (TD-42 contract tests)', () => {
-	it('always passes exec --json --skip-git-repo-check with the prompt as the last arg', async () => {
+	it('always passes exec --json --skip-git-repo-check with "-" as the last arg and delivers prompt via stdin', async () => {
 		const scenario = setupFakeCliScenario();
 		try {
 			const adapter = new CodexAdapter(() => FAKE_CLI_PATH);
 			await adapter.run(baseRequest(), () => { }, makeTestCancellationToken().token);
 			const argv = scenario.readCapturedArgv();
 			assert.deepEqual(argv.slice(0, 3), ['exec', '--json', '--skip-git-repo-check']);
-			assert.equal(argv[argv.length - 1], 'say hi');
+			assert.equal(argv[argv.length - 1], '-');
+			assert.ok(!argv.includes('say hi'), 'prompt should be delivered via stdin, not argv');
+			assert.equal(scenario.readCapturedStdin(), 'say hi');
 		} finally {
 			scenario.cleanup();
 		}
@@ -117,6 +119,30 @@ describe('agents.adapters.CodexAdapter (TD-42 contract tests)', () => {
 			assert.equal(events[0].type, 'error');
 			assert.equal(events[1].type, 'done');
 		});
+	});
+
+	it('delivers prompts exceeding 131,072 bytes via stdin without E2BIG', async () => {
+		const largePrompt = 'x'.repeat(140_000);
+		const scenario = setupFakeCliScenario({
+			stdoutLines: [
+				JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'ok' } }),
+			],
+			exitCode: 0,
+		});
+		try {
+			const adapter = new CodexAdapter(() => FAKE_CLI_PATH);
+			const events: AgentEvent[] = [];
+			await adapter.run(baseRequest({ prompt: largePrompt }), e => events.push(e), makeTestCancellationToken().token);
+
+			const argv = scenario.readCapturedArgv();
+			assert.equal(argv[argv.length - 1], '-');
+			assert.ok(!argv.includes(largePrompt), 'large prompt must not appear in argv');
+			assert.equal(scenario.readCapturedStdin(), largePrompt);
+			assert.ok(!events.some(e => e.type === 'error'));
+			assert.ok(events.some(e => e.type === 'text' && e.content === 'ok'));
+		} finally {
+			scenario.cleanup();
+		}
 	});
 
 	it('TAROT_REAL_CLI=1: the real "codex exec --help" still documents every flag this adapter emits', async t => {

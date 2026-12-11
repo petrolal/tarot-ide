@@ -16,6 +16,7 @@ export const FAKE_ACP_CLI_PATH = path.resolve(__dirname, '..', '..', 'src', 'tes
 
 const FAKE_CLI_ENV_KEYS = [
 	'TAROT_FAKE_CLI_ARGV_FILE',
+	'TAROT_FAKE_CLI_STDIN_FILE',
 	'TAROT_FAKE_CLI_STDOUT',
 	'TAROT_FAKE_CLI_STDERR',
 	'TAROT_FAKE_CLI_EXIT_CODE',
@@ -31,6 +32,7 @@ export interface FakeCliScenario {
 
 export interface FakeCliSession {
 	readCapturedArgv(): string[];
+	readCapturedStdin(): string;
 	cleanup(): void;
 }
 
@@ -41,10 +43,13 @@ export interface FakeCliSession {
  * whatever the env vars held before (so sequential tests in one process don't leak into each other).
  */
 export function setupFakeCliScenario(scenario: FakeCliScenario = {}): FakeCliSession {
-	const argvFile = path.join(os.tmpdir(), `tarot-fake-cli-argv-${process.pid}-${crypto.randomUUID()}.json`);
+	const id = `${process.pid}-${crypto.randomUUID()}`;
+	const argvFile = path.join(os.tmpdir(), `tarot-fake-cli-argv-${id}.json`);
+	const stdinFile = path.join(os.tmpdir(), `tarot-fake-cli-stdin-${id}.txt`);
 	const previous = new Map<string, string | undefined>(FAKE_CLI_ENV_KEYS.map(key => [key, process.env[key]]));
 
 	process.env.TAROT_FAKE_CLI_ARGV_FILE = argvFile;
+	process.env.TAROT_FAKE_CLI_STDIN_FILE = stdinFile;
 	process.env.TAROT_FAKE_CLI_STDOUT = JSON.stringify(scenario.stdoutLines ?? []);
 	process.env.TAROT_FAKE_CLI_STDERR = JSON.stringify(scenario.stderrLines ?? []);
 	process.env.TAROT_FAKE_CLI_EXIT_CODE = String(scenario.exitCode ?? 0);
@@ -52,6 +57,7 @@ export function setupFakeCliScenario(scenario: FakeCliScenario = {}): FakeCliSes
 
 	return {
 		readCapturedArgv: () => JSON.parse(fs.readFileSync(argvFile, 'utf8')) as string[],
+		readCapturedStdin: () => fs.readFileSync(stdinFile, 'utf8'),
 		cleanup: () => {
 			for (const [key, value] of previous) {
 				if (value === undefined) {
@@ -60,10 +66,12 @@ export function setupFakeCliScenario(scenario: FakeCliScenario = {}): FakeCliSes
 					process.env[key] = value;
 				}
 			}
-			try {
-				fs.unlinkSync(argvFile);
-			} catch {
-				// Best-effort: nothing to assert on temp-file cleanup.
+			for (const file of [argvFile, stdinFile]) {
+				try {
+					fs.unlinkSync(file);
+				} catch {
+					// Best-effort: nothing to assert on temp-file cleanup.
+				}
 			}
 		},
 	};
