@@ -6,12 +6,20 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { getWorkspaceKiroDir, isKiroInteropEnabled } from '../config/kiroInterop';
+import {
+	detectSddFrameworkFromPath,
+	getSddFrameworkDescriptor,
+	getSddFrameworkLabel,
+	SddFrameworkId,
+	SddPrecedenceNote,
+	SddWorkspaceAdapter,
+} from '../interop/sddAdapter';
 import { parseTasksMarkdown, SpecTask, SpecTaskSummary } from './taskParser';
 
 export type SpecCreationKind = 'feature-requirements-first' | 'feature-design-first' | 'bugfix' | 'quick-spec';
 export type SpecKind = 'feature' | 'bugfix';
 export type SpecPhase = 'requirements' | 'bugfix' | 'design' | 'tasks';
-export type SpecSource = 'tarot' | 'kiro';
+export type SpecSource = SddFrameworkId;
 export type SpecWorkflowType = 'requirements-first' | 'design-first';
 
 /**
@@ -52,8 +60,7 @@ export async function readKiroSpecConfig(specDir: string): Promise<KiroSpecConfi
 }
 
 export function detectSpecSourceFromPath(specDir: string): SpecSource {
-	const normalized = specDir.replace(/\\/g, '/');
-	return normalized.includes('/.kiro/specs/') || normalized.endsWith('/.kiro/specs') ? 'kiro' : 'tarot';
+	return detectSddFrameworkFromPath(specDir) ?? 'tarot';
 }
 
 export interface SpecStepperStep {
@@ -139,6 +146,8 @@ export interface SpecInfo {
 	readonly files: readonly string[];
 	readonly taskSummary: SpecTaskSummary;
 	readonly source?: SpecSource;
+	readonly framework?: SddFrameworkId;
+	readonly frameworkLabel?: string;
 	readonly specId?: string;
 	readonly workflowType?: SpecWorkflowType;
 }
@@ -150,15 +159,46 @@ export interface LoadedSpecContext {
 	readonly contextText: string;
 	readonly taskSummary: SpecTaskSummary;
 	readonly source?: SpecSource;
+	readonly framework?: SddFrameworkId;
+	readonly frameworkLabel?: string;
 	readonly specId?: string;
 	readonly workflowType?: SpecWorkflowType;
 }
 
-function getSpecRelDir(spec: Pick<LoadedSpecContext, 'slug' | 'source'>): string {
-	return `${spec.source === 'kiro' ? '.kiro' : '.tarot'}/specs/${spec.slug}`;
+function getSpecRelDir(spec: Pick<LoadedSpecContext, 'slug' | 'source' | 'dirPath'>): string {
+	if (spec.source === 'kiro') {
+		return `.kiro/specs/${spec.slug}`;
+	}
+	if (!spec.source || spec.source === 'tarot') {
+		return `.tarot/specs/${spec.slug}`;
+	}
+	const normalized = spec.dirPath.replace(/\\/g, '/');
+	const desc = getSddFrameworkDescriptor(spec.source);
+	let bestPos = -1;
+	for (const candidate of desc.rootCandidates) {
+		if (normalized === candidate || normalized.startsWith(`${candidate}/`)) {
+			return normalized;
+		}
+		const midIdx = normalized.lastIndexOf(`/${candidate}/`);
+		if (midIdx !== -1 && midIdx + 1 > bestPos) {
+			bestPos = midIdx + 1;
+		}
+		if (normalized.endsWith(`/${candidate}`)) {
+			const endPos = normalized.length - candidate.length;
+			if (endPos > bestPos) {
+				bestPos = endPos;
+			}
+		}
+	}
+	if (bestPos !== -1) {
+		return normalized.slice(bestPos);
+	}
+	return spec.slug;
 }
 
 export class TarotSpecService {
+	private readonly sddAdapter = new SddWorkspaceAdapter();
+
 	getSpecsRoot(workspaceRoot: string): string {
 		return path.join(workspaceRoot, '.tarot', 'specs');
 	}
@@ -167,64 +207,38 @@ export class TarotSpecService {
 		return path.join(getWorkspaceKiroDir(workspaceRoot), 'specs');
 	}
 
-	private async readSpecsFromRoot(root: string, source: SpecSource): Promise<SpecInfo[]> {
-		try {
-			const entries = await fs.readdir(root, { withFileTypes: true });
-			const dirs = entries.filter(e => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name));
-			const specs: SpecInfo[] = [];
-
-			for (const dir of dirs) {
-				const dirPath = path.join(root, dir.name);
-				const candidateFiles = ['requirements.md', 'bugfix.md', 'design.md', 'tasks.md'];
-				const existing: string[] = [];
-				let taskSummary: SpecTaskSummary = { total: 0, done: 0, tasks: [] };
-
-				for (const fileName of candidateFiles) {
-					const fullPath = path.join(dirPath, fileName);
-					try {
-						const content = await fs.readFile(fullPath, 'utf8');
-						existing.push(fileName);
-						if (fileName === 'tasks.md') {
-							taskSummary = parseTasksMarkdown(content);
-						}
-					} catch {
-						// File optional
-					}
-				}
-
-				const kiroConfig = await readKiroSpecConfig(dirPath);
-				const kind: SpecKind = kiroConfig?.specType ?? (existing.includes('bugfix.md') ? 'bugfix' : 'feature');
-				specs.push({
-					slug: dir.name,
-					dirPath,
-					kind,
-					files: existing,
-					taskSummary,
-					source,
-					specId: kiroConfig?.specId,
-					workflowType: kiroConfig?.workflowType,
-				});
-			}
-
-			return specs;
-		} catch {
-			return [];
-		}
+	async listSpecsWithPrecedence(
+		workspaceRoot: string,
+		options?: { readonly includeKiro?: boolean; readonly includeExternal?: boolean; readonly trusted?: boolean },
+	): Promise<{ readonly specs: SpecInfo[]; readonly precedenceNotes: readonly SddPrecedenceNote[] }> {
+		const includeKiro = options?.includeKiro ?? isKiroInteropEnabled();
+		const includeExternal = options?.includeExternal ?? true;
+		const discovery = await this.sddAdapter.discover(workspaceRoot, {
+			includeKiro,
+			includeExternal,
+			trusted: options?.trusted,
+		});
+		const specs: SpecInfo[] = discovery.entries.map(entry => ({
+			slug: entry.slug,
+			dirPath: entry.dirPath,
+			kind: entry.kind,
+			files: entry.files,
+			taskSummary: entry.taskSummary,
+			source: entry.framework,
+			framework: entry.framework,
+			frameworkLabel: entry.frameworkLabel,
+			specId: entry.specId,
+			workflowType: entry.workflowType,
+		}));
+		return { specs, precedenceNotes: discovery.precedenceNotes };
 	}
 
-	async listSpecs(workspaceRoot: string, options?: { readonly includeKiro?: boolean }): Promise<SpecInfo[]> {
-		const bySlug = new Map<string, SpecInfo>();
-		const includeKiro = options?.includeKiro ?? isKiroInteropEnabled();
-		if (includeKiro) {
-			for (const spec of await this.readSpecsFromRoot(this.getKiroSpecsRoot(workspaceRoot), 'kiro')) {
-				bySlug.set(spec.slug.toLowerCase(), spec);
-			}
-		}
-		// Precedence: `.tarot/specs/` always wins over `.kiro/specs/` on matching slug.
-		for (const spec of await this.readSpecsFromRoot(this.getSpecsRoot(workspaceRoot), 'tarot')) {
-			bySlug.set(spec.slug.toLowerCase(), spec);
-		}
-		return [...bySlug.values()].sort((a, b) => a.slug.localeCompare(b.slug));
+	async listSpecs(
+		workspaceRoot: string,
+		options?: { readonly includeKiro?: boolean; readonly includeExternal?: boolean; readonly trusted?: boolean },
+	): Promise<SpecInfo[]> {
+		const { specs } = await this.listSpecsWithPrecedence(workspaceRoot, options);
+		return specs;
 	}
 
 	async createSpec(
@@ -313,12 +327,29 @@ export class TarotSpecService {
 
 	async loadSpecContext(specDir: string): Promise<LoadedSpecContext> {
 		const slug = path.basename(specDir);
-		const files = ['requirements.md', 'bugfix.md', 'design.md', 'tasks.md'];
+		const primaryFiles = ['requirements.md', 'bugfix.md', 'design.md', 'tasks.md'];
+		const seen = new Set<string>();
+		const orderedFiles: string[] = [...primaryFiles];
+		for (const f of primaryFiles) {
+			seen.add(f);
+		}
+		try {
+			const dirEntries = await fs.readdir(specDir, { withFileTypes: true });
+			for (const entry of dirEntries.sort((a, b) => a.name.localeCompare(b.name))) {
+				if (entry.isFile() && /\.(md|markdown|ya?ml)$/i.test(entry.name) && !seen.has(entry.name)) {
+					seen.add(entry.name);
+					orderedFiles.push(entry.name);
+				}
+			}
+		} catch {
+			// Directory may not exist yet
+		}
+
 		const sections: string[] = [];
 		let kind: SpecKind = 'feature';
 		let taskSummary: SpecTaskSummary = { total: 0, done: 0, tasks: [] };
 
-		for (const fileName of files) {
+		for (const fileName of orderedFiles) {
 			const fullPath = path.join(specDir, fileName);
 			try {
 				const content = await fs.readFile(fullPath, 'utf8');
@@ -330,7 +361,7 @@ export class TarotSpecService {
 				}
 				sections.push(`## ${fileName}\n${content.trim()}`);
 			} catch {
-				// Optional
+				// Optional or unreadable
 			}
 		}
 
@@ -339,13 +370,16 @@ export class TarotSpecService {
 			kind = kiroConfig.specType;
 		}
 
+		const source = detectSpecSourceFromPath(specDir);
 		return {
 			slug,
 			dirPath: specDir,
 			kind,
 			contextText: sections.join('\n\n'),
 			taskSummary,
-			source: detectSpecSourceFromPath(specDir),
+			source,
+			framework: source,
+			frameworkLabel: getSddFrameworkLabel(source),
 			specId: kiroConfig?.specId,
 			workflowType: kiroConfig?.workflowType,
 		};

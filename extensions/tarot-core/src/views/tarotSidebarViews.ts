@@ -11,6 +11,8 @@ import { DiscoveredHookFile, TarotHookEngine } from '../hooks/hookEngine';
 import { HookDefinition } from '../hooks/hookTypes';
 import { McpCatalogDiscoveryResult, McpCatalogEntry, TarotMcpCatalogService } from '../mcp/mcpCatalogService';
 import { McpDeferredOAuthManager, McpServerConfig, TarotMcpConfigService } from '../mcp/mcpConfigService';
+import { getSddFrameworkLabel, getSddWatchGlobs } from '../interop/sddAdapter';
+import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { TarotSpecService } from '../specs/specService';
 import { SteeringDocument, TarotSteeringService } from '../steering/steeringService';
 
@@ -308,15 +310,15 @@ export class SpecsTreeProvider extends BaseTarotTreeProvider {
 		private readonly specService: TarotSpecService,
 		private readonly extensionUri: vscode.Uri,
 	) {
-		super(['**/{.tarot,.kiro}/specs/**']);
+		super(getSddWatchGlobs());
 	}
 
 	async getChildren(element?: SimpleTreeItem): Promise<SimpleTreeItem[]> {
 		if (element?.children) {
 			return element.children;
 		}
-		// Never load .tarot/specs/** content into the view until the workspace is trusted (AGENTS.md §2d).
-		if (!vscode.workspace.isTrusted) {
+		// Never load .tarot/specs/** or external SDD content into the view when untrusted or in Safe Mode (INV-1).
+		if (!vscode.workspace.isTrusted || isTarotSafeModeActive()) {
 			return [];
 		}
 		const root = getWorkspaceRoot();
@@ -324,7 +326,16 @@ export class SpecsTreeProvider extends BaseTarotTreeProvider {
 			return [];
 		}
 
-		const specs = await this.specService.listSpecs(root);
+		const { specs, precedenceNotes } = await this.specService.listSpecsWithPrecedence(root, {
+			trusted: vscode.workspace.isTrusted,
+		});
+		const notesBySlug = new Map<string, string[]>();
+		for (const note of precedenceNotes) {
+			const key = note.slug.toLowerCase();
+			const list = notesBySlug.get(key) ?? [];
+			list.push(note.message);
+			notesBySlug.set(key, list);
+		}
 		return specs.map(spec => {
 			const children = spec.files.map(fileName => {
 				const fullPath = path.join(spec.dirPath, fileName);
@@ -350,12 +361,25 @@ export class SpecsTreeProvider extends BaseTarotTreeProvider {
 			const progress = spec.taskSummary.total > 0
 				? vscode.l10n.t('{0}/{1} tasks', spec.taskSummary.done, spec.taskSummary.total)
 				: vscode.l10n.t('0 tasks');
-			item.description = `${spec.kind} · ${progress}`;
+			const frameworkId = spec.framework ?? spec.source;
+			const frameworkBadge = frameworkId && frameworkId !== 'tarot'
+				? (spec.frameworkLabel ?? getSddFrameworkLabel(frameworkId))
+				: undefined;
+			item.description = frameworkBadge
+				? `${frameworkBadge} · ${spec.kind} · ${progress}`
+				: `${spec.kind} · ${progress}`;
 			item.iconPath = arcanaIcon(
 				this.extensionUri,
 				spec.kind === 'bugfix' ? '16-the-tower.svg' : '05-the-hierophant.svg',
 			);
-			item.tooltip = `${vscode.l10n.t('Spec: {0}', spec.slug)}\n${vscode.l10n.t('Type: {0}', spec.kind)}\n${vscode.l10n.t('Progress: {0}', progress)}`;
+			const shadowingNotes = notesBySlug.get(spec.slug.toLowerCase()) ?? [];
+			item.tooltip = [
+				vscode.l10n.t('Spec: {0}', spec.slug),
+				...(frameworkBadge ? [vscode.l10n.t('Framework: {0}', frameworkBadge)] : []),
+				vscode.l10n.t('Type: {0}', spec.kind),
+				vscode.l10n.t('Progress: {0}', progress),
+				...shadowingNotes.map(n => vscode.l10n.t('Precedence: {0}', n)),
+			].join('\n');
 			return item;
 		});
 	}
