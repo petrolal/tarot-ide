@@ -61,6 +61,7 @@ jobs:
       - name: Build Linux x64 minified & installers (.deb / .rpm)
         env:
           NODE_OPTIONS: --max-old-space-size=8192
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           pnpm exec gulp vscode-linux-x64-min
           pnpm exec gulp vscode-linux-x64-prepare-deb
