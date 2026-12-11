@@ -267,11 +267,11 @@ function packageTask(platform: string, arch: string, sourceFolderName: string, d
 		}
 		const copilotRuntimePrebuilds = hasDefaultChatAgent
 			? gulp.src(getCopilotRuntimePrebuildFiles(platform, arch), { base: '.', dot: true, allowEmpty: true })
-			: es.readArray([]);
+			: undefined;
 		ensureOSProxyResolverPlatformPackage(platform, arch);
 		const osProxyResolverPlatformPackage = gulp.src(getOSProxyResolverPlatformFiles(platform, arch), { base: '.', dot: true, allowEmpty: true });
 		// `cleanedDeps` has already dropped dot files; keep those of the platform packages, such as SDK plugin manifests.
-		const deps = merge(cleanedDeps, copilotRuntimePrebuilds, osProxyResolverPlatformPackage)
+		const deps = merge(cleanedDeps, ...(copilotRuntimePrebuilds ? [copilotRuntimePrebuilds] : []), osProxyResolverPlatformPackage)
 			.pipe(filter(hasDefaultChatAgent ? getCopilotExcludeFilter(platform, arch) : ['**', '!**/@microsoft/copilot-sdk*/**', '!**/@github/copilot*/**'], { dot: true }))
 			.pipe(filter(getCopilotTgrepExcludeFilter(platform, arch), { dot: true }))
 			.pipe(filter(getRipgrepExcludeFilter(platform, arch), { dot: true }))
