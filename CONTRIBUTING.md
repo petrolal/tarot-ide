@@ -6,7 +6,7 @@ Thank you for your interest in contributing to **Tarot IDE** — an open-source,
 
 Before opening a pull request, please review [AGENTS.md](AGENTS.md) and [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md). The key invariants are:
 
-1. **Extension-First (90%+)**: All new features live in `extensions/tarot-core/` (or sibling `extensions/tarot-*` extensions). Only touch `src/vs/` when technically impossible via the VS Code Extension API, keeping the diff minimal and updating the conflict matrix in [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md) and [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md).
+1. **Extension-First (90%+)**: All new features live in `extensions/tarot-core/` (or sibling `extensions/tarot-*` extensions). Only touch `src/vs/` when technically impossible via the VS Code Extension API, keeping the diff minimal and updating the conflict matrix in [docs/UPSTREAM_SYNC.md](docs/UPSTREAM_SYNC.md) and [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md).
 2. **Package manager**: Always use **`pnpm`** (`npm` is blocked by `build/npm/preinstall.ts`).
 3. **Privacy & Marketplace**: Never restore `defaultChatAgent`, `enableTelemetry: true`, `aiConfig`, `tasConfig`, or Microsoft marketplace/telemetry endpoints in `product.json`. The marketplace is strictly **Open VSX**. Never delete `extensions/copilot/` (it preserves `pnpm-lock.yaml` and upstream mergeability).
 4. **BYOA & Webview Security**:

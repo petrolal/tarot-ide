@@ -1,16 +1,15 @@
 ---
-description: Executa o próximo marco pendente do Backlog Ativo em docs/STABILITY_CHECKLIST.md §7 em extensions/tarot-core/, com testes, compilação e atualização de docs.
+description: Executa o próximo marco pendente de Pendências Ativas em docs/PROJECT_CONTEXT.md §8 em extensions/tarot-core/, com testes, compilação e atualização de docs.
 agent: agent
 ---
 
 # Executar o próximo marco do Tarot IDE
 
-Marco alvo: `${input:milestone:Deixe vazio para o próximo marco pendente em docs/STABILITY_CHECKLIST.md §7}`. Se vazio, consulte a tabela **"Backlog Ativo / Próximos Marcos"** em `docs/STABILITY_CHECKLIST.md` §7 e escolha o primeiro item pendente de maior prioridade (`P0` > `P1` > `P2` > `P3`).
+Marco alvo: `${input:milestone:Deixe vazio para o próximo item pendente em docs/PROJECT_CONTEXT.md §8}`. Se vazio, consulte **"Pendências Ativas"** em `docs/PROJECT_CONTEXT.md` §8 e escolha o primeiro item pendente de maior prioridade (`P0` > `P1` > `P2` > `P3`).
 
 ## 1. Ler antes de codar (obrigatório)
-1. `AGENTS.md` e `docs/PROJECT_CONTEXT.md` (invariantes §3, lições P0 §3.6, contratos §4, `src/vs/` §5, estrutura `tarot-core` §6).
-2. `docs/STABILITY_CHECKLIST.md` (Release Gate, Matriz de CLIs §3 e Backlog Ativo §7).
-3. `.github/instructions/tarot-ide.instructions.md` e o código existente que o marco estende (`extensions/tarot-core/src/**`).
+1. `AGENTS.md` e `docs/PROJECT_CONTEXT.md` (matriz de CLIs §2.2, invariantes §3, contratos §4, `src/vs/` §5, estrutura `tarot-core` §6, pendências §8).
+2. `.github/instructions/tarot-ide.instructions.md` e o código existente que o marco estende (`extensions/tarot-core/src/**`).
 Confirme `git branch --show-current` = `tarot-main` e `git status` limpo (ou entenda as mudanças pendentes).
 
 ## 2. Planejar
@@ -34,9 +33,9 @@ node extensions/tarot-core/esbuild.mts
 ! rg -n "innerHTML|shell:\s*true" extensions/tarot-core/src extensions/tarot-core/media extensions/tarot-core/bin
 ! rg -n -i "kiro" extensions/tarot-core/package.json extensions/tarot-core/package.nls.json extensions/tarot-core/media/ extensions/tarot-core/src/agents/agentCatalog.ts
 ```
-Valide JSON/manifestos alterados e faça uma **revisão adversarial** do diff contra as invariantes de `AGENTS.md` e `docs/PROJECT_CONTEXT.md` §3.6. Se tocou `src/vs/`: `node build/next/index.ts transpile` + `pnpm run typecheck-client` e registre o diff em `docs/PROJECT_CONTEXT.md` (§5) e `docs/UPSTREAM_SYNC.md`.
+Valide JSON/manifestos alterados e faça uma **revisão adversarial** do diff contra as invariantes de `AGENTS.md` e `docs/PROJECT_CONTEXT.md` §3.2. Se tocou `src/vs/`: `node build/next/index.ts transpile` + `pnpm run typecheck-client` e registre o diff em `docs/PROJECT_CONTEXT.md` (§5) e `docs/UPSTREAM_SYNC.md`.
 
 ## 6. Fechar o marco
-1. Atualize `docs/STABILITY_CHECKLIST.md` (§7 Backlog Ativo) e, se aplicável, `docs/PROJECT_CONTEXT.md` (§4–§7) e `AGENTS.md` — em PT-BR.
+1. Atualize `docs/PROJECT_CONTEXT.md` (§4–§8) e `AGENTS.md`, se aplicável — em PT-BR.
 2. Commit atômico em `tarot-main` (código em Inglês, ex.: `feat(tarot-core): ...`); docs em PT-BR. **Não** faça push sem pedido.
 3. Responda com: resumo do que foi feito, critérios atendidos, comandos rodados e pendências/riscos.

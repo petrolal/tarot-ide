@@ -9,7 +9,7 @@ Funcionalidade: `${input:feature:Descreva a funcionalidade (ex.: comando, view, 
 
 ## 1. Contexto e enquadramento
 1. Leia `AGENTS.md`, `docs/PROJECT_CONTEXT.md` (§3–§4) e `.github/instructions/tarot-ide.instructions.md`.
-2. Verifique se a funcionalidade já está listada em `docs/STABILITY_CHECKLIST.md` §7 (Backlog Ativo). Se pertencer a um marco listado, **use o prompt `tarot-execute-milestone`**.
+2. Verifique se a funcionalidade já está listada em `docs/PROJECT_CONTEXT.md` §8 (Pendências Ativas). Se pertencer a um item listado, **use o prompt `tarot-execute-milestone`**.
 
 ## 2. Regra Extension-First
 - Implemente **somente** em `extensions/tarot-core/` (módulo novo em `src/<área>/` + registro em `extension.ts` e `package.json`).
@@ -39,6 +39,6 @@ node extensions/tarot-core/esbuild.mts
 Teste manual com `./scripts/code.sh` quando houver UI (sandbox do Chrome no Ubuntu 24.04: ver `docs/PROJECT_CONTEXT.md` §7).
 
 ## 6. Documentar e entregar
-- Atualize `docs/PROJECT_CONTEXT.md` (§4/§6, se aplicável) e `docs/STABILITY_CHECKLIST.md` (§7) — em PT-BR.
+- Atualize `docs/PROJECT_CONTEXT.md` (§4/§6/§8, se aplicável) — em PT-BR.
 - Commit atômico em `tarot-main` (código/commit em Inglês). Sem push sem pedido.
 - Responda com: arquivos criados/alterados, como usar a funcionalidade, verificações executadas e limitações (*advisory*, dependências de CLI).

@@ -183,10 +183,9 @@ Per-workspace artifacts live in `.tarot/` (specs, steering, hooks, memory, sessi
 | --- | --- |
 | [`AGENTS.md`](AGENTS.md) | Entry point for AI agents working in this repository: invariants, precedence, workflow. |
 | [`docs/PROJECT_CONTEXT.md`](docs/PROJECT_CONTEXT.md) | Live technical handbook: vision, stack, guardrails & P0 traps, `.tarot/` artifact schemas, `src/vs/` diff map, module structure, build/test commands. |
-| [`docs/STABILITY_CHECKLIST.md`](docs/STABILITY_CHECKLIST.md) | Linux Stable Release Gate (`G1–G6`), live CLI version matrix, manual smoke walkthrough, and post-v1.0 backlog. |
 | [`docs/UPSTREAM_SYNC.md`](docs/UPSTREAM_SYNC.md) | `microsoft/vscode` upstream sync protocol, file conflict matrix, and post-merge invariants. |
 
-> Completed historical milestone records (Phases 1–7 and `KI-01`–`KI-23`) are archived under [`docs/archive/`](docs/archive/). The project documentation is written in **Portuguese (pt-BR)**; the product UI, code, identifiers and commit messages are in **English**.
+> The project documentation is written in **Portuguese (pt-BR)**; the product UI, code, identifiers and commit messages are in **English**.
 
 ## Contributing
 

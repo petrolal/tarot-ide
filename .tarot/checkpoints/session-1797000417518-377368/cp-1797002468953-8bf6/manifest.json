@@ -1,0 +1,307 @@
+{
+  "id": "cp-1797002468953-8bf6",
+  "sessionId": "session-1797000417518-377368",
+  "createdAt": "2026-12-11T15:21:09.078Z",
+  "workspaceRoot": "/home/lucas.petrola/Projects/Personal/tarot-ide",
+  "files": [
+    {
+      "relativePath": ".github/instructions/tarot-ide.instructions.md",
+      "existed": true,
+      "backupName": "f_0.bak"
+    },
+    {
+      "relativePath": ".github/prompts/tarot-execute-milestone.prompt.md",
+      "existed": true,
+      "backupName": "f_1.bak"
+    },
+    {
+      "relativePath": ".github/prompts/tarot-new-feature.prompt.md",
+      "existed": true,
+      "backupName": "f_2.bak"
+    },
+    {
+      "relativePath": "AGENTS.md",
+      "existed": true,
+      "backupName": "f_3.bak"
+    },
+    {
+      "relativePath": "docs/PROJECT_CONTEXT.md",
+      "existed": true,
+      "backupName": "f_4.bak"
+    },
+    {
+      "relativePath": "docs/STABILITY_CHECKLIST.md",
+      "existed": false
+    },
+    {
+      "relativePath": "docs/UPSTREAM_SYNC.md",
+      "existed": true,
+      "backupName": "f_5.bak"
+    },
+    {
+      "relativePath": "src/vs/platform/extensionManagement/node/extensionManagementService.ts",
+      "existed": true,
+      "backupName": "f_6.bak"
+    },
+    {
+      "relativePath": "src/vs/workbench/contrib/extensions/browser/extensions.contribution.ts",
+      "existed": true,
+      "backupName": "f_7.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-advanced-elicitation/SKILL.md",
+      "existed": true,
+      "backupName": "f_8.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-advanced-elicitation/assets/methods.csv",
+      "existed": true,
+      "backupName": "f_9.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-advanced-elicitation/bmod.toml",
+      "existed": true,
+      "backupName": "f_10.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-advanced-elicitation/customize.toml",
+      "existed": true,
+      "backupName": "f_11.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-advanced-elicitation/help/advanced-elicitation.md",
+      "existed": true,
+      "backupName": "f_12.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-advanced-elicitation/scripts/pick_methods.py",
+      "existed": true,
+      "backupName": "f_13.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-analyst/SKILL.md",
+      "existed": true,
+      "backupName": "f_14.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-analyst/bmod.toml",
+      "existed": true,
+      "backupName": "f_15.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-analyst/customize.toml",
+      "existed": true,
+      "backupName": "f_16.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-architect/SKILL.md",
+      "existed": true,
+      "backupName": "f_17.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-architect/bmod.toml",
+      "existed": true,
+      "backupName": "f_18.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-architect/customize.toml",
+      "existed": true,
+      "backupName": "f_19.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-architect/help/architect.md",
+      "existed": true,
+      "backupName": "f_20.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-dev/SKILL.md",
+      "existed": true,
+      "backupName": "f_21.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-dev/bmod.toml",
+      "existed": true,
+      "backupName": "f_22.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-dev/customize.toml",
+      "existed": true,
+      "backupName": "f_23.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-dev/references/build.md",
+      "existed": true,
+      "backupName": "f_24.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-dev/references/review.md",
+      "existed": true,
+      "backupName": "f_25.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-dev/references/unattended.md",
+      "existed": true,
+      "backupName": "f_26.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-dev/references/walkthrough.md",
+      "existed": true,
+      "backupName": "f_27.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-dev/workflow.md",
+      "existed": true,
+      "backupName": "f_28.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-pm/SKILL.md",
+      "existed": true,
+      "backupName": "f_29.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-pm/bmod.toml",
+      "existed": true,
+      "backupName": "f_30.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-pm/customize.toml",
+      "existed": true,
+      "backupName": "f_31.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-pm/help/pm.md",
+      "existed": true,
+      "backupName": "f_32.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/SKILL.md",
+      "existed": true,
+      "backupName": "f_33.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/assets/bug-template.md",
+      "existed": true,
+      "backupName": "f_34.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/assets/epic-template.md",
+      "existed": true,
+      "backupName": "f_35.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/assets/initiative-template.md",
+      "existed": true,
+      "backupName": "f_36.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/assets/spike-template.md",
+      "existed": true,
+      "backupName": "f_37.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/assets/story-template.md",
+      "existed": true,
+      "backupName": "f_38.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/assets/ticket-template.md",
+      "existed": true,
+      "backupName": "f_39.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/assets/tickets-template.toml",
+      "existed": true,
+      "backupName": "f_40.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/bmod.toml",
+      "existed": true,
+      "backupName": "f_41.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/config/github-ticketing.toml",
+      "existed": true,
+      "backupName": "f_42.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/config/jira-ticketing.toml",
+      "existed": true,
+      "backupName": "f_43.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/config/linear-ticketing.toml",
+      "existed": true,
+      "backupName": "f_44.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/config/notion-ticketing.toml",
+      "existed": true,
+      "backupName": "f_45.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/config/repo-ticketing.toml",
+      "existed": true,
+      "backupName": "f_46.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/config/trello-ticketing.toml",
+      "existed": true,
+      "backupName": "f_47.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/customize.toml",
+      "existed": true,
+      "backupName": "f_48.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/references/board.md",
+      "existed": true,
+      "backupName": "f_49.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/references/replan.md",
+      "existed": true,
+      "backupName": "f_50.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/references/slice.md",
+      "existed": true,
+      "backupName": "f_51.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/references/spec.md",
+      "existed": true,
+      "backupName": "f_52.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/references/store-setup.md",
+      "existed": true,
+      "backupName": "f_53.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/references/ticket.md",
+      "existed": true,
+      "backupName": "f_54.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/references/validate-checks.md",
+      "existed": true,
+      "backupName": "f_55.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/references/validate.md",
+      "existed": true,
+      "backupName": "f_56.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/scripts/frontmatter.py",
+      "existed": true,
+      "backupName": "f_57.bak"
+    },
+    {
+      "relativePath": ".agents/skills/bmad-agent-po/scripts/memlog.py",
+      "existed": true,
+      "backupName": "f_58.bak"
+    }
+  ]
+}

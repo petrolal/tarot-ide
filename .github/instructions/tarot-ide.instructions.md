@@ -34,7 +34,7 @@ applyTo: "extensions/tarot-core/**,product.json,resources/**,.tarot/**,docs/**"
 | `schedule/`, `crew/` | Agendamento Cron/Digests e Tarot Crew (crewmates, busca semântica híbrida, Heartbeat, Gateways, Crew Apps/SSH, Dev Servers) | ✅ |
 | `views/` | TreeViews, `agentPanelView.ts`, `focusModeView.ts` + `focusModeLayout.ts` (M6.9), `browserPreviewPanel.ts` + `browserPreviewModel.ts` (M6.15), `rewindModel.ts` (M6.8), `workflowRunEditor.ts`, `visualConfigEditors.ts`, `promptQueue.ts`, `slashCommandDispatcher.ts`, `dynamicCatalogResolver.ts`, `turnDiscoveryCache.ts`, `subagentsPanel.ts` | ✅ |
 
-UI dos painéis: `media/webview/{panel,focusMode,workflow}.{js,css}` + `safeMarkdown.js`. Temas/ícones: `themes/`, `icons/`. Documentação viva consolidada em `docs/PROJECT_CONTEXT.md`, `docs/STABILITY_CHECKLIST.md` e `docs/UPSTREAM_SYNC.md`.
+UI dos painéis: `media/webview/{panel,focusMode,workflow}.{js,css}` + `safeMarkdown.js`. Temas/ícones: `themes/`, `icons/`. Documentação viva consolidada em `docs/PROJECT_CONTEXT.md` e `docs/UPSTREAM_SYNC.md`.
 
 Convenções: TypeScript `strict`; módulos de lógica pura (parsers, grafos, políticas) **não importam `vscode`** para serem testáveis com `node --test`; serviços recebem dependências no construtor; descarte tudo via `vscode.Disposable`; cancele com `CancellationToken`.
 
@@ -69,7 +69,7 @@ Regra: **prefira os tokens CSS `--vscode-*`** (ex.: `--vscode-editor-background`
 
 - `product.json`: manter identidade Tarot, **Open VSX**, `enableTelemetry: false`, sem `defaultChatAgent`/`GitHub.copilot-chat`. Não colocar `tarot-core` em `builtInExtensions`.
 - `resources/**`: assets de marca em `resources/tarot/**`; manifestos de SO (`code.desktop`, `VisualElementsManifest.xml`, `manifest.json`) mantêm o nome Tarot.
-- `docs/**`: PT-BR; mantenha `PROJECT_CONTEXT.md`, `STABILITY_CHECKLIST.md` e `UPSTREAM_SYNC.md` (para qualquer diff em `src/vs/` ou upstream) sincronizados com cada entrega.
+- `docs/**`: PT-BR; mantenha `PROJECT_CONTEXT.md` e `UPSTREAM_SYNC.md` (para qualquer diff em `src/vs/` ou upstream) sincronizados com cada entrega.
 - `.tarot/**`: artefatos do usuário/workspace; só ler/escrever após checar `vscode.workspace.isTrusted`.
 
 ## 6. Checklist antes de concluir qualquer tarefa
@@ -79,5 +79,5 @@ Regra: **prefira os tokens CSS `--vscode-*`** (ex.: `--vscode-editor-background`
 3. Valide JSON/manifestos alterados (`python3 -m json.tool <arquivo>`): `package.json`, `package.nls.json`, `product.json`, temas.
 4. `rg "innerHTML|shell:\s*true" extensions/tarot-core/src extensions/tarot-core/media extensions/tarot-core/bin` → nenhuma ocorrência; `rg -i "kiro" extensions/tarot-core/package.json extensions/tarot-core/package.nls.json extensions/tarot-core/media/ extensions/tarot-core/src/agents/agentCatalog.ts` → nenhuma ocorrência.
 5. Webview nova/alterada: CSP com `nonce`, `textContent`/DOM seguro, cores via `--vscode-*`.
-6. Atualize os docs vivos (`docs/PROJECT_CONTEXT.md`, `docs/STABILITY_CHECKLIST.md`, `AGENTS.md`) se estrutura, contratos ou backlog mudarem.
+6. Atualize os docs vivos (`docs/PROJECT_CONTEXT.md`, `AGENTS.md`) se estrutura, contratos ou backlog mudarem.
 7. Commits atômicos em `tarot-main` (nunca em `main`).
