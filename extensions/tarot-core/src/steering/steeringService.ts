@@ -105,7 +105,7 @@ export interface SteeringDocument {
 export interface DiscoverSteeringOptions {
 	/** When false, never reads workspace or external rule files (Workspace Trust defense in depth). */
 	readonly trusted?: boolean;
-	/** Whether to include external ecosystem rules (`CLAUDE.md`, `.cursor/rules/*.mdc`, `.windsurfrules`, `.github/copilot-instructions.md`). Defaults to `true`. */
+	/** Whether to include external ecosystem rules (`CLAUDE.md`, `.cursor/rules/*.mdc`, `.windsurfrules`, `.github/copilot-instructions.md`, `.github/instructions/*.instructions.md`). Defaults to `true`. */
 	readonly includeExternal?: boolean;
 	/** KI-03: Whether to include `.kiro/steering/` and `~/.kiro/steering/`. Defaults to `isKiroInteropEnabled()`. */
 	readonly includeKiro?: boolean;
@@ -276,6 +276,95 @@ export function parseCursorMdcFrontmatter(raw: string): {
 		inclusion,
 		name,
 		fileMatchPattern: globs,
+		description,
+		body,
+	};
+}
+
+function splitYamlFrontmatter(raw: string): { yamlBlock: string; body: string } | undefined {
+	const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+	if (!match) {
+		return undefined;
+	}
+	return { yamlBlock: match[1], body: match[2].trim() };
+}
+
+/**
+ * Parses GitHub Copilot `.github/instructions/*.instructions.md` frontmatter
+ * (`applyTo`, `description`, `name`) into Tarot's native `SteeringInclusion` model.
+ */
+export function parseCopilotInstructionsFrontmatter(raw: string): {
+	inclusion: SteeringInclusion;
+	name?: string;
+	fileMatchPattern?: string;
+	description?: string;
+	body: string;
+} {
+	const split = splitYamlFrontmatter(raw);
+	if (!split) {
+		return { inclusion: 'always', body: raw.trim() };
+	}
+
+	const { yamlBlock, body } = split;
+	let description: string | undefined;
+	let name: string | undefined;
+	let applyTo: string | undefined;
+
+	const lines = yamlBlock.split(/\r?\n/);
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i].trim();
+		if (!line || line.startsWith('#')) {
+			continue;
+		}
+		const kv = line.match(/^([a-zA-Z0-9_-]+)\s*:\s*(.*)$/);
+		if (!kv) {
+			continue;
+		}
+		const key = kv[1];
+		const rawVal = kv[2].trim().replace(/^["']|["']$/g, '');
+
+		if (key === 'description' && rawVal.length > 0) {
+			description = rawVal;
+		} else if (key === 'name' && rawVal.length > 0) {
+			name = rawVal;
+		} else if (key === 'applyTo') {
+			if (rawVal.startsWith('[') && rawVal.endsWith(']')) {
+				const patterns = rawVal.slice(1, -1).split(',').map(s => s.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
+				if (patterns.length > 0) {
+					applyTo = patterns.join(',');
+				}
+			} else if (rawVal.length > 0) {
+				applyTo = rawVal;
+			} else {
+				const patterns: string[] = [];
+				while (i + 1 < lines.length && /^\s*-\s+/.test(lines[i + 1])) {
+					i++;
+					patterns.push(lines[i].replace(/^\s*-\s+/, '').trim().replace(/^["']|["']$/g, ''));
+				}
+				if (patterns.length > 0) {
+					applyTo = patterns.join(',');
+				}
+			}
+		}
+	}
+
+	let inclusion: SteeringInclusion;
+	let fileMatchPattern: string | undefined;
+	if (applyTo === '**' || applyTo === '*') {
+		inclusion = 'always';
+	} else if (applyTo) {
+		inclusion = 'fileMatch';
+		fileMatchPattern = applyTo;
+	} else if (description) {
+		inclusion = 'auto';
+	} else {
+		inclusion = 'always';
+	}
+
+	return {
+		inclusion,
+		name,
+		fileMatchPattern,
 		description,
 		body,
 	};
@@ -765,7 +854,8 @@ export class TarotSteeringService {
 
 	/**
 	 * Discovers external rules from other AI IDE ecosystems (`CLAUDE.md`, `.cursorrules`,
-	 * `.cursor/rules/*.mdc`, `.windsurfrules`, `.github/copilot-instructions.md`) (M6.20).
+	 * `.cursor/rules/*.mdc`, `.windsurfrules`, `.github/copilot-instructions.md`,
+	 * `.github/instructions/*.instructions.md`) (M6.20).
 	 */
 	async discoverExternalRules(workspaceRoot: string): Promise<SteeringDocument[]> {
 		const found: SteeringDocument[] = [];
@@ -839,6 +929,44 @@ export class TarotSteeringService {
 			}
 		} catch {
 			// `.cursor/rules` does not exist
+		}
+
+		// `.github/instructions/*.instructions.md` (GitHub Copilot scoped instructions)
+		const copilotInstructionsDir = path.join(workspaceRoot, '.github', 'instructions');
+		try {
+			const entries = await fs.readdir(copilotInstructionsDir, { withFileTypes: true });
+			const instructionFiles = entries
+				.filter(e => e.isFile() && /\.instructions\.md$/i.test(e.name))
+				.sort((a, b) => a.name.localeCompare(b.name));
+
+			for (const entry of instructionFiles) {
+				const fullPath = path.join(copilotInstructionsDir, entry.name);
+				try {
+					const raw = await fs.readFile(fullPath, 'utf8');
+					if (raw.trim().length === 0) {
+						continue;
+					}
+					const parsed = parseCopilotInstructionsFrontmatter(raw);
+					const base = entry.name.replace(/\.instructions\.md$/i, '');
+					found.push({
+						id: `copilot-${base}`,
+						name: parsed.name ?? base,
+						fileName: `.github/instructions/${entry.name}`,
+						filePath: fullPath,
+						scope: 'external',
+						externalSource: 'copilot',
+						inclusion: parsed.inclusion,
+						fileMatchPattern: parsed.fileMatchPattern,
+						description: parsed.description ?? `Copilot instructions (${entry.name})`,
+						body: parsed.body,
+						raw,
+					});
+				} catch {
+					// Skip unreadable instruction file
+				}
+			}
+		} catch {
+			// `.github/instructions` does not exist
 		}
 
 		// KI-03: `.kiro/steering/*.md` (exposed here so `importExternalRulesToSteering` can also import Kiro steering;

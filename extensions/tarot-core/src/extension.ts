@@ -1819,7 +1819,7 @@ export function activate(context: vscode.ExtensionContext): void {
 			}
 			const imported = await steeringService.importExternalRulesToSteering(root);
 			if (imported.length === 0) {
-				void vscode.window.showInformationMessage(vscode.l10n.t('No external rules (CLAUDE.md, .cursor/rules/*.mdc, .cursorrules, .windsurfrules, .github/copilot-instructions.md) were found in this workspace.'));
+				void vscode.window.showInformationMessage(vscode.l10n.t('No external rules (CLAUDE.md, .cursor/rules/*.mdc, .cursorrules, .windsurfrules, .github/copilot-instructions.md, .github/instructions/*.instructions.md) were found in this workspace.'));
 				return;
 			}
 			steeringProvider.refresh();

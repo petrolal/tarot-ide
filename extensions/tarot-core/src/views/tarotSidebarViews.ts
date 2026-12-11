@@ -221,7 +221,17 @@ export class SteeringTreeProvider extends BaseTarotTreeProvider {
 		private readonly steeringService: TarotSteeringService,
 		private readonly extensionUri: vscode.Uri,
 	) {
-		super(['**/.tarot/steering/**/*.md', '**/.kiro/steering/**/*.md', '**/AGENTS.md']);
+		super([
+			'**/.tarot/steering/**/*.md',
+			'**/.kiro/steering/**/*.md',
+			'**/AGENTS.md',
+			'**/CLAUDE.md',
+			'**/.cursorrules',
+			'**/.windsurfrules',
+			'**/.cursor/rules/*.{mdc,md}',
+			'**/.github/copilot-instructions.md',
+			'**/.github/instructions/*.instructions.md',
+		]);
 	}
 
 	private toDocItem(doc: SteeringDocument): SimpleTreeItem {
@@ -229,10 +239,15 @@ export class SteeringTreeProvider extends BaseTarotTreeProvider {
 		const badge = doc.inclusion === 'fileMatch' && doc.fileMatchPattern
 			? `fileMatch · ${doc.fileMatchPattern}`
 			: doc.inclusion;
-		item.description = badge;
+		item.description = doc.scope === 'external' && doc.externalSource
+			? `${doc.externalSource} · ${badge}`
+			: badge;
 		item.iconPath = arcanaIcon(this.extensionUri, '02-high-priestess.svg');
+		const scopeLabel = doc.scope === 'external' && doc.externalSource
+			? `${doc.scope}: ${doc.externalSource}`
+			: doc.scope;
 		item.tooltip = [
-			`${doc.fileName} (${doc.scope})`,
+			`${doc.fileName} (${scopeLabel})`,
 			vscode.l10n.t('Inclusion: {0}', badge),
 			doc.description ? vscode.l10n.t('Description: {0}', doc.description) : undefined,
 			vscode.l10n.t('Path: {0}', doc.filePath),
@@ -249,8 +264,8 @@ export class SteeringTreeProvider extends BaseTarotTreeProvider {
 		if (element?.children) {
 			return element.children;
 		}
-		// Never load .tarot/steering/** content into the view until the workspace is trusted (AGENTS.md §2d).
-		if (!vscode.workspace.isTrusted) {
+		// Never load .tarot/steering/** or external rule content into the view until trusted and out of Safe Mode.
+		if (!vscode.workspace.isTrusted || isTarotSafeModeActive()) {
 			return [];
 		}
 		const root = getWorkspaceRoot();
@@ -262,6 +277,7 @@ export class SteeringTreeProvider extends BaseTarotTreeProvider {
 		const agentsDocs = docs.filter(d => d.scope === 'agentsMd');
 		const workspaceDocs = docs.filter(d => d.scope === 'workspace');
 		const globalDocs = docs.filter(d => d.scope === 'global');
+		const externalDocs = docs.filter(d => d.scope === 'external');
 
 		const groups: SimpleTreeItem[] = [];
 
@@ -298,6 +314,18 @@ export class SteeringTreeProvider extends BaseTarotTreeProvider {
 			);
 			group.description = `~/.tarot/steering (${globalDocs.length})`;
 			group.iconPath = new vscode.ThemeIcon('globe');
+			groups.push(group);
+		}
+
+		if (externalDocs.length > 0) {
+			const group = new SimpleTreeItem(
+				vscode.l10n.t('External'),
+				vscode.TreeItemCollapsibleState.Expanded,
+				undefined,
+				externalDocs.map(d => this.toDocItem(d)),
+			);
+			group.description = vscode.l10n.t('{0} rules', externalDocs.length);
+			group.iconPath = new vscode.ThemeIcon('extensions');
 			groups.push(group);
 		}
 

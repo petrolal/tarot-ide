@@ -8,7 +8,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, it } from 'node:test';
-import { parseCursorMdcFrontmatter, TarotSteeringService } from '../steering/steeringService';
+import { parseCopilotInstructionsFrontmatter, parseCursorMdcFrontmatter, TarotSteeringService } from '../steering/steeringService';
 
 describe('M6.20 steeringService external rules compatibility', () => {
 	it('parses Cursor .mdc frontmatter with alwaysApply, globs, and description', () => {
@@ -170,6 +170,110 @@ describe('M6.20 steeringService external rules compatibility', () => {
 			// includeKiro: false skips both global and workspace Kiro steering
 			const tarotOnly = await svc.discover(ws, { trusted: true, includeKiro: false });
 			assert.equal(tarotOnly.some(d => d.id === 'global-kiro' || d.id === 'react'), false);
+		} finally {
+			await fs.rm(tmp, { recursive: true, force: true });
+		}
+	});
+
+	it('parses GitHub Copilot .github/instructions/*.instructions.md frontmatter (EXT-02, EXT-03)', () => {
+		const scoped = parseCopilotInstructionsFrontmatter([
+			'---',
+			'applyTo: "**/*.ts"',
+			'description: TS rules',
+			'---',
+			'Use strict TypeScript.',
+		].join('\n'));
+		assert.equal(scoped.inclusion, 'fileMatch');
+		assert.equal(scoped.fileMatchPattern, '**/*.ts');
+		assert.equal(scoped.description, 'TS rules');
+		assert.equal(scoped.body, 'Use strict TypeScript.');
+
+		const wildcard = parseCopilotInstructionsFrontmatter([
+			'---',
+			'applyTo: "**"',
+			'---',
+			'General workspace rule.',
+		].join('\n'));
+		assert.equal(wildcard.inclusion, 'always');
+		assert.equal(wildcard.fileMatchPattern, undefined);
+
+		const singleStar = parseCopilotInstructionsFrontmatter([
+			'---',
+			'applyTo: "*"',
+			'---',
+			'Single star rule.',
+		].join('\n'));
+		assert.equal(singleStar.inclusion, 'always');
+		assert.equal(singleStar.fileMatchPattern, undefined);
+
+		const descOnly = parseCopilotInstructionsFrontmatter([
+			'---',
+			'description: API design guidelines',
+			'---',
+			'Keep endpoints RESTful.',
+		].join('\n'));
+		assert.equal(descOnly.inclusion, 'auto');
+		assert.equal(descOnly.description, 'API design guidelines');
+
+		const arrayGlobs = parseCopilotInstructionsFrontmatter([
+			'---',
+			'applyTo: ["src/**/*.ts", "src/**/*.tsx"]',
+			'---',
+			'Frontend TS.',
+		].join('\n'));
+		assert.equal(arrayGlobs.inclusion, 'fileMatch');
+		assert.equal(arrayGlobs.fileMatchPattern, 'src/**/*.ts,src/**/*.tsx');
+	});
+
+	it('discovers .github/instructions/*.instructions.md and skips empty/untrusted (EXT-02, EXT-03, EXT-04)', async () => {
+		const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-copilot-instr-'));
+		try {
+			const instrDir = path.join(tmp, '.github', 'instructions');
+			await fs.mkdir(instrDir, { recursive: true });
+			await fs.writeFile(
+				path.join(instrDir, 'ts.instructions.md'),
+				'---\napplyTo: "**/*.ts"\ndescription: TS rules\n---\nPrefer readonly.',
+				'utf8',
+			);
+			await fs.writeFile(
+				path.join(instrDir, 'general.instructions.md'),
+				'---\napplyTo: "**"\n---\nGeneral conventions.',
+				'utf8',
+			);
+			await fs.writeFile(
+				path.join(instrDir, 'auto.instructions.md'),
+				'---\ndescription: Testing guide\n---\nWrite unit tests.',
+				'utf8',
+			);
+			await fs.writeFile(path.join(instrDir, 'empty.instructions.md'), '   \n  ', 'utf8');
+			await fs.writeFile(path.join(instrDir, 'ignored.md'), 'Not an instructions.md file', 'utf8');
+
+			const svc = new TarotSteeringService();
+			const docs = await svc.discover(tmp, { trusted: true });
+			const extDocs = docs.filter(d => d.scope === 'external');
+
+			const tsDoc = extDocs.find(d => d.fileName === '.github/instructions/ts.instructions.md');
+			assert.ok(tsDoc);
+			assert.equal(tsDoc.externalSource, 'copilot');
+			assert.equal(tsDoc.inclusion, 'fileMatch');
+			assert.equal(tsDoc.fileMatchPattern, '**/*.ts');
+			assert.equal(tsDoc.description, 'TS rules');
+
+			const genDoc = extDocs.find(d => d.fileName === '.github/instructions/general.instructions.md');
+			assert.ok(genDoc);
+			assert.equal(genDoc.externalSource, 'copilot');
+			assert.equal(genDoc.inclusion, 'always');
+
+			const autoDoc = extDocs.find(d => d.fileName === '.github/instructions/auto.instructions.md');
+			assert.ok(autoDoc);
+			assert.equal(autoDoc.externalSource, 'copilot');
+			assert.equal(autoDoc.inclusion, 'auto');
+
+			assert.equal(extDocs.some(d => d.fileName.includes('empty.instructions.md')), false);
+			assert.equal(extDocs.some(d => d.fileName.includes('ignored.md')), false);
+
+			const untrusted = await svc.discover(tmp, { trusted: false });
+			assert.equal(untrusted.filter(d => d.scope === 'external').length, 0);
 		} finally {
 			await fs.rm(tmp, { recursive: true, force: true });
 		}

@@ -6,8 +6,8 @@
 import './vscodeViewTestShim';
 import * as assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { HooksTreeProvider, LocalAgentsTreeProvider, McpServersTreeProvider } from '../views/tarotSidebarViews';
-import { resetVscodeMockTracking, trackedWatchers } from './vscodeViewTestShim';
+import { HooksTreeProvider, LocalAgentsTreeProvider, McpServersTreeProvider, SteeringTreeProvider } from '../views/tarotSidebarViews';
+import { resetVscodeMockTracking, trackedWatchers, vscodeMock } from './vscodeViewTestShim';
 import { spyOnTimers } from './timerSpy';
 
 const fakeExtensionUri = { fsPath: '/fake/ext', scheme: 'file' } as unknown as import('vscode').Uri;
@@ -90,5 +90,125 @@ describe('McpServersTreeProvider dispose (TD-45)', () => {
 		const fakeMcpService = {} as unknown as import('../mcp/mcpConfigService').TarotMcpConfigService;
 		const provider = new McpServersTreeProvider(fakeMcpService, fakeExtensionUri);
 		assert.doesNotThrow(() => provider.dispose());
+	});
+});
+
+describe('SteeringTreeProvider external rules & trust gates (EXT-01, EXT-04)', () => {
+	it('surfaces external rules under an External group with externalSource and watches external globs', async () => {
+		resetVscodeMockTracking();
+		const watchedGlobs: string[] = [];
+		const origCreateWatcher = vscodeMock.workspace.createFileSystemWatcher;
+		vscodeMock.workspace.createFileSystemWatcher = ((glob: string) => {
+			watchedGlobs.push(glob);
+			return origCreateWatcher();
+		}) as unknown as typeof origCreateWatcher;
+
+		const fakeDocs = [
+			{
+				id: 'agents-root',
+				name: 'AGENTS.md',
+				fileName: 'AGENTS.md',
+				filePath: '/ws/AGENTS.md',
+				scope: 'agentsMd' as const,
+				inclusion: 'always' as const,
+				body: 'Root agents',
+				raw: 'Root agents',
+			},
+			{
+				id: 'external-claude',
+				name: 'external-claude',
+				fileName: 'CLAUDE.md',
+				filePath: '/ws/CLAUDE.md',
+				scope: 'external' as const,
+				externalSource: 'claude' as const,
+				inclusion: 'always' as const,
+				body: 'Claude rules',
+				raw: 'Claude rules',
+			},
+			{
+				id: 'copilot-ts',
+				name: 'ts',
+				fileName: '.github/instructions/ts.instructions.md',
+				filePath: '/ws/.github/instructions/ts.instructions.md',
+				scope: 'external' as const,
+				externalSource: 'copilot' as const,
+				inclusion: 'fileMatch' as const,
+				fileMatchPattern: '**/*.ts',
+				body: 'TS rules',
+				raw: 'TS rules',
+			},
+		];
+		const fakeSteeringService = {
+			discover: async () => fakeDocs,
+		} as unknown as import('../steering/steeringService').TarotSteeringService;
+
+		const prevTrusted = vscodeMock.workspace.isTrusted;
+		const prevFolders = vscodeMock.workspace.workspaceFolders;
+		vscodeMock.workspace.isTrusted = true;
+		vscodeMock.workspace.workspaceFolders = [{ uri: { fsPath: '/ws' } }];
+
+		const provider = new SteeringTreeProvider(fakeSteeringService, fakeExtensionUri);
+		try {
+			assert.ok(watchedGlobs.includes('**/CLAUDE.md'));
+			assert.ok(watchedGlobs.includes('**/.github/instructions/*.instructions.md'));
+			assert.ok(watchedGlobs.includes('**/.cursor/rules/*.{mdc,md}'));
+
+			const groups = await provider.getChildren();
+			assert.deepEqual(groups.map(g => g.label), ['AGENTS.md', 'External']);
+
+			const externalGroup = groups[1];
+			assert.equal(externalGroup.children?.length, 2);
+			assert.equal(externalGroup.children?.[0].description, 'claude · always');
+			assert.equal(externalGroup.children?.[1].description, 'copilot · fileMatch · **/*.ts');
+			assert.match(String(externalGroup.children?.[1].tooltip), /\(external: copilot\)/);
+		} finally {
+			provider.dispose();
+			vscodeMock.workspace.isTrusted = prevTrusted;
+			vscodeMock.workspace.workspaceFolders = prevFolders;
+			vscodeMock.workspace.createFileSystemWatcher = origCreateWatcher;
+		}
+	});
+
+	it('omits External group when there are no external rules and returns [] when untrusted or in Safe Mode', async () => {
+		resetVscodeMockTracking();
+		const fakeSteeringService = {
+			discover: async () => [
+				{
+					id: 'agents-root',
+					name: 'AGENTS.md',
+					fileName: 'AGENTS.md',
+					filePath: '/ws/AGENTS.md',
+					scope: 'agentsMd' as const,
+					inclusion: 'always' as const,
+					body: 'Root agents',
+					raw: 'Root agents',
+				},
+			],
+		} as unknown as import('../steering/steeringService').TarotSteeringService;
+
+		const prevTrusted = vscodeMock.workspace.isTrusted;
+		const prevSafe = process.env.TAROT_SAFE_MODE;
+		const provider = new SteeringTreeProvider(fakeSteeringService, fakeExtensionUri);
+		try {
+			vscodeMock.workspace.isTrusted = true;
+			delete process.env.TAROT_SAFE_MODE;
+			const groups = await provider.getChildren();
+			assert.deepEqual(groups.map(g => g.label), ['AGENTS.md']);
+
+			vscodeMock.workspace.isTrusted = false;
+			assert.deepEqual(await provider.getChildren(), []);
+
+			vscodeMock.workspace.isTrusted = true;
+			process.env.TAROT_SAFE_MODE = '1';
+			assert.deepEqual(await provider.getChildren(), []);
+		} finally {
+			provider.dispose();
+			vscodeMock.workspace.isTrusted = prevTrusted;
+			if (prevSafe === undefined) {
+				delete process.env.TAROT_SAFE_MODE;
+			} else {
+				process.env.TAROT_SAFE_MODE = prevSafe;
+			}
+		}
 	});
 });
