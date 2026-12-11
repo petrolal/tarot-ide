@@ -30,6 +30,8 @@ jobs:
           cache: 'pnpm'
 
       - name: Install dependencies
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
 
       - name: Typecheck client & run tarot-core unit tests
@@ -161,7 +163,9 @@ jobs:
         with:
           node-version-file: '.nvmrc'
           cache: 'pnpm'
-      - run: pnpm install --frozen-lockfile
+      - env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm install --frozen-lockfile
       - name: Build Windows x64
         env:
           NODE_OPTIONS: --max-old-space-size=8192
@@ -235,7 +239,9 @@ jobs:
         with:
           node-version-file: '.nvmrc'
           cache: 'pnpm'
-      - run: pnpm install --frozen-lockfile
+      - env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm install --frozen-lockfile
       - name: Build macOS arm64
         env:
           NODE_OPTIONS: --max-old-space-size=8192
