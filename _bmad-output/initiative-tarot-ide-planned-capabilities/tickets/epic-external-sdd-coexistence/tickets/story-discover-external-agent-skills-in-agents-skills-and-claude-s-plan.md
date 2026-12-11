@@ -3,7 +3,7 @@ title: 'Discover external Agent Skills in .agents/skills/ and .claude/skills/'
 type: feature
 ticket: 3
 created: '2026-12-11'
-status: built
+status: done
 baseline_revision: 'aed4d3f68a3d2c0e306f57a8dacc1f1bf20032cb'
 route: oneshot
 route_source: auto

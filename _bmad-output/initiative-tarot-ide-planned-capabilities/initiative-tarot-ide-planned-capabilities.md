@@ -43,6 +43,7 @@ Developers on brownfield SDD repositories (`BMAD`, `GitHub Spec Kit`, `OpenSpec`
 | CAP-3 | Local-Only AI CLI & Opted-In MCP Telemetry Collection | E02 (`epic-local-ai-mcp-observability`) | OKR-2 |
 | CAP-4 | Local AI & MCP Observability Dashboard & Management Controls | E02 (`epic-local-ai-mcp-observability`) | OKR-2 |
 | CAP-5 | Opt-In Tarot Account Auth & Profile/Preferences/Plugin Sync | E03 *(Parked in backlog)* | OKR-3 |
+| CAP-6 | Multi-Tool Agent Skill Discovery & Source Badges | E01 (`epic-external-sdd-coexistence`) | OKR-1 |
 
 ## Invariants
 
@@ -52,6 +53,7 @@ Developers on brownfield SDD repositories (`BMAD`, `GitHub Spec Kit`, `OpenSpec`
 - **INV-4 — Zero External Telemetry (`RULE-10`):** Tarot IDE shall store AI tool and MCP telemetry locally and emit zero telemetry to external servers.
 - **INV-5 — Signed-Out Parity (`RULE-11`):** Tarot IDE shall preserve full local IDE, BYOA, SDD, and MCP functionality when signed out or offline.
 - **INV-6 — Account Data Boundary (`RULE-11`):** Tarot IDE shall sync only profile info, preferences, status, and plugins, excluding code, prompts, and local telemetry.
+- **INV-7 — Read-Only External Skill Boundary (`RULE-12`):** Tarot IDE shall treat external skill directories as read-only fallbacks behind `.tarot/` and block workspace skills without Workspace Trust.
 
 ## Done when
 

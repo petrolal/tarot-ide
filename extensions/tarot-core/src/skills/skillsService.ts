@@ -8,15 +8,32 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { isTarotSafeModeActive } from '../permissions/safeMode';
 import { execSimple, resolveBinaryPath } from '../agents/processRunner';
+import { isPathInsideRoot } from '../checkpoints/pathGuard';
 import { isKiroInteropEnabled } from '../config/kiroInterop';
 
 export type SkillScope = 'workspace' | 'global' | 'power';
+export type SkillSource = 'tarot' | 'agents' | 'claude' | 'codex' | 'kiro' | 'power';
+
+export function formatSkillSourceBadge(source: SkillSource | undefined): string {
+	switch (source) {
+		case 'agents': return '.agents';
+		case 'claude': return '.claude';
+		case 'codex': return '.codex';
+		case 'power': return 'power';
+		case 'kiro': return 'external';
+		case 'tarot':
+		default:
+			return '.tarot';
+	}
+}
 
 export interface SkillDefinition {
 	readonly id: string;
 	readonly name: string;
 	readonly description: string;
 	readonly scope: SkillScope;
+	readonly source?: SkillSource;
+	readonly shadowedSources?: readonly SkillSource[];
 	readonly dirPath: string;
 	readonly skillFilePath: string;
 	readonly body: string;
@@ -157,12 +174,20 @@ export function resolveSkillsForPrompt(
  * and `~/.tarot/skills/` / `~/.kiro/skills/` (global).
  */
 export class TarotSkillsService {
-	getGlobalSkillsDir(): string {
-		return path.join(os.homedir(), '.tarot', 'skills');
+	getGlobalSkillsDir(homeDir = os.homedir()): string {
+		return path.join(homeDir, '.tarot', 'skills');
 	}
 
-	getGlobalKiroSkillsDir(): string {
-		return path.join(os.homedir(), '.kiro', 'skills');
+	getGlobalKiroSkillsDir(homeDir = os.homedir()): string {
+		return path.join(homeDir, '.kiro', 'skills');
+	}
+
+	getGlobalExternalSkillsDirs(homeDir = os.homedir()): ReadonlyArray<{ readonly dir: string; readonly source: SkillSource }> {
+		return [
+			{ dir: path.join(homeDir, '.codex', 'skills'), source: 'codex' },
+			{ dir: path.join(homeDir, '.claude', 'skills'), source: 'claude' },
+			{ dir: path.join(homeDir, '.agents', 'skills'), source: 'agents' },
+		];
 	}
 
 	getWorkspaceSkillsDir(workspaceRoot: string): string {
@@ -175,67 +200,101 @@ export class TarotSkillsService {
 
 	getWorkspaceExternalSkillsDirs(workspaceRoot: string): readonly string[] {
 		return [
+			path.join(workspaceRoot, '.codex', 'skills'),
 			path.join(workspaceRoot, '.claude', 'skills'),
 			path.join(workspaceRoot, '.agents', 'skills'),
 		];
 	}
 
+	getWorkspaceExternalSkillSources(workspaceRoot: string): ReadonlyArray<{ readonly dir: string; readonly source: SkillSource }> {
+		return [
+			{ dir: path.join(workspaceRoot, '.codex', 'skills'), source: 'codex' },
+			{ dir: path.join(workspaceRoot, '.claude', 'skills'), source: 'claude' },
+			{ dir: path.join(workspaceRoot, '.agents', 'skills'), source: 'agents' },
+		];
+	}
+
 	/**
 	 * `trusted` is mandatory (TD-16, AGENTS.md §2d): workspace skills under `.tarot/skills/`,
-	 * `.kiro/skills/`, `.agents/skills/`, and `.claude/skills/` are skipped unless `trusted === true`,
-	 * even if a caller passes a non-undefined `workspaceRoot`.
+	 * `.kiro/skills/`, `.agents/skills/`, `.claude/skills/`, and `.codex/skills/` are skipped
+	 * unless `trusted === true`, even if a caller passes a non-undefined `workspaceRoot`.
 	 */
 	async discover(
 		workspaceRoot: string | undefined,
 		trusted: boolean,
 		extraPowerSkills?: readonly SkillDefinition[],
-		options?: { readonly includeKiro?: boolean; readonly includeExternal?: boolean },
+		options?: { readonly includeKiro?: boolean; readonly includeExternal?: boolean; readonly homeDir?: string },
 	): Promise<SkillDefinition[]> {
 		if (isTarotSafeModeActive()) {
 			return [];
 		}
 		const includeKiro = options?.includeKiro ?? isKiroInteropEnabled();
 		const includeExternal = options?.includeExternal ?? isKiroInteropEnabled();
+		const homeDir = options?.homeDir ?? os.homedir();
 		const byId = new Map<string, SkillDefinition>();
 
-		// 1. Global: ~/.kiro/skills (if enabled) < ~/.tarot/skills
+		const registerSkill = (skill: SkillDefinition): void => {
+			const key = skill.id.toLowerCase();
+			const existing = byId.get(key);
+			if (!existing) {
+				byId.set(key, skill);
+				return;
+			}
+			const existingSource = existing.source ?? (existing.scope === 'power' ? 'power' : 'tarot');
+			const shadowed = [...(existing.shadowedSources ?? [])];
+			if (!shadowed.includes(existingSource)) {
+				shadowed.push(existingSource);
+			}
+			byId.set(key, { ...skill, shadowedSources: shadowed });
+		};
+
+		// 1. Global: ~/.kiro < ~/.codex < ~/.claude < ~/.agents < ~/.tarot/skills
 		if (includeKiro) {
-			for (const s of await this.readSkillsDir(this.getGlobalKiroSkillsDir(), 'global')) {
-				byId.set(s.id.toLowerCase(), s);
+			for (const s of await this.readSkillsDir(this.getGlobalKiroSkillsDir(homeDir), 'global', 'kiro')) {
+				registerSkill(s);
 			}
 		}
-		for (const s of await this.readSkillsDir(this.getGlobalSkillsDir(), 'global')) {
-			byId.set(s.id.toLowerCase(), s);
+		if (includeExternal) {
+			for (const ext of this.getGlobalExternalSkillsDirs(homeDir)) {
+				for (const s of await this.readSkillsDir(ext.dir, 'global', ext.source)) {
+					registerSkill(s);
+				}
+			}
+		}
+		for (const s of await this.readSkillsDir(this.getGlobalSkillsDir(homeDir), 'global', 'tarot')) {
+			registerSkill(s);
 		}
 		// 2. Active Power skills
 		for (const s of extraPowerSkills ?? []) {
-			byId.set(s.id.toLowerCase(), s);
+			registerSkill({ ...s, source: s.source ?? 'power' });
 		}
-		// 3. Workspace: .kiro/skills < .claude/skills & .agents/skills < .tarot/skills (wins over all)
+		// 3. Workspace: .kiro < .codex < .claude < .agents < .tarot/skills (wins over all)
 		if (workspaceRoot && trusted) {
 			if (includeKiro) {
-				for (const s of await this.readSkillsDir(this.getWorkspaceKiroSkillsDir(workspaceRoot), 'workspace')) {
-					byId.set(s.id.toLowerCase(), s);
+				for (const s of await this.readSkillsDir(this.getWorkspaceKiroSkillsDir(workspaceRoot), 'workspace', 'kiro')) {
+					registerSkill(s);
 				}
 			}
 			if (includeExternal) {
-				for (const extDir of this.getWorkspaceExternalSkillsDirs(workspaceRoot)) {
-					for (const s of await this.readSkillsDir(extDir, 'workspace')) {
-						byId.set(s.id.toLowerCase(), s);
+				for (const ext of this.getWorkspaceExternalSkillSources(workspaceRoot)) {
+					for (const s of await this.readSkillsDir(ext.dir, 'workspace', ext.source)) {
+						registerSkill(s);
 					}
 				}
 			}
-			for (const s of await this.readSkillsDir(this.getWorkspaceSkillsDir(workspaceRoot), 'workspace')) {
-				byId.set(s.id.toLowerCase(), s);
+			for (const s of await this.readSkillsDir(this.getWorkspaceSkillsDir(workspaceRoot), 'workspace', 'tarot')) {
+				registerSkill(s);
 			}
 		}
 
 		return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
 	}
 
-	async readSkillsDir(dirPath: string, scope: SkillScope): Promise<SkillDefinition[]> {
+	async readSkillsDir(dirPath: string, scope: SkillScope, source: SkillSource = 'tarot'): Promise<SkillDefinition[]> {
 		let entries;
+		let rootReal: string;
 		try {
+			rootReal = await fs.realpath(dirPath);
 			entries = await fs.readdir(dirPath, { withFileTypes: true });
 		} catch {
 			return [];
@@ -243,21 +302,27 @@ export class TarotSkillsService {
 
 		const results: SkillDefinition[] = [];
 		for (const entry of entries) {
-			if (!entry.isDirectory()) {
+			if (!entry.isDirectory() && !entry.isSymbolicLink()) {
 				continue;
 			}
 			const skillDir = path.join(dirPath, entry.name);
 			const skillFile = path.join(skillDir, 'SKILL.md');
 			try {
-				const raw = await fs.readFile(skillFile, 'utf8');
+				const realDir = await fs.realpath(skillDir);
+				const realFile = await fs.realpath(skillFile);
+				if (!isPathInsideRoot(realDir, rootReal) || !isPathInsideRoot(realFile, rootReal)) {
+					continue;
+				}
+				const raw = await fs.readFile(realFile, 'utf8');
 				const parsed = parseSkillMarkdown(raw, entry.name);
-				const hasScripts = await fs.stat(path.join(skillDir, 'scripts')).then(s => s.isDirectory()).catch(() => false);
-				const hasReferences = await fs.stat(path.join(skillDir, 'references')).then(s => s.isDirectory()).catch(() => false);
+				const hasScripts = await fs.stat(path.join(realDir, 'scripts')).then(s => s.isDirectory()).catch(() => false);
+				const hasReferences = await fs.stat(path.join(realDir, 'references')).then(s => s.isDirectory()).catch(() => false);
 				results.push({
 					id: entry.name,
 					name: parsed.name,
 					description: parsed.description,
 					scope,
+					source,
 					dirPath: skillDir,
 					skillFilePath: skillFile,
 					body: parsed.body,
@@ -265,7 +330,7 @@ export class TarotSkillsService {
 					hasReferences,
 				});
 			} catch {
-				// Directory without SKILL.md; skip.
+				// Directory without SKILL.md or escaping symlink; skip.
 			}
 		}
 		return results;

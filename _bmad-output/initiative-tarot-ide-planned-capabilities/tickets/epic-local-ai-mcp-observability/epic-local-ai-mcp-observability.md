@@ -26,7 +26,7 @@ risk: low
 
 ## Description
 
-Capture local-only telemetry for local AI CLIs (`claude`, `codex`, `agy`, ACP) and user-opted MCP servers (`CAP-3`) into an append-only JSONL store under `~/.tarot-ide/telemetry/` with rolling 7–30 day retention and a 50–100 MB disk cap, and expose local observability and management controls (`CAP-4`).
+Capture local-only telemetry for local AI CLIs (`claude`, `codex`, `agy`, `hermes`, `opencode`/ACP) and user-opted MCP servers (`CAP-3`) into an append-only JSONL store under `~/.tarot-ide/telemetry/` with rolling 7–30 day retention and a 50–100 MB disk cap, and expose a unified **AI Tools & CLI Control Center** editor webview for health, config, and local observability (`CAP-4`, Option A).
 
 ## Outcome
 
@@ -47,7 +47,7 @@ Developers and team leads observe and control local AI tool and opted-in MCP ser
 
 - Local AI CLI runs and opted-in MCP calls log to `~/.tarot-ide/telemetry/` with `0` external network emissions (`OKR-2` Passable/Good, `INV-4`).
 - Rolling 7–30 day retention and 50–100 MB disk cap rotate and purge old `.jsonl`/log files on IDE startup or session close (`AD-5`).
-- Local observability view and tool controls pass unit/integration tests under `node --test "extensions/tarot-core/out/test/**/*.test.js"`.
+- Unified **AI Tools & CLI Control Center** editor webview and local tool controls pass unit/integration tests under `node --test "extensions/tarot-core/out/test/**/*.test.js"`.
 
 ## Boundaries
 

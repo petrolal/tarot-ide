@@ -2,7 +2,7 @@
 title: "Tarot IDE — Business Requirements Document"
 template: brd
 label: "Business Requirements Document (BRD)"
-version: 1.4.0
+version: 1.5.0
 status: final
 created: "2026-12-11"
 updated: "2026-12-11"
@@ -20,8 +20,8 @@ sources:
 - [Stakeholders](#stakeholders) — Sponsors, users, contributors, and affected parties
 - [Scope](#scope) — Explicit in-scope and out-of-scope boundaries
 - [Current and future process](#current-and-future-process) — Before/after developer and team workflows
-- [Business requirements](#business-requirements) — Outcome-level requirements (`BR-1` to `BR-10`)
-- [Business rules](#business-rules) — Binding governance, licensing, and safety rules (`RULE-1` to `RULE-11`)
+- [Business requirements](#business-requirements) — Outcome-level requirements (`BR-1` to `BR-11`)
+- [Business rules](#business-rules) — Binding governance, licensing, and safety rules (`RULE-1` to `RULE-12`)
 - [Constraints and assumptions](#constraints-and-assumptions) — Platform, licensing, and operational limits
 - [Cost and benefit](#cost-and-benefit) — Cost bearers and expected value
 - [Traceability](#traceability) — Downstream mapping to PRD/SRS, tests, and tickets
@@ -75,6 +75,7 @@ Tarot IDE is governed by five foundational principles derived from [README.md](.
 - Workspace-level agent automation (steering rules, hooks, schedules, declarative workflows, skills, powers, local memory, and multi-agent crew).
 - Human-in-the-loop safety controls: Workspace Trust, Safe Mode, out-of-repo capability permissions, file-write review gates, and checkpoints.
 - Read-only interoperability with external AI workspace configurations (giving precedence to `.tarot/`).
+- Multi-tool Agent Skills discovery across workspace and global tool folders (`.tarot/skills/`, `.agents/skills/`, `.claude/skills/`, `.codex/skills/`, and global equivalents) with brand-agnostic source badges (`.tarot`, `.agents`, `.claude`, `.codex`, `power`, `external`) and `.tarot/` precedence.
 - Native maintenance and editing of existing external SDD frameworks (e.g., BMAD, Lightweight SDD, GitHub Specs) via Tarot workflows, crew, and extensions (primary), with optional migration to `.tarot/` (secondary) *(planned — not yet implemented)*.
 - Local-only telemetry and observability for local AI tools (`claude`, `codex`, `agy`, ACP) and user-opted MCP servers to support usage observation and management.
 - Opt-in Tarot User Profile & Online Account integration (connecting to the Tarot-operated backend to maintain account preferences, status, plugins, and profile info) *(planned — not yet implemented)*.
@@ -127,8 +128,9 @@ flowchart LR
 | **BR-6** | **Provide Frictionless Migration from External Tools:** Developers coming from other AI IDEs can reuse existing rules and workspaces without forced lock-in. | `[ASSUMPTION: Project Maintainer]` | [README.md](../../README.md) | Should | Read-only interop tests confirm external rules load as fallback while Tarot writes only to `.tarot/`. |
 | **BR-7** | **Achieve Cross-Platform Release Readiness:** Linux x64 and Windows x64 builds pass automated smoke tests and accessibility validation for `v1.0.0`. | `[ASSUMPTION: Project Maintainer]` | [PROJECT_CONTEXT.md](../../docs/PROJECT_CONTEXT.md) | Should | CI release gates green for Linux `.deb` and Windows `.zip`; manual screen-reader checklist signed off. |
 | **BR-8** | **Support & Maintain External SDD Frameworks *(Planned)*:** Projects already using an external SDD framework (e.g., BMAD, Lightweight SDD, GitHub Specs) can be maintained and edited natively via Tarot workflows, crew, and extensions (primary), or optionally migrated to `.tarot/` (secondary). | `[ASSUMPTION: Project Maintainer]` | User input (2026-12-11) | Should | Integration tests verify in-place SDD editing via Tarot workflows/crew and non-destructive migration to `.tarot/`. |
-| **BR-9** | **Observe & Control Local AI Tools and Opt-In MCP Servers:** Users can observe and manage usage of local AI tools and opted-in MCP servers through local-only telemetry without emitting data externally. | `[ASSUMPTION: Project Maintainer]` | User input (2026-12-11) | Should | Telemetry tests verify local capture for AI CLIs and opted-in MCP servers with 0 external network calls. |
+| **BR-9** | **Observe & Control Local AI Tools and Opt-In MCP Servers:** Users can observe and manage usage, health, and configuration of local AI tools and opted-in MCP servers through a unified local Control Center and local-only telemetry without emitting data externally. | `[ASSUMPTION: Project Maintainer]` | User input (2026-12-11) | Should | Telemetry and UI tests verify local capture and unified Control Center management for AI CLIs and opted-in MCP servers with 0 external network calls. |
 | **BR-10** | **Support Opt-In Tarot Account & Profile Sync *(Planned)*:** Users can optionally sign into a Tarot-specific account (backed by the Tarot backend) to sync preferences, status, plugins, and profile info across devices while keeping full offline/signed-out IDE functionality. | `[ASSUMPTION: Project Maintainer]` | User input (2026-12-11) | Could | Integration tests verify opt-in sign-in, profile/preferences/plugin sync, and full local operation when signed out. |
+| **BR-11** | **Multi-Tool Agent Skill Discovery & Source Attribution:** Developers using multiple local AI CLIs see workspace and global skills in one unified list with brand-agnostic source badges (`.tarot`, `.agents`, `.claude`, `.codex`, `power`, `external`) while `.tarot/` keeps precedence and external skill folders remain read-only. | `[ASSUMPTION: Project Maintainer]` | User input (2026-12-11) | Should | Skill discovery and UI tests verify unified workspace/global listing, brand-agnostic source badges, `.tarot/` precedence, and read-only enforcement on external skill folders. |
 
 ## Business rules
 
@@ -143,6 +145,7 @@ flowchart LR
 - **RULE-9 — External SDD Framework Coexistence & Migration *(Planned — not yet implemented)*:** When a project already uses an external SDD framework (such as BMAD, Lightweight SDD, or GitHub Specs), Tarot IDE must allow maintaining and editing that framework's artifacts in place using Tarot workflows, crew, and extensions as the primary mode, and offer migration to `.tarot/` as a secondary option without forcing migration. *Owner: `[ASSUMPTION: Project Maintainer]` · Source: User input (2026-12-11).*
 - **RULE-10 — Local-Only AI & MCP Observability:** Tarot IDE must never send telemetry to external or vendor-operated servers, and must collect local-only telemetry for local AI tools and user-opted MCP servers (and future local tools) solely for local usage observation and management. *Owner: `[ASSUMPTION: Project Maintainer]` · Source: User input (2026-12-11).*
 - **RULE-11 — Opt-In Tarot Account & Profile Boundary *(Planned — not yet implemented)*:** Tarot IDE may integrate with a Tarot-operated account backend to maintain user profile info, preferences, status, and plugins, provided that sign-in is strictly opt-in (full IDE functionality works signed-out/offline), credentials are stored securely, and no user code, prompts, or local telemetry are uploaded to the account backend. *Owner: `[ASSUMPTION: Project Maintainer]` · Source: User input (2026-12-11).*
+- **RULE-12 — Multi-Tool Skill Discovery, Precedence & Read-Only Boundary:** Tarot IDE must discover skills across `.tarot/skills/` and supported external tool directories (workspace and global `.agents/`, `.claude/`, `.codex/`, legacy external) under Workspace Trust, Safe Mode, `pathGuard` symlink checks, and `tarot.interop.externalTools.enabled`, displaying brand-agnostic source badges (`.tarot`, `.agents`, `.claude`, `.codex`, `power`, `external`) while keeping `.tarot/` highest precedence and restricting writes exclusively to `.tarot/skills/` and `~/.tarot/skills/`. *Owner: `[ASSUMPTION: Project Maintainer]` · Source: User input (2026-12-11).*
 
 ## Constraints and assumptions
 
@@ -184,6 +187,7 @@ flowchart LR
 | **BR-8** | Support & Maintain External SDD Frameworks *(Planned)* | — | — | — |
 | **BR-9** | Observe & Control Local AI Tools and Opt-In MCP Servers | — | — | — |
 | **BR-10** | Support Opt-In Tarot Account & Profile Sync *(Planned)* | — | — | — |
+| **BR-11** | Multi-Tool Agent Skill Discovery & Source Attribution | — | — | — |
 
 ## Open questions
 

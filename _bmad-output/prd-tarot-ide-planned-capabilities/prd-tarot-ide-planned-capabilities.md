@@ -18,10 +18,10 @@ sources:
 - [Problem and users](#problem-and-users) — Who hurts today and what this initiative solves
 - [OKRs](#okrs) — Three-band success targets and counter-metrics
 - [Scope and non-goals](#scope-and-non-goals) — In now, later, never, and existing-product impact
-- [Invariants](#invariants) — Binary rules every epic inherits (`INV-1` to `INV-6`)
+- [Invariants](#invariants) — Binary rules every epic inherits (`INV-1` to `INV-7`)
 - [Shared nouns and seams](#shared-nouns-and-seams) — Cross-epic domain nouns and external boundaries
 - [Journeys](#journeys) — End-to-end user capability flows (`UJ-1` to `UJ-3`)
-- [Capabilities Matrix](#capabilities-matrix) — Mapping `CAP-1`–`CAP-5` to `E01`–`E03` and OKRs
+- [Capabilities Matrix](#capabilities-matrix) — Mapping `CAP-1`–`CAP-6` to `E01`–`E03` and OKRs
 - [Epic map](#epic-map) — Shippable vertical slices (`E01` to `E03`)
 - [Deferred decisions and risks](#deferred-decisions-and-risks) — Open questions (`OQ-1` to `OQ-4`) and initiative risks
 
@@ -83,6 +83,7 @@ Tarot IDE already delivers local BYOA orchestration and `.tarot/` Spec-Driven De
 - **INV-4 — Zero External Telemetry (`RULE-10`):** Tarot IDE shall store AI tool and MCP telemetry locally and emit zero telemetry to external servers.
 - **INV-5 — Signed-Out Parity (`RULE-11`):** Tarot IDE shall preserve full local IDE, BYOA, SDD, and MCP functionality when signed out or offline.
 - **INV-6 — Account Data Boundary (`RULE-11`):** Tarot IDE shall sync only profile info, preferences, status, and plugins, excluding code, prompts, and local telemetry.
+- **INV-7 — Read-Only External Skill Boundary (`RULE-12`):** Tarot IDE shall treat external skill directories as read-only fallbacks behind `.tarot/` and block workspace skills without Workspace Trust.
 
 ## Shared nouns and seams
 
@@ -94,6 +95,7 @@ Tarot IDE already delivers local BYOA orchestration and `.tarot/` Spec-Driven De
 | **MCP Server** | User-configured local or remote Model Context Protocol server | `configured` &rarr; `opted-in` &rarr; `disabled` | `.tarot/settings/mcp.json` / user settings |
 | **Tarot Account** | Optional user identity on the Tarot-operated backend | `signed-out` &rarr; `authenticated` &rarr; `syncing` | Tarot Account Backend + local `SecretStorage` |
 | **Sync Profile** | Portable bundle of preferences, status, plugins, and profile metadata | `local-only` &rarr; `synced` &rarr; `conflict` | Tarot Account Backend / local cache |
+| **Agent Skill** | Reusable agent instruction skill (`source`: `tarot \| agents \| claude \| codex \| kiro \| power`; `scope`: `workspace \| global \| power`) | `discovered` &rarr; `active` &rarr; `shadowed` | `.tarot/` or read-only external skill dir |
 
 ### External Seams
 
@@ -118,18 +120,19 @@ flowchart LR
 | **CAP-1** | External SDD Framework Detection & In-Place Editing | `E01` | `OKR-1` |
 | **CAP-2** | Optional Non-Destructive External SDD Migration to `.tarot/` | `E01` | `OKR-1` |
 | **CAP-3** | Local-Only AI CLI & Opted-In MCP Telemetry Collection | `E02` | `OKR-2` |
-| **CAP-4** | Local AI & MCP Observability Dashboard & Management Controls | `E02` | `OKR-2` |
+| **CAP-4** | Unified AI Tools & MCP Control Center (Health, Config & Local Usage) | `E02` | `OKR-2` |
 | **CAP-5** | Opt-In Tarot Account Auth & Profile/Preferences/Plugin Sync | `E03` | `OKR-3` |
+| **CAP-6** | Multi-Tool Agent Skill Discovery & Source Badges | `E01` | `OKR-1` |
 
 ## Epic map
 
 ### E01: External SDD Coexistence & Migration
-- **Owns:** `CAP-1`, `CAP-2`
+- **Owns:** `CAP-1`, `CAP-2`, `CAP-6`
 - **Delivers:** Detection and in-place editing of supported external SDD frameworks via Tarot workflows, crew, and extensions, plus secondary migration to `.tarot/` for developers on brownfield repos.
 - **Done when:** Supported external SDD repos run through Tarot workflows/crew in place under `INV-1`–`INV-3`, and optional migration produces valid `.tarot/` artifacts without data loss.
 - **Moves:** `OKR-1`
 - **Dependencies:** None (first epic candidate).
-- *Saved for this epic:* Support BMAD, GitHub Spec Kit, OpenSpec, Superpowers, and Kiro; migration to `.tarot/` is second priority behind in-place maintenance (`BR-8` / `RULE-9`).
+- *Saved for this epic:* Support BMAD, GitHub Spec Kit, OpenSpec, Superpowers, and Kiro; migration to `.tarot/` is second priority behind in-place maintenance (`BR-8` / `RULE-9`). For `CAP-6` (`INV-7`), discover skills with precedence `global external < global .tarot < powers < workspace external < workspace .tarot`, render `/${id} · <source>` tree badges (`external` for legacy dirs), and expose `MarkdownString` tooltips showing shadowed sources.
 
 ### E02: Local AI & MCP Observability
 - **Owns:** `CAP-3`, `CAP-4`
@@ -137,7 +140,7 @@ flowchart LR
 - **Done when:** All local AI CLI and opted-in MCP server calls are observable and manageable locally with `0` external telemetry emissions (`INV-4`).
 - **Moves:** `OKR-2`
 - **Dependencies:** None (can run in parallel with `E01`).
-- *Saved for this epic:* Covers local AI tools, opted-in MCP servers, and future local tools (`BR-9` / `RULE-10`); rolling 7–30 day retention + 50–100 MB disk cap, rotating/purging `.jsonl`/logs on IDE startup or session close.
+- *Saved for this epic:* Covers local AI tools (`Claude`, `Codex`, `Agy`, `Hermes`, `OpenCode`/ACP), opted-in MCP servers, and future local tools (`BR-9` / `RULE-10`); rolling 7–30 day retention + 50–100 MB disk cap, rotating/purging `.jsonl`/logs on IDE startup or session close; delivered via a unified AI Tools & CLI Control Center editor webview (binary path, version vs. baseline, auth/env readiness, enable/disable toggle, default model/effort, local JSONL usage/error counts) with lightweight sidebar status (`Option A`). Smart fallback routing profiles (`Option C`) parked as fast-follow.
 
 ### E03: Opt-In Tarot Account & Profile Sync
 - **Owns:** `CAP-5`

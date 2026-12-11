@@ -3,7 +3,7 @@ title: 'Migrate external SDD artifacts into .tarot/'
 type: feature
 ticket: 2
 created: '2026-12-11'
-status: built
+status: done
 baseline_revision: 'cc9e327166acfaf53a62047d4a39bcb2e87ae9c7'
 route: full
 route_source: auto

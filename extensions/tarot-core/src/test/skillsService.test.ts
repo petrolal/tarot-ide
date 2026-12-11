@@ -8,7 +8,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, it } from 'node:test';
-import { parseGitSkillUrl, parseSkillMarkdown, resolveSkillsForPrompt, SkillDefinition, TarotSkillsService } from '../skills/skillsService';
+import { formatSkillSourceBadge, parseGitSkillUrl, parseSkillMarkdown, resolveSkillsForPrompt, SkillDefinition, TarotSkillsService } from '../skills/skillsService';
 
 function makeSkill(overrides: Partial<SkillDefinition>): SkillDefinition {
 	return {
@@ -114,6 +114,52 @@ describe('skillsService', () => {
 			assert.ok(discovered.some(s => s.id === 'claude-lint' && s.scope === 'workspace'));
 			const shared = discovered.find(s => s.id === 'shared-skill');
 			assert.equal(shared?.name, 'Tarot Shared');
+			assert.equal(shared?.source, 'tarot');
+			assert.deepEqual(shared?.shadowedSources, ['agents']);
+		} finally {
+			await fs.rm(tmp, { recursive: true, force: true });
+		}
+	});
+
+	it('E01-REQ-08: discovers global/workspace .codex, .claude, .agents, and .tarot with source badges and pathGuard symlink confinement', async () => {
+		const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tarot-e01-req08-'));
+		const homeDir = path.join(tmp, 'home');
+		const wsDir = path.join(tmp, 'ws');
+		const outsideDir = path.join(tmp, 'outside');
+		try {
+			await fs.mkdir(path.join(homeDir, '.codex', 'skills', 'global-codex'), { recursive: true });
+			await fs.writeFile(path.join(homeDir, '.codex', 'skills', 'global-codex', 'SKILL.md'), '---\nname: Global Codex\n---\nBody', 'utf8');
+
+			await fs.mkdir(path.join(homeDir, '.tarot', 'skills', 'global-codex'), { recursive: true });
+			await fs.writeFile(path.join(homeDir, '.tarot', 'skills', 'global-codex', 'SKILL.md'), '---\nname: Global Tarot Override\n---\nBody', 'utf8');
+
+			await fs.mkdir(path.join(wsDir, '.codex', 'skills', 'ws-codex'), { recursive: true });
+			await fs.writeFile(path.join(wsDir, '.codex', 'skills', 'ws-codex', 'SKILL.md'), '---\nname: WS Codex\n---\nBody', 'utf8');
+
+			// Escaping symlink inside .agents/skills must be rejected by pathGuard
+			await fs.mkdir(path.join(outsideDir, 'evil-skill'), { recursive: true });
+			await fs.writeFile(path.join(outsideDir, 'evil-skill', 'SKILL.md'), '---\nname: Evil\n---\nBody', 'utf8');
+			await fs.mkdir(path.join(wsDir, '.agents', 'skills'), { recursive: true });
+			await fs.symlink(path.join(outsideDir, 'evil-skill'), path.join(wsDir, '.agents', 'skills', 'evil-skill'));
+
+			const service = new TarotSkillsService();
+			const discovered = await service.discover(wsDir, true, undefined, { homeDir, includeExternal: true, includeKiro: true });
+
+			const globalWin = discovered.find(s => s.id === 'global-codex');
+			assert.equal(globalWin?.name, 'Global Tarot Override');
+			assert.equal(globalWin?.source, 'tarot');
+			assert.deepEqual(globalWin?.shadowedSources, ['codex']);
+
+			const wsCodex = discovered.find(s => s.id === 'ws-codex');
+			assert.equal(wsCodex?.source, 'codex');
+			assert.equal(wsCodex?.scope, 'workspace');
+
+			assert.equal(discovered.some(s => s.id === 'evil-skill'), false);
+
+			assert.equal(formatSkillSourceBadge('tarot'), '.tarot');
+			assert.equal(formatSkillSourceBadge('codex'), '.codex');
+			assert.equal(formatSkillSourceBadge('kiro'), 'external');
+			assert.equal(formatSkillSourceBadge('power'), 'power');
 		} finally {
 			await fs.rm(tmp, { recursive: true, force: true });
 		}

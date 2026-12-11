@@ -6,7 +6,7 @@
 import * as vscode from 'vscode';
 import { CustomAgentProfile, TarotCustomAgentService } from '../agents/customAgentService';
 import { TarotPowersService } from '../powers/powersService';
-import { SkillDefinition, TarotSkillsService } from '../skills/skillsService';
+import { formatSkillSourceBadge, SkillDefinition, TarotSkillsService } from '../skills/skillsService';
 import { arcanaIcon, BaseTarotTreeProvider, getWorkspaceRoot, SimpleTreeItem } from './tarotSidebarViews';
 
 export class SkillTreeItem extends SimpleTreeItem {
@@ -34,29 +34,41 @@ export class SkillsTreeProvider extends BaseTarotTreeProvider {
 		private readonly extensionUri: vscode.Uri,
 	) {
 		super([
-			'**/{.tarot,.kiro,.agents,.claude}/skills/**/SKILL.md',
+			'**/{.tarot,.kiro,.agents,.claude,.codex}/skills/**/SKILL.md',
 			'**/{.tarot,.kiro}/powers/**/skills/**/SKILL.md',
 		]);
 	}
 
 	private toSkillItem(skill: SkillDefinition): SkillTreeItem {
 		const item = new SkillTreeItem(skill.name, skill);
-		const badges: string[] = [`/${skill.id}`];
-		if (skill.hasScripts) {
-			badges.push('scripts');
-		}
-		if (skill.hasReferences) {
-			badges.push('refs');
-		}
-		item.description = badges.join(' · ');
+		const effectiveSource = skill.source ?? (skill.scope === 'power' ? 'power' : 'tarot');
+		const sourceBadge = formatSkillSourceBadge(effectiveSource);
+		item.description = `/${skill.id} · ${sourceBadge}`;
 		item.iconPath = arcanaIcon(this.extensionUri, '02-high-priestess.svg');
 		item.contextValue = 'tarotSkillItem';
-		item.tooltip = [
-			`${skill.name} (${skill.scope})`,
+
+		const capabilities: string[] = [];
+		if (skill.hasScripts) {
+			capabilities.push('scripts');
+		}
+		if (skill.hasReferences) {
+			capabilities.push('references');
+		}
+		const tooltipLines = [
+			`**${skill.name}** (${skill.scope} · \`${sourceBadge}\`)`,
+			'',
 			skill.description || vscode.l10n.t('Agent Skill'),
-			vscode.l10n.t('Invoke: /{0} or ${0}', skill.id),
-			vscode.l10n.t('Path: {0}', skill.skillFilePath),
-		].join('\n');
+			'',
+			vscode.l10n.t('Invoke: `/{0}` or `${0}`', skill.id),
+			...(capabilities.length > 0 ? [vscode.l10n.t('Includes: {0}', capabilities.join(', '))] : []),
+			...(skill.shadowedSources && skill.shadowedSources.length > 0
+				? [vscode.l10n.t('Overrides: {0}', skill.shadowedSources.map(s => formatSkillSourceBadge(s)).join(', '))]
+				: []),
+			vscode.l10n.t('Path: `{0}`', skill.skillFilePath),
+		];
+		const md = new vscode.MarkdownString(tooltipLines.join('\n'));
+		md.isTrusted = false;
+		item.tooltip = md;
 		item.command = {
 			command: 'vscode.open',
 			title: vscode.l10n.t('Open SKILL.md'),
@@ -78,8 +90,8 @@ export class SkillsTreeProvider extends BaseTarotTreeProvider {
 		}
 
 		const scopes: Array<{ key: 'workspace' | 'global' | 'power'; label: string; desc: string; icon: string }> = [
-			{ key: 'workspace', label: vscode.l10n.t('Workspace'), desc: '.tarot/skills', icon: 'folder' },
-			{ key: 'global', label: vscode.l10n.t('Global'), desc: '~/.tarot/skills', icon: 'globe' },
+			{ key: 'workspace', label: vscode.l10n.t('Workspace'), desc: '.tarot / .agents / .claude / .codex', icon: 'folder' },
+			{ key: 'global', label: vscode.l10n.t('Global'), desc: '~/.tarot / ~/.agents / ~/.claude / ~/.codex', icon: 'globe' },
 			{ key: 'power', label: vscode.l10n.t('From Powers'), desc: 'powers', icon: 'zap' },
 		];
 
