@@ -1,6 +1,3 @@
-<!-- bmad:context -->
-<!-- Verified 2026-12-11 against bc51d8751f8. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
-
 ## tarot-ide
 
 Agentic IDE fork of `microsoft/vscode` (`Code - OSS 1.150.0`, working branch `tarot-main`) with BYOA orchestration (`claude`, `codex`, `agy`, ACP servers). TypeScript/Node, `pnpm`, built-in extension `extensions/tarot-core/`. Living engineering handbooks live in `docs/`.
@@ -21,6 +18,7 @@ Agentic IDE fork of `microsoft/vscode` (`Code - OSS 1.150.0`, working branch `ta
 ## Where things are
 
 - Engineering handbook, CLI matrix, `.tarot/` contracts, P0 invariants, `src/vs/` diff map, and active backlog: `docs/PROJECT_CONTEXT.md` (read before planning or editing)
+- Spec-driven workflow (OpenSpec): `openspec/specs/` (active specs), `openspec/changes/` (open changes), and `openspec/config.yaml` — manage with `openspec list` and `openspec validate --all`
 - Upstream `microsoft/vscode` sync protocol & conflict matrix: `docs/UPSTREAM_SYNC.md`
 - `extensions/tarot-core/` architecture, Arcana palette, and BYOA patterns: `.github/instructions/tarot-ide.instructions.md`
 - Reusable milestone/feature/sync prompts: `.github/prompts/tarot-{execute-milestone,new-feature,upstream-sync}.prompt.md`
@@ -48,5 +46,3 @@ Agentic IDE fork of `microsoft/vscode` (`Code - OSS 1.150.0`, working branch `ta
 - `reviewFileWritesForTurn` (`review/fileWriteReviewGate.ts`) must never be skipped on error, cancellation, Cron, Crew, or Subagent DAG; `rejectHunk` must not zero pre-existing files without snapshot, and `restoreCheckpointFiles` must not delete tracked files.
 - `pathGuard` requires directory separator + `fs.realpath` (symlink escape); repo `.tarotignore` negations (`!pattern`) must never override global `~/.tarot/settings/tarotignore`.
 - Child processes (hooks, watch, ACP, adapters) must use process-group kill (`SIGTERM` → `SIGKILL`) and bounded buffers; webview streaming must use `requestAnimationFrame` and `sessionSync.ts` uses `mtime/size` cache.
-
-<!-- /bmad:context -->
