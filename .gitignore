@@ -10,6 +10,9 @@ package-lock.json
 !build/agent-sdk/agents/*/package-lock.json
 .tmp/
 .build/
+# `nix build`/`nix develop` output symlinks (flake.nix, nix/*.nix)
+/result
+/result-*
 /extensionsCG/
 .vscode/extensions/**/out/
 extensions/**/dist/

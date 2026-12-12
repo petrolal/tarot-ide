@@ -152,6 +152,58 @@ jobs:
           tarot --no-sandbox --user-data-dir=/tmp/tarot-smoke-userdata-2 --version
           apt-get purge -y -qq tarot
 
+  nix-build-smoke:
+    name: Nix package build + smoke test (x86_64-linux)
+    needs: build-linux-x64
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Tarot IDE
+        uses: actions/checkout@v4
+
+      - name: Download Linux installers
+        uses: actions/download-artifact@v4
+        with:
+          name: tarot-ide-linux-x64
+          path: dist
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Build nix/package.nix against the .deb this workflow run just produced
+        # Not `nix build .#default`: that fetches a *published* release's
+        # .deb by its pinned URL/hash, which doesn't exist yet for this run
+        # (especially on workflow_dispatch, with no tag at all). Overriding
+        # `src` with the artifact build-linux-x64 just built validates the
+        # packaging logic (autoPatchelf, desktop files, wrapper) every run,
+        # independent of the release pipeline (see design.md Decision 6).
+        run: |
+          set -ex
+          DEB_FILE="$(find "$PWD/dist" -name '*.deb' -print -quit)"
+          test -n "$DEB_FILE"
+          nix build --impure --no-link --print-out-paths --expr '
+            let
+              flake = builtins.getFlake (toString ./.);
+              pkgs = import flake.inputs.nixpkgs { system = "x86_64-linux"; };
+            in
+            import ./nix/package.nix { inherit pkgs; src = /. + "'"$DEB_FILE"'"; }
+          ' | tee /tmp/nix-package-out
+          echo "NIX_PACKAGE_OUT=$(cat /tmp/nix-package-out)" >> "$GITHUB_ENV"
+
+      - name: Smoke check the packaged binary
+        run: |
+          set -ex
+          "$NIX_PACKAGE_OUT/bin/tarot" --version
+
+      - name: Confirm no Microsoft apt endpoint was registered (AGENTS.md §2c)
+        run: |
+          set -ex
+          test ! -f /etc/apt/sources.list.d/vscode.sources
+          test ! -f /etc/apt/sources.list.d/vscode.list
+          test ! -f /usr/share/keyrings/microsoft.gpg
+          echo "OK: the Nix package build did not register packages.microsoft.com"
+
   build-win32-x64:
     # Preview until WINDOWS_PFX_BASE64 / WINDOWS_PFX_PASSWORD secrets are set;
     # smoke-tested in CI below.
@@ -232,7 +284,7 @@ jobs:
     name: Publish GitHub Release
     permissions:
       contents: write
-    needs: [build-linux-x64, smoke-test-linux-deb, build-win32-x64, smoke-test-win32-x64]
+    needs: [build-linux-x64, smoke-test-linux-deb, nix-build-smoke, build-win32-x64, smoke-test-win32-x64]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

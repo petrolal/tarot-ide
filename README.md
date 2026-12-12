@@ -73,6 +73,8 @@ Ships **Tarot Arcana Dark** and **Tarot Arcana Light** color themes plus the **T
 - Platform toolchains for building Electron (see the [upstream prerequisites](https://github.com/microsoft/vscode/wiki/How-to-Contribute#prerequisites) for your OS), plus `git`.
 - Optional: one or more agent CLIs on your `PATH` — `claude`, `codex`, `agy`. Tarot IDE starts and reports missing ones instead of failing.
 
+**On NixOS/Nix:** `nix develop` in the repo root gives you Node 24.22.3, pnpm, and the native toolchain in one step instead of installing the above manually — skip straight to [Getting Started](#getting-started)'s `pnpm install`. If you just want to run Tarot IDE without building it, `nix run github:petrolal/tarot-ide/tarot-main#default -- --version` installs the published `.deb` release as a Nix package (`x86_64-linux` only; see `flake.nix`).
+
 ## Getting Started
 
 ```bash

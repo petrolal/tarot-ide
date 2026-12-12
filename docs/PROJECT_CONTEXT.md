@@ -13,7 +13,7 @@
 | **Marketplace / Licença** | **Open VSX** (`open-vsx.org`) · **GNU GPL v3.0** (`LICENSE`, `NOTICE.md`; MIT upstream em `LICENSE-VSCODE-MIT.txt`) |
 | **Temas / Copilot / Telemetria** | `Tarot Arcana Dark`/`Light` + `tarot-arcana-icons` · Copilot/telemetria desativados (`enableTelemetry: false`, sem `defaultChatAgent`) |
 | **Runtime & Build** | Electron `43.8.13` · Node `24.22.3` (`.nvmrc`) · `pnpm@12.16.0` (`npm` bloqueado) · TS `ES2024` + `gulp` + `esbuild` |
-| **Plataformas** | **Linux x64** (`.deb`/`.rpm`, **Stable**, Gate `tarot-release.yml` + `smoke-test-linux-deb` + `SHA256SUMS`) · **Windows x64** (`.zip`, **Preview**) · **macOS arm64** (sem runner CI) · **Web remoto** (`tarot-server`/`tarot-tunnel`, `extensionKind: ["workspace"]`) · **Web puro** (sem BYOA local) |
+| **Plataformas** | **Linux x64** (`.deb`/`.rpm`, **Stable**, Gate `tarot-release.yml` + `smoke-test-linux-deb` + `SHA256SUMS`) · **NixOS/Nix x86_64-linux** (`flake.nix` → `nix develop` para build, `nix build .#default`/`nix run .#default` para instalar a partir do `.deb` publicado, Gate `nix-build-smoke`) · **Windows x64** (`.zip`, **Preview**) · **macOS arm64** (sem runner CI) · **Web remoto** (`tarot-server`/`tarot-tunnel`, `extensionKind: ["workspace"]`) · **Web puro** (sem BYOA local) |
 
 ### CLIs BYOA Suportados (`detectBinary.ts` — `KNOWN_MINIMUM_VERSIONS`)
 
