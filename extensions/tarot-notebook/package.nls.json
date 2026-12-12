@@ -1,0 +1,17 @@
+{
+  "displayName": "Tarot Notebook",
+  "description": "Standalone Google Colab-inspired Jupyter Notebook editor and kernel runtime for Tarot IDE.",
+  "customEditor.displayName": "Tarot Notebook",
+  "viewsContainer.title": "Tarot Notebook",
+  "view.variables.name": "Variables",
+  "view.interactive.name": "Interactive Window",
+  "cmd.selectKernel.title": "Select Python / Jupyter Kernel",
+  "cmd.restartKernel.title": "Restart Kernel",
+  "cmd.interruptKernel.title": "Interrupt Kernel",
+  "cmd.connectRemoteServer.title": "Connect to Remote Jupyter Server",
+  "cmd.exportPython.title": "Export Notebook as Python (.py)",
+  "cmd.exportHtml.title": "Export Notebook as HTML (.html)",
+  "cmd.runPythonCell.title": "Run Current # %% Cell in Interactive Window",
+  "cmd.openInteractiveWindow.title": "Open Interactive Python Window",
+  "cmd.refreshVariables.title": "Refresh Variables"
+}

@@ -177,41 +177,52 @@ export const activate: ActivationFunction<void> = (ctx) => {
 		hr {
 			border: 0;
 			height: 2px;
-			border-bottom: 2px solid;
+			border-bottom: 2px solid var(--vscode-notebook-cellBorderColor, currentColor);
 		}
 
-		h2, h3, h4, h5, h6 {
-			font-weight: normal;
+		#preview {
+			font-size: 14px;
+			line-height: 1.6;
+			padding: 12px 16px;
+			max-width: 960px;
+			box-sizing: border-box;
+		}
+
+		h1, h2, h3, h4, h5, h6 {
+			font-weight: 600;
+			line-height: 1.3;
+			margin: 1.15em 0 0.5em 0;
+			letter-spacing: -0.01em;
 		}
 
 		h1 {
-			font-size: 2.3em;
+			font-size: 1.65em;
+			padding-bottom: 0.3em;
+			border-bottom: 1px solid var(--vscode-notebook-cellBorderColor, rgba(128, 128, 128, 0.25));
 		}
 
 		h2 {
-			font-size: 2em;
+			font-size: 1.35em;
+			padding-bottom: 0.25em;
+			border-bottom: 1px solid var(--vscode-notebook-cellBorderColor, rgba(128, 128, 128, 0.18));
+			color: var(--vscode-textLink-activeForeground, inherit);
 		}
 
 		h3 {
-			font-size: 1.7em;
-		}
-
-		h3 {
-			font-size: 1.5em;
+			font-size: 1.15em;
+			color: var(--vscode-textLink-foreground, inherit);
 		}
 
 		h4 {
-			font-size: 1.3em;
+			font-size: 1.05em;
 		}
 
-		h5 {
-			font-size: 1.2em;
+		h5, h6 {
+			font-size: 0.95em;
 		}
 
-		h1,
-		h2,
-		h3 {
-			font-weight: normal;
+		p {
+			margin: 0 0 0.75em 0;
 		}
 
 		div {
@@ -243,54 +254,74 @@ export const activate: ActivationFunction<void> = (ctx) => {
 		table {
 			border-collapse: collapse;
 			border-spacing: 0;
+			margin: 0.9em 0;
 		}
 
 		table th,
 		table td {
-			border: 1px solid;
+			border: 1px solid var(--vscode-notebook-cellBorderColor, rgba(128, 128, 128, 0.28));
 		}
 
 		table > thead > tr > th {
 			text-align: left;
-			border-bottom: 1px solid;
+			font-weight: 600;
+			background-color: var(--vscode-notebook-outputContainerBackgroundColor, rgba(130, 130, 130, 0.14));
+			border-bottom: 1px solid var(--vscode-notebook-cellBorderColor, rgba(128, 128, 128, 0.28));
 		}
 
 		table > thead > tr > th,
 		table > thead > tr > td,
 		table > tbody > tr > th,
 		table > tbody > tr > td {
-			padding: 5px 10px;
+			padding: 7px 12px;
+		}
+
+		table > tbody > tr:nth-child(even) {
+			background-color: var(--vscode-notebook-cellHoverBackground, rgba(130, 130, 130, 0.06));
 		}
 
 		table > tbody > tr + tr > td {
-			border-top: 1px solid;
+			border-top: 1px solid var(--vscode-notebook-cellBorderColor, rgba(128, 128, 128, 0.28));
 		}
 
 		blockquote {
-			margin: 0 7px 0 5px;
-			padding: 0 16px 0 10px;
-			border-left-width: 5px;
+			margin: 0.9em 0;
+			padding: 8px 14px;
+			background-color: var(--vscode-textBlockQuote-background, transparent);
+			border-left-width: 4px;
 			border-left-style: solid;
+			border-left-color: var(--vscode-textBlockQuote-border, currentColor);
+			border-radius: 4px;
 		}
 
 		code {
-			font-size: 1em;
+			font-size: 0.9em;
 			font-family: var(--vscode-editor-font-family);
+			color: var(--vscode-textPreformat-foreground, inherit);
+			background-color: var(--vscode-textPreformat-background, transparent);
+			padding: 2px 5px;
+			border-radius: 4px;
 		}
 
 		pre code {
 			line-height: 1.357em;
 			white-space: pre-wrap;
 			padding: 0;
+			background-color: transparent;
+		}
+
+		li {
+			margin: 0.25em 0;
 		}
 
 		li p {
-			margin-bottom: 0.7em;
+			margin-bottom: 0.5em;
 		}
 
 		ul,
 		ol {
-			margin-bottom: 0.7em;
+			margin: 0 0 0.85em 0;
+			padding-left: 1.6em;
 		}
 	`;
 	const template = document.createElement('template');

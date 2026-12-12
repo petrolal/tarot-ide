@@ -733,7 +733,8 @@
       "workbench.secondarySideBar.defaultVisibility": "visible",
       "window.commandCenter": true,
       "window.menuBarVisibility": "compact",
-      "editor.minimap.enabled": false
+      "editor.minimap.enabled": false,
+      "notebook.cellFocusIndicator": "border"
     },
     "configuration": {
       "title": "Tarot IDE",

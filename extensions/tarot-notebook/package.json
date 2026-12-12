@@ -1,0 +1,115 @@
+{
+  "name": "tarot-notebook",
+  "displayName": "%displayName%",
+  "description": "%description%",
+  "version": "0.1.0",
+  "publisher": "tarot-ide",
+  "license": "GPL-3.0",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Notebooks",
+    "Data Science"
+  ],
+  "activationEvents": [
+    "onCustomEditor:tarot.notebookEditor",
+    "onView:tarotNotebook.variables",
+    "onCommand:tarot.notebook.openInteractiveWindow",
+    "onCommand:tarot.notebook.runPythonCell"
+  ],
+  "main": "./dist/extension",
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "tarot.notebookEditor",
+        "displayName": "%customEditor.displayName%",
+        "selector": [
+          {
+            "filenamePattern": "*.ipynb"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
+    "viewsContainers": {
+      "panel": [
+        {
+          "id": "tarotNotebookPanel",
+          "title": "%viewsContainer.title%",
+          "icon": "$(symbol-variable)"
+        }
+      ]
+    },
+    "views": {
+      "tarotNotebookPanel": [
+        {
+          "id": "tarotNotebook.variables",
+          "name": "%view.variables.name%"
+        },
+        {
+          "id": "tarotNotebook.interactive",
+          "name": "%view.interactive.name%",
+          "type": "webview"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "tarot.notebook.selectKernel",
+        "title": "%cmd.selectKernel.title%",
+        "category": "Tarot Notebook"
+      },
+      {
+        "command": "tarot.notebook.restartKernel",
+        "title": "%cmd.restartKernel.title%",
+        "category": "Tarot Notebook"
+      },
+      {
+        "command": "tarot.notebook.interruptKernel",
+        "title": "%cmd.interruptKernel.title%",
+        "category": "Tarot Notebook"
+      },
+      {
+        "command": "tarot.notebook.connectRemoteServer",
+        "title": "%cmd.connectRemoteServer.title%",
+        "category": "Tarot Notebook"
+      },
+      {
+        "command": "tarot.notebook.exportPython",
+        "title": "%cmd.exportPython.title%",
+        "category": "Tarot Notebook"
+      },
+      {
+        "command": "tarot.notebook.exportHtml",
+        "title": "%cmd.exportHtml.title%",
+        "category": "Tarot Notebook"
+      },
+      {
+        "command": "tarot.notebook.runPythonCell",
+        "title": "%cmd.runPythonCell.title%",
+        "category": "Tarot Notebook"
+      },
+      {
+        "command": "tarot.notebook.openInteractiveWindow",
+        "title": "%cmd.openInteractiveWindow.title%",
+        "category": "Tarot Notebook"
+      },
+      {
+        "command": "tarot.notebook.refreshVariables",
+        "title": "%cmd.refreshVariables.title%",
+        "category": "Tarot Notebook",
+        "icon": "$(refresh)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "tarot.notebook.refreshVariables",
+          "when": "view == tarotNotebook.variables",
+          "group": "navigation"
+        }
+      ]
+    }
+  }
+}
