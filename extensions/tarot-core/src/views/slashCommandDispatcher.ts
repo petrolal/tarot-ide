@@ -45,7 +45,7 @@ export interface SlashCommandHost {
 	readonly workspaceRoot?: string;
 	readonly slashCommands?: readonly SlashCommandItem[];
 	readonly agentProfiles?: readonly SlashAgentProfileEntry[];
-	executeCommand(commandId: string): Promise<void>;
+	executeCommand(commandId: string, ...args: unknown[]): Promise<void>;
 	generateSpecFromActiveSession(): Promise<void>;
 	setMode(mode: AgentMode): Promise<void>;
 	toggleAgentFocusMode(): Promise<void>;
