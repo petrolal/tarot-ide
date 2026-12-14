@@ -18,7 +18,7 @@
     "onCommand:tarot.notebook.openInteractiveWindow",
     "onCommand:tarot.notebook.runPythonCell"
   ],
-  "main": "./dist/extension",
+  "main": "./out/extension",
   "scripts": {
     "compile": "gulp compile-extension:tarot-notebook && pnpm run build-webview",
     "watch": "pnpm run build-webview && gulp watch-extension:tarot-notebook",
