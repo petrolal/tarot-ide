@@ -31,16 +31,27 @@ function resolveMermaidTheme(): MermaidTheme {
 }
 
 let renderSeq = 0;
+let initializedTheme: MermaidTheme | undefined;
 
 /**
  * Renders one Mermaid diagram into `container`. `mermaid.render()` returns an SVG *string* by
  * design (there is no DOM-construction API for it) — the only HTML Tarot Notebook ever assigns
  * via `innerHTML` is this, Mermaid's own sanitized output, never the raw diagram source text.
+ *
+ * `mermaid.initialize()` resets Mermaid's own internal id/counter state, which a notebook with
+ * more than one diagram block made visible: calling it before every render (as this used to)
+ * corrupted every diagram after the first, since their marker/style ids were handed out by a
+ * counter that had just been reset back to the first diagram's values. Mermaid itself only
+ * needs (re-)initializing when the resolved theme actually changes, e.g. a dark/light toggle.
  */
 async function renderMermaidBlock(source: string, container: HTMLElement): Promise<void> {
 	const id = `tarot-mermaid-${++renderSeq}`;
 	try {
-		mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: resolveMermaidTheme() });
+		const theme = resolveMermaidTheme();
+		if (theme !== initializedTheme) {
+			mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme });
+			initializedTheme = theme;
+		}
 		const { svg } = await mermaid.render(id, source);
 		container.innerHTML = svg;
 		container.classList.remove('tarot-mermaid-error');
