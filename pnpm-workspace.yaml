@@ -146,6 +146,33 @@ overrides:
   '@azure/msal-node-extensions@5.3.2>keytar': file:extensions/microsoft-authentication/packageMocks/keytar
   # pdf.js needs a native canvas only in Node.js; the PDF preview runs it in a webview
   'pdfjs-dist>@napi-rs/canvas': '-'
+  # Dependency-vulnerability remediation (openspec/changes/remediate-dependency-vulnerabilities):
+  # force every workspace package onto a patched version regardless of what its own
+  # package.json declares, since pnpm does not hoist across independently-ranged
+  # workspace packages. `zod` is deliberately excluded — see that change's design.md.
+  # `@azure/msal-node` is ALSO deliberately excluded: the 5.x→7.x jump the fix needs
+  # removes the public `loopbackClient`/`ILoopbackClient` extensibility point that
+  # extensions/microsoft-authentication's remote-auth-flow strategy depends on, and
+  # drops `responseMode` from `InteractiveRequest` entirely — not a type-only break,
+  # a lost capability with no evident replacement. Deferred; see design.md.
+  proxy-addr: 2.0.8
+  cross-spawn: 7.1.2
+  shell-quote: 1.12.0
+  body-parser: 2.4.0
+  follow-redirects: 1.16.3
+  dompurify: 3.5.1
+  markdown-it: 14.3.3
+  image-size: 2.3.0
+  tar: 8.1.2
+  undici: 7.30.5
+  '@modelcontextprotocol/sdk': 1.32.2
+  # `scripts/package.json` separately pins `ws@8.21.0` (below the patched 8.23.0
+  # floor) with no root-level bump reaching it; `chrome-remote-interface` pins
+  # `ws@^7.2.0` (a 7.x range) and gets its own scoped override to a patched 7.x
+  # release instead of the general 8.x one, since forcing it onto a different
+  # major than it declared risks an unreviewed breaking change.
+  ws: 8.23.1
+  chrome-remote-interface>ws: 7.5.14
 # @vscode/extension-telemetry requires @microsoft/applicationinsights-common without declaring it. Each
 # version gets the one of its @microsoft/applicationinsights-web-basic, which the extensions bundle
 # anyway, instead of the one that pnpm happens to hoist for the whole workspace.
