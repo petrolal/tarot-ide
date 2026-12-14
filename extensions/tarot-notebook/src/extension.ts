@@ -167,7 +167,10 @@ export class TarotNotebookEditorProvider implements vscode.CustomEditorProvider<
 
 		webviewPanel.webview.options = {
 			enableScripts: true,
-			localResourceRoots: [vscode.Uri.joinPath(this.extensionUri, 'media')],
+			localResourceRoots: [
+				vscode.Uri.joinPath(this.extensionUri, 'media'),
+				vscode.Uri.joinPath(this.extensionUri, 'webview-out'),
+			],
 		};
 		webviewPanel.webview.html = this.getWebviewHtml(webviewPanel.webview);
 

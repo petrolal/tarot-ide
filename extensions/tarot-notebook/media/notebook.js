@@ -45,6 +45,15 @@
 		});
 	}
 
+	// `rows` only counts literal newlines, not the visual lines `white-space: pre-wrap`
+	// wraps long ones into, so it undersizes the textarea for wrapped prose and clips it
+	// (the box has `overflow: hidden`, no scrollbar, by design — see .nb-textarea-md).
+	// Must run after `ta` is attached to the document: `scrollHeight` needs real layout.
+	function autoSizeMarkdownTextarea(ta) {
+		ta.style.height = 'auto';
+		ta.style.height = `${ta.scrollHeight}px`;
+	}
+
 	function el(tag, className, text) {
 		const node = document.createElement(tag);
 		if (className) {
@@ -522,10 +531,9 @@
 				const ta = el('textarea', 'nb-textarea nb-textarea-md');
 				ta.value = cell.source || '';
 				ta.dataset.cellId = cell.id;
-				ta.rows = Math.max(2, String(cell.source || '').split('\n').length);
 				ta.oninput = () => {
 					cell.source = ta.value;
-					ta.rows = Math.max(2, ta.value.split('\n').length);
+					autoSizeMarkdownTextarea(ta);
 					post('updateCellSource', { cellId: cell.id, source: ta.value });
 				};
 				ta.onkeydown = e => {
@@ -575,6 +583,10 @@
 		mainScroll.appendChild(list);
 		workspace.appendChild(mainScroll);
 		root.appendChild(workspace);
+
+		for (const ta of root.querySelectorAll('.nb-textarea-md')) {
+			autoSizeMarkdownTextarea(ta);
+		}
 
 		if (focusedCellId) {
 			const target = root.querySelector(`textarea[data-cell-id="${focusedCellId}"]`);

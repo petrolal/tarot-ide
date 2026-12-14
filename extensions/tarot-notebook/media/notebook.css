@@ -355,6 +355,7 @@ body {
 	background: transparent;
 	color: var(--nb-fg);
 	padding: 10px 14px;
+	min-height: 62px;
 }
 
 /* Arcana syntax colors */
