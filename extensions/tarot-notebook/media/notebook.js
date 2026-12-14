@@ -19,6 +19,10 @@
 		kernel: null,
 		trusted: true,
 		safeMode: false,
+		// Set by a preview block's dblclick so the textarea that replaces it on the next
+		// render can land the caret near what was actually clicked, instead of at offset 0.
+		pendingCaretCellId: null,
+		pendingCaretOffset: 0,
 	};
 
 	const PY_KEYWORDS = new Set([
@@ -52,6 +56,16 @@
 	function autoSizeMarkdownTextarea(ta) {
 		ta.style.height = 'auto';
 		ta.style.height = `${ta.scrollHeight}px`;
+	}
+
+	// `lines` must be the same `source.split(/\r?\n/)` array a `data-src-line` index was
+	// captured against — the two always agree on where line boundaries fall.
+	function lineIndexToOffset(lines, lineIdx) {
+		let offset = 0;
+		for (let k = 0; k < lineIdx && k < lines.length; k++) {
+			offset += lines[k].length + 1;
+		}
+		return offset;
 	}
 
 	function el(tag, className, text) {
@@ -153,6 +167,7 @@
 				i++;
 				continue;
 			}
+			const blockStartLine = i;
 			const fence = trimmed.match(/^```\s*([A-Za-z0-9_+-]*)\s*$/);
 			if (fence) {
 				const lang = fence[1].toLowerCase();
@@ -168,6 +183,7 @@
 				const code = codeLines.join('\n');
 				if (lang === 'mermaid') {
 					const mermaidContainer = el('div', 'nb-mermaid');
+					mermaidContainer.dataset.srcLine = String(blockStartLine);
 					container.appendChild(mermaidContainer);
 					if (window.__tarotMermaid) {
 						window.__tarotMermaid.render(code, mermaidContainer);
@@ -176,6 +192,7 @@
 					}
 				} else {
 					const pre = el('pre', 'nb-md-code');
+					pre.dataset.srcLine = String(blockStartLine);
 					pre.appendChild(el('code', '', code));
 					container.appendChild(pre);
 				}
@@ -185,6 +202,7 @@
 			if (heading) {
 				const h = el('h' + heading[1].length);
 				h.id = `nb-h-${cellId}-${headingIdx++}`;
+				h.dataset.srcLine = String(blockStartLine);
 				appendInlineFormatted(h, heading[2]);
 				container.appendChild(h);
 				i++;
@@ -200,12 +218,14 @@
 					}
 				}
 				const bq = el('blockquote');
+				bq.dataset.srcLine = String(blockStartLine);
 				appendInlineFormatted(bq, bqLines.join(' '));
 				container.appendChild(bq);
 				continue;
 			}
 			if (trimmed.includes('|') && i + 1 < lines.length && /^\s*\|?\s*[-:]+/.test(lines[i + 1])) {
 				const table = el('table');
+				table.dataset.srcLine = String(blockStartLine);
 				const thead = el('thead');
 				const headerRow = el('tr');
 				const headers = trimmed.replace(/^\||\|$/g, '').split('|').map(s => s.trim());
@@ -236,6 +256,7 @@
 			if (/^[-*]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed)) {
 				const isOrdered = /^\d+\.\s+/.test(trimmed);
 				const list = el(isOrdered ? 'ol' : 'ul');
+				list.dataset.srcLine = String(blockStartLine);
 				while (i < lines.length) {
 					const cur = lines[i].trim();
 					if (!cur) {
@@ -269,6 +290,7 @@
 				i++;
 			}
 			const p = el('p');
+			p.dataset.srcLine = String(blockStartLine);
 			appendInlineFormatted(p, pLines.join(' '));
 			container.appendChild(p);
 		}
@@ -522,8 +544,14 @@
 			if (isMd && !state.editingMarkdownIds.has(cell.id)) {
 				const preview = el('div', 'nb-md-preview');
 				renderSafeMarkdown(preview, cell.source || '*Double-click to edit Markdown*', cell.id);
-				preview.ondblclick = () => {
+				preview.ondblclick = e => {
 					state.editingMarkdownIds.add(cell.id);
+					state.pendingCaretCellId = cell.id;
+					const source = String(cell.source || '');
+					const blockEl = e.target.closest('[data-src-line]');
+					state.pendingCaretOffset = blockEl
+						? lineIndexToOffset(source.split(/\r?\n/), Number(blockEl.dataset.srcLine))
+						: source.length;
 					scheduleRender();
 				};
 				box.appendChild(preview);
@@ -596,6 +624,14 @@
 					target.setSelectionRange(selStart, selStart);
 				}
 			}
+		} else if (state.pendingCaretCellId) {
+			const target = root.querySelector(`textarea[data-cell-id="${state.pendingCaretCellId}"]`);
+			if (target) {
+				target.focus();
+				const offset = Math.min(state.pendingCaretOffset, target.value.length);
+				target.setSelectionRange(offset, offset);
+			}
+			state.pendingCaretCellId = null;
 		}
 	}
 
