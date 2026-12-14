@@ -144,6 +144,34 @@
 				i++;
 				continue;
 			}
+			const fence = trimmed.match(/^```\s*([A-Za-z0-9_+-]*)\s*$/);
+			if (fence) {
+				const lang = fence[1].toLowerCase();
+				i++;
+				const codeLines = [];
+				while (i < lines.length && !/^\s*```/.test(lines[i])) {
+					codeLines.push(lines[i]);
+					i++;
+				}
+				if (i < lines.length) {
+					i++; // Skip the closing fence.
+				}
+				const code = codeLines.join('\n');
+				if (lang === 'mermaid') {
+					const mermaidContainer = el('div', 'nb-mermaid');
+					container.appendChild(mermaidContainer);
+					if (window.__tarotMermaid) {
+						window.__tarotMermaid.render(code, mermaidContainer);
+					} else {
+						mermaidContainer.textContent = code;
+					}
+				} else {
+					const pre = el('pre', 'nb-md-code');
+					pre.appendChild(el('code', '', code));
+					container.appendChild(pre);
+				}
+				continue;
+			}
 			const heading = trimmed.match(/^(#{1,3})\s+(.+)$/);
 			if (heading) {
 				const h = el('h' + heading[1].length);

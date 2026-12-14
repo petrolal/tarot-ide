@@ -401,6 +401,35 @@ body {
 	border-radius: 4px;
 }
 
+.nb-md-code {
+	margin: 4px 0;
+	padding: 10px 14px;
+	background: var(--nb-output);
+	border: 1px solid var(--nb-border);
+	border-radius: 5px;
+	overflow-x: auto;
+	font-family: var(--vscode-editor-font-family, monospace);
+	font-size: 13px;
+}
+
+.nb-mermaid {
+	margin: 4px 0;
+	padding: 10px 14px;
+	background: var(--nb-output);
+	border: 1px solid var(--nb-border);
+	border-radius: 5px;
+	overflow-x: auto;
+	text-align: center;
+}
+
+.nb-mermaid.tarot-mermaid-error {
+	text-align: left;
+	color: var(--nb-danger);
+	white-space: pre-wrap;
+	font-family: var(--vscode-editor-font-family, monospace);
+	font-size: 13px;
+}
+
 .nb-out-html-frame {
 	width: 100%;
 	border: none;

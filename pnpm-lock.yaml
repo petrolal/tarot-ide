@@ -1863,6 +1863,12 @@ importers:
         specifier: 24.x
         version: 24.13.2
 
+  extensions/tarot-notebook:
+    dependencies:
+      mermaid:
+        specifier: ^12.2.0
+        version: 12.2.0
+
   extensions/terminal-suggest:
     devDependencies:
       '@types/mocha':

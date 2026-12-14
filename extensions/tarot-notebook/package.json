@@ -19,6 +19,16 @@
     "onCommand:tarot.notebook.runPythonCell"
   ],
   "main": "./dist/extension",
+  "scripts": {
+    "compile": "gulp compile-extension:tarot-notebook && pnpm run build-webview",
+    "watch": "pnpm run build-webview && gulp watch-extension:tarot-notebook",
+    "vscode:prepublish": "pnpm run build-ext && pnpm run build-webview",
+    "build-ext": "gulp compile-extension:tarot-notebook",
+    "build-webview": "node ./esbuild.webview.mts"
+  },
+  "dependencies": {
+    "mermaid": "^12.2.0"
+  },
   "contributes": {
     "customEditors": [
       {

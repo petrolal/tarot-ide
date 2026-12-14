@@ -364,17 +364,19 @@ export class TarotNotebookEditorProvider implements vscode.CustomEditorProvider<
 		const nonce = crypto.randomBytes(16).toString('base64');
 		const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, 'media', 'notebook.css'));
 		const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, 'media', 'notebook.js'));
+		const mermaidJsUri = webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, 'webview-out', 'mermaid.js'));
 		return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8"/>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'nonce-${nonce}'; script-src 'nonce-${nonce}'; img-src ${webview.cspSource} data:;"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'nonce-${nonce}' 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src ${webview.cspSource} data:;"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <link rel="stylesheet" href="${cssUri}"/>
 <title>Tarot Notebook</title>
 </head>
 <body>
 <div id="app"></div>
+<script nonce="${nonce}" src="${mermaidJsUri}"></script>
 <script nonce="${nonce}" src="${jsUri}"></script>
 </body>
 </html>`;

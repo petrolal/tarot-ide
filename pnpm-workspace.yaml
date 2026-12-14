@@ -39,6 +39,7 @@ packages:
   - extensions/search-result
   - extensions/simple-browser
   - extensions/tarot-core
+  - extensions/tarot-notebook
   - extensions/terminal-suggest
   - extensions/tunnel-forwarding
   - extensions/typescript-language-features
