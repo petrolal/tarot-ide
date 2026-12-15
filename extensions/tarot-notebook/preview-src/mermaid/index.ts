@@ -42,11 +42,16 @@ function cssVar(name: string, fallback: string): string {
  * and follow the user's VS Code color theme. Values are resolved to literal colors here (rather
  * than passed as `var(...)` references) because mermaid derives unset variables from these via
  * khroma color math, which needs real color strings, not CSS custom-property references.
+ *
+ * Borders use `--nb-lavender` rather than the notebook chrome's own `--nb-border`: that one is a
+ * translucent ~14%-alpha white meant for subtle static dividers, which all but disappears on
+ * diagram node/cluster outlines on dimmer or lower-contrast displays. `--nb-lavender` is the same
+ * solid accent already used for headings and links elsewhere in this palette.
  */
 function buildThemeVariables(): Record<string, string> {
 	const fg = cssVar('--nb-fg', '#F2EFE9');
 	const muted = cssVar('--nb-muted', '#9A90B0');
-	const border = cssVar('--nb-border', 'rgba(255, 255, 255, 0.14)');
+	const border = cssVar('--nb-lavender', '#B794F4');
 	const card = cssVar('--nb-card', '#1E1B2B');
 	const canvas = cssVar('--nb-canvas', '#16141E');
 	const shell = cssVar('--nb-shell', '#100F17');
