@@ -30,6 +30,58 @@ function resolveMermaidTheme(): MermaidTheme {
 		: 'default';
 }
 
+function cssVar(name: string, fallback: string): string {
+	const value = getComputedStyle(document.body).getPropertyValue(name).trim();
+	return value || fallback;
+}
+
+/**
+ * Maps mermaid's 'base' theme onto the notebook's own Tarot palette (`media/notebook.css`'s
+ * `--nb-*` custom properties, themselves backed by `--vscode-*` theme colors) instead of
+ * mermaid's generic built-in dark/default themes, so diagrams match the rest of the notebook UI
+ * and follow the user's VS Code color theme. Values are resolved to literal colors here (rather
+ * than passed as `var(...)` references) because mermaid derives unset variables from these via
+ * khroma color math, which needs real color strings, not CSS custom-property references.
+ */
+function buildThemeVariables(): Record<string, string> {
+	const fg = cssVar('--nb-fg', '#F2EFE9');
+	const muted = cssVar('--nb-muted', '#9A90B0');
+	const border = cssVar('--nb-border', 'rgba(255, 255, 255, 0.14)');
+	const card = cssVar('--nb-card', '#1E1B2B');
+	const canvas = cssVar('--nb-canvas', '#16141E');
+	const shell = cssVar('--nb-shell', '#100F17');
+	const output = cssVar('--nb-output', '#13111C');
+	const danger = cssVar('--nb-danger', '#F87171');
+	const fontFamily = cssVar('--vscode-font-family', 'system-ui, sans-serif');
+	return {
+		background: output,
+		primaryColor: card,
+		primaryTextColor: fg,
+		primaryBorderColor: border,
+		secondaryColor: output,
+		secondaryTextColor: fg,
+		secondaryBorderColor: border,
+		tertiaryColor: shell,
+		tertiaryTextColor: fg,
+		tertiaryBorderColor: border,
+		lineColor: muted,
+		textColor: fg,
+		mainBkg: card,
+		nodeBorder: border,
+		nodeTextColor: fg,
+		clusterBkg: shell,
+		clusterBorder: border,
+		edgeLabelBackground: canvas,
+		titleColor: fg,
+		noteBkgColor: output,
+		noteTextColor: fg,
+		noteBorderColor: border,
+		errorBkgColor: card,
+		errorTextColor: danger,
+		fontFamily,
+	};
+}
+
 let renderSeq = 0;
 let initializedTheme: MermaidTheme | undefined;
 
@@ -49,7 +101,12 @@ async function renderMermaidBlock(source: string, container: HTMLElement): Promi
 	try {
 		const theme = resolveMermaidTheme();
 		if (theme !== initializedTheme) {
-			mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme });
+			mermaid.initialize({
+				startOnLoad: false,
+				securityLevel: 'strict',
+				theme: 'base',
+				themeVariables: buildThemeVariables(),
+			});
 			initializedTheme = theme;
 		}
 		const { svg } = await mermaid.render(id, source);
