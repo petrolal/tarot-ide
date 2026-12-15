@@ -111,6 +111,11 @@ async function renderMermaidBlock(source: string, container: HTMLElement): Promi
 				startOnLoad: false,
 				securityLevel: 'strict',
 				theme: 'base',
+				// Mermaid's 'neo' look (its default since v12) bakes a fixed light-gray
+				// drop-shadow filter into every node/cluster rect, independent of theme
+				// colors — it reads as a glow against a dark background. 'classic' has no
+				// such filter.
+				look: 'classic',
 				themeVariables: buildThemeVariables(),
 			});
 			initializedTheme = theme;
