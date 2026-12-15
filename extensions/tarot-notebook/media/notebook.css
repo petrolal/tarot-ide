@@ -260,8 +260,8 @@ body {
 }
 
 .nb-row.active .nb-cell-box {
-	border-color: var(--nb-focus);
-	box-shadow: 0 0 0 1px var(--nb-focus);
+	border-color: color-mix(in srgb, var(--nb-focus) 45%, transparent);
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--nb-focus) 45%, transparent);
 }
 
 .nb-row.is-md .nb-cell-box {
@@ -271,7 +271,7 @@ body {
 
 .nb-row.is-md.active .nb-cell-box {
 	background: rgba(139, 92, 246, 0.05);
-	border-color: var(--nb-focus);
+	border-color: color-mix(in srgb, var(--nb-focus) 45%, transparent);
 	box-shadow: none;
 }
 
