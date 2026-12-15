@@ -43,15 +43,16 @@ function cssVar(name: string, fallback: string): string {
  * than passed as `var(...)` references) because mermaid derives unset variables from these via
  * khroma color math, which needs real color strings, not CSS custom-property references.
  *
- * Borders use `--nb-lavender` rather than the notebook chrome's own `--nb-border`: that one is a
+ * Borders use `--nb-muted` rather than the notebook chrome's own `--nb-border`: that one is a
  * translucent ~14%-alpha white meant for subtle static dividers, which all but disappears on
- * diagram node/cluster outlines on dimmer or lower-contrast displays. `--nb-lavender` is the same
- * solid accent already used for headings and links elsewhere in this palette.
+ * diagram node/cluster outlines on dimmer or lower-contrast displays. `--nb-muted` is solid and
+ * reads clearly without the saturated glow a full accent color (e.g. `--nb-lavender`) gives a
+ * border drawn around every node and cluster in the diagram.
  */
 function buildThemeVariables(): Record<string, string> {
 	const fg = cssVar('--nb-fg', '#F2EFE9');
 	const muted = cssVar('--nb-muted', '#9A90B0');
-	const border = cssVar('--nb-lavender', '#B794F4');
+	const border = muted;
 	const card = cssVar('--nb-card', '#1E1B2B');
 	const canvas = cssVar('--nb-canvas', '#16141E');
 	const shell = cssVar('--nb-shell', '#100F17');
