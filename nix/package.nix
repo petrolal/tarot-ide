@@ -8,15 +8,15 @@
 
 let
   pname = "tarot-ide";
-  version = "1.0.0-beta.8";
-  debFileName = "tarot_1.150.0-1797549700_amd64.deb";
+  version = "1.0.0-beta.9";
+  debFileName = "tarot_1.150.0-1797553923_amd64.deb";
 
   defaultSrc = pkgs.fetchurl {
     url = "https://github.com/petrolal/tarot-ide/releases/download/v${version}/${debFileName}";
     # Pinned from this release's own SHA256SUMS; fetchurl's own hash check
     # is what satisfies the "pinned, verifiable release source" requirement
     # — bump both together whenever `version` changes.
-    sha256 = "689f66997065a353ed0f3418bb8d0dd1bf2062bbf5afef04d948369c10146867";
+    sha256 = "e468e62aabbd95cb507aedeef6f82584438b92998404a9b686a62894bd8d4de6";
   };
 in
 pkgs.stdenv.mkDerivation {
