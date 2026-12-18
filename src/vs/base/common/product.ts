@@ -126,6 +126,15 @@ export interface IProductConfiguration {
 	readonly quality?: string;
 	readonly commit?: string;
 
+	/**
+	 * Tarot IDE's own release tag (e.g. `1.0.0-beta.8`), stamped by
+	 * `tarot-release.yml` from the pushed `v*` tag. `version` above stays the
+	 * inherited upstream VS Code version — a separate, unrelated numbering
+	 * scheme — so this is the one users and `nix/package.nix` actually track.
+	 * Unset for local/dev builds and CI runs not built off a release tag.
+	 */
+	readonly tarotVersion?: string;
+
 	readonly nameShort: string;
 	readonly nameLong: string;
 

@@ -25,14 +25,21 @@ export function createNativeAboutDialogDetails(productService: IProductService, 
 	const copilotRuntimeVersion = formatCopilotVersion(productService.copilotVersions?.runtime);
 	const copilotSdkVersion = formatCopilotVersion(productService.copilotVersions?.sdk);
 
+	// Tarot IDE's own release tag (what users and `nix/package.nix` track) is a
+	// separate numbering scheme from `version` above (the inherited upstream
+	// VS Code version) — see `tarotVersion`'s own doc comment. Unset outside a
+	// release-tag build, which is worth saying explicitly rather than just
+	// omitting the line, since that's the common case for local/dev builds.
+	const tarotVersion = productService.tarotVersion || localize('aboutTarotVersionDevBuild', "development build");
+
 	const getDetails = (useAgo: boolean): string => {
-		return localize({ key: 'aboutDetail', comment: ['Electron, Chromium, Node.js, V8 and Copilot are product names that need no translation'] },
-			"Version: {0}\nCommit: {1}\nDate: {2}\nElectron: {3}\nElectronBuildId: {4}\nChromium: {5}\nNode.js: {6}\nV8: {7}\n@github/copilot: {8}\n@microsoft/copilot-sdk: {9}\nOS: {10}",
+		return localize({ key: 'aboutDetail', comment: ['Tarot IDE, Electron, Chromium, Node.js, V8 and Copilot are product names that need no translation'] },
+			"Tarot IDE: {0}\nVS Code base: {1}\nCommit: {2}\nDate: {3}\nElectron: {4}\nChromium: {5}\nNode.js: {6}\nV8: {7}\n@github/copilot: {8}\n@microsoft/copilot-sdk: {9}\nOS: {10}",
+			tarotVersion,
 			version,
 			productService.commit || 'Unknown',
 			productService.date ? `${productService.date}${useAgo ? ' (' + fromNow(new Date(productService.date), true) + ')' : ''}` : 'Unknown',
 			process.versions['electron'],
-			process.versions['microsoft-build'],
 			process.versions['chrome'],
 			process.versions['node'],
 			process.versions['v8'],

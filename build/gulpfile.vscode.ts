@@ -44,6 +44,12 @@ const glob = promisify(globCallback);
 const rcedit = promisify(rceditCallback);
 const root = path.dirname(import.meta.dirname);
 const commit = getVersion(root);
+// `tarot-release.yml` only ever builds off a pushed `v*` tag, so `GITHUB_REF_NAME`
+// is that tag's own name there — unlike `commit`/`date`, there's no sensible
+// fallback for a non-tag build (a branch name isn't a version), so this stays
+// unset rather than stamping something misleading.
+const tarotVersionTagMatch = /^v(\d+\.\d+\.\d+(?:-\S+)?)$/.exec(process.env['GITHUB_REF_NAME'] ?? '');
+const tarotVersion = tarotVersionTagMatch?.[1];
 const hasDefaultChatAgent = Boolean((product as { defaultChatAgent?: unknown }).defaultChatAgent);
 const copilotRuntimeVersion = hasDefaultChatAgent ? getCopilotRuntimeVersion(path.join(root, 'node_modules')) : undefined;
 if (hasDefaultChatAgent && packageJson.copilotRuntimeVersion !== copilotRuntimeVersion) {
@@ -213,6 +219,9 @@ function packageTask(platform: string, arch: string, sourceFolderName: string, d
 				json.date = readISODate(out);
 				json.checksums = checksums;
 				json.version = version;
+				if (tarotVersion) {
+					json.tarotVersion = tarotVersion;
+				}
 				if (hasDefaultChatAgent && copilotRuntimeVersion) {
 					json.copilotVersions = {
 						runtime: copilotRuntimeVersion,
