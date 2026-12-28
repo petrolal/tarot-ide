@@ -1,48 +1,70 @@
-## tarot-ide
+# Tarot IDE — Root Agent Constitution
 
-Agentic IDE fork of `microsoft/vscode` (`Code - OSS 1.150.0`, working branch `tarot-main`) with BYOA orchestration (`claude`, `codex`, `agy`, ACP servers). TypeScript/Node, `pnpm`, built-in extension `extensions/tarot-core/`. Living engineering handbooks live in `docs/`.
+**Tarot IDE** is a local-first, native Rust (`gpui`) editor and **AI Dev Control Plane** featuring a minimalist, **Zed-inspired 6-zone layout**, spec-driven development (`.tarot/specs/`), visual DAG workflows (`.tarot/flows/`), and BYOA/ACP agent orchestration (`claude`, `codex`, `agy`, `hermes`) over `tarot-daemon` (JSON-RPC 2.0).
 
-## Policy
+---
 
-- `AGENTS.md` and `docs/PROJECT_CONTEXT.md` override `.github/copilot-instructions.md` and `.github/instructions/*.instructions.md` on conflict; never delete or rewrite upstream instruction files.
-- Work on `tarot-main` or feature branches from it — never commit directly to `main` (upstream mirror).
-- Keep 90%+ of new features in `extensions/tarot-core/` (or sibling `extensions/tarot-*`). Only edit `src/vs/` when technically impossible via Extension API, with the smallest diff, and update `docs/PROJECT_CONTEXT.md` (§5) and `docs/UPSTREAM_SYNC.md` (Conflict Matrix) in the same cycle.
-- Never do global find-and-replace of "VS Code" in `src/vs/` or `extensions/*/package.nls.json` — UI rebranding is centralized in `src/vs/nls.ts` (`_rebrandMessage`).
-- Never restore `defaultChatAgent`, `enableTelemetry: true`, `aiConfig`, `tasConfig`, Microsoft endpoints, or Visual Studio Marketplace URLs in `product.json` (Open VSX only). Never delete `extensions/copilot/` (breaks `pnpm-lock.yaml` and upstream merges).
-- Keep production brand-agnostic: never put third-party proprietary IDE names ("Kiro") in `package.json`, `package.nls.json`, `agentCatalog.ts`, toasts, webview CSS, or generated `.tarot/` files.
-- Execute CLIs via `spawn(bin, args, { shell: false })` only — never concatenate user prompts into shell strings.
-- Check Workspace Trust (`vscode.workspace.isTrusted`) and Safe Mode (`isTarotSafeModeActive()`) before loading or running anything from `.tarot/` or external directories. Repo-versioned agent configs (`.tarot/agents/` and external) may only use `deny`/`ask` rules, never `allow`.
-- Webviews require strict `nonce` CSP and safe DOM/textContent rendering — never `innerHTML` with LLM/CLI output. Never log or persist tokens/credentials (`tarot.mcp.approvedEnvVars` defaults to `[]`).
-- Update `docs/PROJECT_CONTEXT.md` and `docs/UPSTREAM_SYNC.md` (if `src/vs/` changed) in the same delivery.
+## 1. Repository & Architecture Conventions
 
-## Where things are
+- **Workspace Root (`rust/Cargo.toml`)**:
+  - `tarot-protocol`: Serde schemas for `.tarot/` artifacts, JSON-RPC 2.0, permissions, and workflows.
+  - `tarot-security`: `policy_engine`, `shell_parser`, `path_guard`, `url_safety`, `safe_mode`, `trust`.
+  - `tarot-sdd`: EARS spec service, `tasks.md` parser, Kahn's wave/cycle graph (`task_graph`).
+  - `tarot-agents`: BYOA/ACP CLI adapters (`claude`, `codex`, `agy`, `hermes`), `mcp_client`, `process_runner`.
+  - `tarot-daemon`: JSON-RPC 2.0 `--stdio` backend orchestrating turns, checkpoints, worktrees, diff hunks, and `fileWriteReviewGate`.
+  - `tarot-cli`: Headless CLI (`0..5` exit codes).
+  - `tarot-ui`: Native `gpui` shell organized into `app/`, `layout/`, `docks/`, `canvas/`, `agent/`, `spec/`, `services/`, `policy/`, and `theme.rs`.
+- **Zed-Inspired 6-Zone Layout**:
+  1. **Title Bar (`36px`)**: `✦ Tarot` mark, git branch, active spec/flow breadcrumb, `Ctrl+P` Command Palette trigger, `Safe Mode` / `Trusted` pill, theme toggle.
+  2. **Left Rail (`220px`, collapsible `Ctrl+B`)**: `Files` | `Specs` | `Flows` segmented switcher.
+  3. **Center Workspace (flexible, tabbed `Ctrl+1..4`)**: `DAG Canvas`, `Spec/Design`, `Editor` (`ropey` + `tree-sitter` + `44px` gutter), `Diff / Hunk Review`.
+  4. **Right Dock (`320px`, collapsible `Ctrl+Shift+B`)**: `Agent` | `Run Log`, streaming thread, inline `policyEngine` cards, pinned `#`/`/` composer.
+  5. **Bottom Dock (`220px`, collapsible `Ctrl+\``, Center-anchored)**: `Terminal` (`portable-pty`), `Verification / Tests`, `MCP & Logs`.
+  6. **Status Bar (`24px`)**: `● Ready`, active theme, `Wave N (done/total)`, error/warning counts, `gpui · 60fps`.
+- **Tarot Arcana Single-Source-of-Truth**:
+  - `rust/crates/tarot-ui/src/theme.rs` (`ArcanaThemeTokens`) is the sole color/typography/spacing source of truth (`#0A0A16` Dark canvas, `#16141E` Dark editor, `#F6F4EF` Light canvas, `#FFFFFF` Light editor, `#D4AF37` gold, `#9F7AEA` amethyst, `Inter` + `JetBrains Mono`, `4px` spacing grid). Do not hardcode hex colors in view modules.
+- **OpenSpec & Documentation**:
+  - Active specifications live in `openspec/changes/` and `ARCHITECTURE.md`. Keep `ARCHITECTURE.md` and `docs/PROJECT_CONTEXT.md` updated when changing architectural boundaries.
+- **Brand Neutrality**:
+  - Never include third-party proprietary IDE names in UI strings, manifests, CSS, or generated `.tarot/` files.
 
-- Engineering handbook, CLI matrix, `.tarot/` contracts, P0 invariants, `src/vs/` diff map, and active backlog: `docs/PROJECT_CONTEXT.md` (read before planning or editing)
-- Spec-driven workflow (OpenSpec): `openspec/specs/` (active specs), `openspec/changes/` (open changes), and `openspec/config.yaml` — manage with `openspec list` and `openspec validate --all`
-- Upstream `microsoft/vscode` sync protocol & conflict matrix: `docs/UPSTREAM_SYNC.md`
-- `extensions/tarot-core/` architecture, Arcana palette, and BYOA patterns: `.github/instructions/tarot-ide.instructions.md`
-- Reusable milestone/feature/sync prompts: `.github/prompts/tarot-{execute-milestone,new-feature,upstream-sync}.prompt.md`
-- Permissions live outside the repo: `~/.tarot/settings/permissions.yaml` and `~/.tarot-ide/workspace-roots/<hash>/permissions.yaml`
+---
 
-## Running and verifying
+## 2. Build & Verification Commands
 
-- Use Node `24.22.3` (`.nvmrc`) and `pnpm` exclusively — `build/npm/preinstall.ts` blocks `npm`.
-- Compile & bundle `tarot-core` before finishing: `pnpm exec gulp compile-extension:tarot-core` and `node extensions/tarot-core/esbuild.mts`.
-- Run `tarot-core` tests: `node --test "extensions/tarot-core/out/test/**/*.test.js"`.
-- If `src/vs/` changed, also run `node build/next/index.ts transpile` and `pnpm run typecheck-client` (use `pnpm run compile-tarot` / `watch-tarot` / `watch-tarot-fast`, which skip Copilot).
-- Verify security & brand invariants return 0 matches:
-  - `! rg -n "innerHTML|shell:\s*true" extensions/tarot-core/src extensions/tarot-core/media extensions/tarot-core/bin`
-  - `! rg -n -i "kiro" extensions/tarot-core/package.json extensions/tarot-core/package.nls.json extensions/tarot-core/media/ extensions/tarot-core/src/agents/agentCatalog.ts`
-- Validate any edited JSON/manifest files (`package.json`, `product.json`, `*.nls.json`, themes).
+Run all Rust verification commands from `rust/` (with `~/.cargo/bin` in `PATH`):
 
-## Conventions that differ from defaults
+```bash
+cd rust
+cargo fmt --check
+cargo check --workspace --all-targets
+cargo clippy -p tarot-ui --all-targets --no-deps -- -D warnings
+cargo test --workspace
+cargo run -p tarot-ui -- --headless
+```
 
-- Language split: docs (`docs/`, specs) in PT-BR (`README.md` in English); code, identifiers, technical comments, and code commit messages in English; UI chrome in English via `vscode.l10n.t()` / `package.nls.json` / `window.__tarotL10n` (`t(key, ...)` in webviews); agent prompts and generated `.tarot/` templates in PT-BR.
-- Use `CancellationToken`/`CancellationTokenSource` internally; adapt `AbortSignal` only at native/third-party boundaries.
-- External tool interop (`tarot.interop.externalTools.enabled`) is read-only fallback only; `.tarot/` always wins and Tarot writes only to `.tarot/`.
+Legacy Electron/extension checks (when touching `extensions/tarot-core/`):
 
-## Known pitfalls
+```bash
+pnpm exec gulp compile-extension:tarot-core
+node --test "extensions/tarot-core/out/test/**/*.test.js"
+```
 
-- `reviewFileWritesForTurn` (`review/fileWriteReviewGate.ts`) must never be skipped on error, cancellation, Cron, Crew, or Subagent DAG; `rejectHunk` must not zero pre-existing files without snapshot, and `restoreCheckpointFiles` must not delete tracked files.
-- `pathGuard` requires directory separator + `fs.realpath` (symlink escape); repo `.tarotignore` negations (`!pattern`) must never override global `~/.tarot/settings/tarotignore`.
-- Child processes (hooks, watch, ACP, adapters) must use process-group kill (`SIGTERM` → `SIGKILL`) and bounded buffers; webview streaming must use `requestAnimationFrame` and `sessionSync.ts` uses `mtime/size` cache.
+---
+
+## 3. Security & `policyEngine` Precedence
+
+- **Strict Precedence**: `policyEngine` evaluates all 12 capabilities across all scopes with **`deny > ask > allow > evaluate`**. A `deny` rule in any scope overrides `allow` in every other scope.
+- **No Privilege Escalation in Repo Configs**: Versioned configs under `.tarot/agents/` may only declare `deny` or `ask` rules—never `allow`.
+- **Workspace Trust & Safe Mode**: Never load or execute `.tarot/` hooks, workflows, or MCP servers when Workspace Trust is false or `TAROT_SAFE_MODE=1` is active.
+- **Process Execution**: Spawn CLIs directly (`Command::new` / `spawn(bin, args, { shell: false })`) with bounded buffers and process-group termination (`SIGTERM` -> `SIGKILL`).
+
+---
+
+## 4. Forbidden Actions
+
+1. **No Unbounded DAG Cycles**: Every cycle in `.tarot/flows/` or `WorkflowDagState` MUST be anchored to a bounded `Loop { max_retries >= 1 }` node. Unbounded cycles are rejected before execution.
+2. **No Unvalidated HTTP in `#url`**: `#url` context attachments MUST pass `url_safety::validate_safe_https_url` (`https://` public hosts only; block `http://`, embedded credentials, loopback, link-local `169.254.169.254`, and private RFC1918/ULA ranges).
+3. **No Raw Secret Injection into Prompts**: Never read, log, or inject API keys, `.env` secrets, or unapproved environment variables (`tarot.mcp.approvedEnvVars` defaults to `[]`) into agent prompts or RPC payloads.
+4. **No Destructive Git/FS Commands Without an `enforced` Gate**: Destructive filesystem writes, force pushes, or checkpoint/worktree mutations MUST pass an `enforced` `fileWriteReviewGate` / `policyEngine` approval before execution; post-hoc BYOA writes must be labeled `advisory` and staged in `HunkReviewStage`.
+5. **No `innerHTML` or `shell: true`**: Never use `shell: true` in child process spawning or `innerHTML` with LLM/CLI output in any remaining webviews.

@@ -7,29 +7,44 @@ pub struct PaletteCommand {
 
 pub const BUILTIN_COMMANDS: &[PaletteCommand] = &[
     PaletteCommand {
-        id: "tarot.spec.openCanvas",
-        label: "Tarot: Open Spec & Conversation Canvas",
-        shortcut: Some("Ctrl+Shift+S"),
+        id: "tarot.canvas.editor",
+        label: "Tarot: Focus Center Editor",
+        shortcut: Some("Ctrl+1"),
     },
     PaletteCommand {
-        id: "tarot.review.openStage",
-        label: "Tarot: Open Hunk Review Stage",
-        shortcut: Some("Ctrl+Shift+R"),
+        id: "tarot.canvas.spec",
+        label: "Tarot: Open Spec View",
+        shortcut: Some("Ctrl+2"),
     },
     PaletteCommand {
-        id: "tarot.terminal.toggle",
-        label: "Tarot: Toggle Embedded Terminal",
+        id: "tarot.canvas.diff",
+        label: "Tarot: Open Diff / Hunk Review",
+        shortcut: Some("Ctrl+3"),
+    },
+    PaletteCommand {
+        id: "tarot.canvas.flows",
+        label: "Tarot: Open Flow DAG Canvas",
+        shortcut: Some("Ctrl+4"),
+    },
+    PaletteCommand {
+        id: "tarot.docks.leftRail",
+        label: "Tarot: Toggle Left Rail (Files / Specs / Flows)",
+        shortcut: Some("Ctrl+B"),
+    },
+    PaletteCommand {
+        id: "tarot.docks.rightDock",
+        label: "Tarot: Toggle Right Agent Dock",
+        shortcut: Some("Ctrl+Shift+B"),
+    },
+    PaletteCommand {
+        id: "tarot.docks.bottomDock",
+        label: "Tarot: Toggle Bottom Dock (Terminal / Verification / MCP)",
         shortcut: Some("Ctrl+`"),
     },
     PaletteCommand {
         id: "tarot.theme.toggle",
         label: "Tarot: Toggle Arcana Dark / Light Theme",
         shortcut: None,
-    },
-    PaletteCommand {
-        id: "tarot.agent.startTurn",
-        label: "Tarot: Focus Agent Composer",
-        shortcut: Some("Ctrl+L"),
     },
 ];
 

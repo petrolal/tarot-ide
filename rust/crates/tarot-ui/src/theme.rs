@@ -1,5 +1,19 @@
 use serde::{Deserialize, Serialize};
 
+pub const UI_FONT_FAMILY: &str = "Inter";
+pub const MONO_FONT_FAMILY: &str = "JetBrains Mono";
+
+pub const FONT_SIZE_BODY: f32 = 13.0;
+pub const FONT_SIZE_META: f32 = 12.0;
+pub const FONT_SIZE_BADGE: f32 = 11.0;
+pub const FONT_SIZE_CODE: f32 = 13.0;
+
+pub const SPACE_1: f32 = 4.0;
+pub const SPACE_2: f32 = 8.0;
+pub const SPACE_3: f32 = 12.0;
+pub const SPACE_4: f32 = 16.0;
+pub const SPACE_6: f32 = 24.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ThemeMode {
@@ -22,57 +36,75 @@ impl RgbColor {
             b: (hex & 0xff) as u8,
         }
     }
+
+    pub const fn to_hex(self) -> u32 {
+        ((self.r as u32) << 16) | ((self.g as u32) << 8) | (self.b as u32)
+    }
 }
 
-/// Official Tarot Arcana theme tokens matching `tarot-ide.instructions.md`.
+/// Complete 15-token Tarot Arcana design system (`Arcana Dark` and `Arcana Light`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ArcanaThemeTokens {
     pub mode: ThemeMode,
-    pub base_bg: RgbColor,
-    pub editor_bg: RgbColor,
-    pub sidebar_bg: RgbColor,
-    pub surface_bg: RgbColor,
-    pub primary: RgbColor,
-    pub gold_accent: RgbColor,
-    pub teal_success: RgbColor,
-    pub arcana_error: RgbColor,
-    pub foreground: RgbColor,
-    pub muted_foreground: RgbColor,
-    pub border: RgbColor,
+    pub bg_canvas: RgbColor,
+    pub bg_editor: RgbColor,
+    pub bg_elevated: RgbColor,
+    pub bg_hover: RgbColor,
+    pub border_subtle: RgbColor,
+    pub border_strong: RgbColor,
+    pub text_primary: RgbColor,
+    pub text_secondary: RgbColor,
+    pub text_muted: RgbColor,
+    pub accent_gold: RgbColor,
+    pub accent_amethyst: RgbColor,
+    pub status_success: RgbColor,
+    pub status_warning: RgbColor,
+    pub status_danger: RgbColor,
+    pub status_info: RgbColor,
 }
 
 impl ArcanaThemeTokens {
+    /// Arcana Dark (Midnight Cosmic)
     pub const fn dark() -> Self {
         Self {
             mode: ThemeMode::ArcanaDark,
-            base_bg: RgbColor::from_hex(0x0A0A16), // Midnight Cosmic
-            editor_bg: RgbColor::from_hex(0x16141E), // Neutral graphite-violet
-            sidebar_bg: RgbColor::from_hex(0x100F17), // Sidebar surface
-            surface_bg: RgbColor::from_hex(0x1D1135), // Deep Indigo
-            primary: RgbColor::from_hex(0x5B21B6), // Royal Purple action
-            gold_accent: RgbColor::from_hex(0xD4AF37), // Starlight Gold
-            teal_success: RgbColor::from_hex(0x4FD1C5), // Mystic Teal
-            arcana_error: RgbColor::from_hex(0x8B0000), // Arcana Red
-            foreground: RgbColor::from_hex(0xE8E6F2),
-            muted_foreground: RgbColor::from_hex(0x9892AC),
-            border: RgbColor::from_hex(0x2A253A),
+            bg_canvas: RgbColor::from_hex(0x0A0A16),
+            bg_editor: RgbColor::from_hex(0x16141E),
+            bg_elevated: RgbColor::from_hex(0x1E1B2B),
+            bg_hover: RgbColor::from_hex(0x272338),
+            border_subtle: RgbColor::from_hex(0x252236),
+            border_strong: RgbColor::from_hex(0x3B3554),
+            text_primary: RgbColor::from_hex(0xEAE6F5),
+            text_secondary: RgbColor::from_hex(0xA49DB8),
+            text_muted: RgbColor::from_hex(0x6E6685),
+            accent_gold: RgbColor::from_hex(0xD4AF37),
+            accent_amethyst: RgbColor::from_hex(0x9F7AEA),
+            status_success: RgbColor::from_hex(0x38B287),
+            status_warning: RgbColor::from_hex(0xE09F3E),
+            status_danger: RgbColor::from_hex(0xE05A6D),
+            status_info: RgbColor::from_hex(0x5B9BD5),
         }
     }
 
+    /// Arcana Light (Parchment Alabaster)
     pub const fn light() -> Self {
         Self {
             mode: ThemeMode::ArcanaLight,
-            base_bg: RgbColor::from_hex(0xF8F7FC),
-            editor_bg: RgbColor::from_hex(0xFFFFFF),
-            sidebar_bg: RgbColor::from_hex(0xF1EFF8),
-            surface_bg: RgbColor::from_hex(0xEAE6F6),
-            primary: RgbColor::from_hex(0x4B0082), // Royal Purple
-            gold_accent: RgbColor::from_hex(0x8F6B0A), // Starlight Gold (Light)
-            teal_success: RgbColor::from_hex(0x0D7377), // Mystic Teal (Light)
-            arcana_error: RgbColor::from_hex(0x8B0000),
-            foreground: RgbColor::from_hex(0x1A1625),
-            muted_foreground: RgbColor::from_hex(0x5E5873),
-            border: RgbColor::from_hex(0xD8D3E8),
+            bg_canvas: RgbColor::from_hex(0xF6F4EF),
+            bg_editor: RgbColor::from_hex(0xFFFFFF),
+            bg_elevated: RgbColor::from_hex(0xEFECE4),
+            bg_hover: RgbColor::from_hex(0xE5E0D5),
+            border_subtle: RgbColor::from_hex(0xDDD7CA),
+            border_strong: RgbColor::from_hex(0xC2B9A7),
+            text_primary: RgbColor::from_hex(0x1A1625),
+            text_secondary: RgbColor::from_hex(0x574F6B),
+            text_muted: RgbColor::from_hex(0x847B99),
+            accent_gold: RgbColor::from_hex(0x9A7B1C),
+            accent_amethyst: RgbColor::from_hex(0x6B46C1),
+            status_success: RgbColor::from_hex(0x1E7E5A),
+            status_warning: RgbColor::from_hex(0xA86D14),
+            status_danger: RgbColor::from_hex(0xB82E43),
+            status_info: RgbColor::from_hex(0x2B6CB0),
         }
     }
 
@@ -81,5 +113,61 @@ impl ArcanaThemeTokens {
             ThemeMode::ArcanaDark => Self::dark(),
             ThemeMode::ArcanaLight => Self::light(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arcana_dark_tokens_match_exact_spec_hex() {
+        let d = ArcanaThemeTokens::dark();
+        assert_eq!(d.bg_canvas.to_hex(), 0x0A0A16);
+        assert_eq!(d.bg_editor.to_hex(), 0x16141E);
+        assert_eq!(d.bg_elevated.to_hex(), 0x1E1B2B);
+        assert_eq!(d.bg_hover.to_hex(), 0x272338);
+        assert_eq!(d.border_subtle.to_hex(), 0x252236);
+        assert_eq!(d.border_strong.to_hex(), 0x3B3554);
+        assert_eq!(d.text_primary.to_hex(), 0xEAE6F5);
+        assert_eq!(d.text_secondary.to_hex(), 0xA49DB8);
+        assert_eq!(d.text_muted.to_hex(), 0x6E6685);
+        assert_eq!(d.accent_gold.to_hex(), 0xD4AF37);
+        assert_eq!(d.accent_amethyst.to_hex(), 0x9F7AEA);
+        assert_eq!(d.status_success.to_hex(), 0x38B287);
+        assert_eq!(d.status_warning.to_hex(), 0xE09F3E);
+        assert_eq!(d.status_danger.to_hex(), 0xE05A6D);
+        assert_eq!(d.status_info.to_hex(), 0x5B9BD5);
+    }
+
+    #[test]
+    fn arcana_light_tokens_match_exact_spec_hex() {
+        let l = ArcanaThemeTokens::light();
+        assert_eq!(l.bg_canvas.to_hex(), 0xF6F4EF);
+        assert_eq!(l.bg_editor.to_hex(), 0xFFFFFF);
+        assert_eq!(l.bg_elevated.to_hex(), 0xEFECE4);
+        assert_eq!(l.bg_hover.to_hex(), 0xE5E0D5);
+        assert_eq!(l.border_subtle.to_hex(), 0xDDD7CA);
+        assert_eq!(l.border_strong.to_hex(), 0xC2B9A7);
+        assert_eq!(l.text_primary.to_hex(), 0x1A1625);
+        assert_eq!(l.text_secondary.to_hex(), 0x574F6B);
+        assert_eq!(l.text_muted.to_hex(), 0x847B99);
+        assert_eq!(l.accent_gold.to_hex(), 0x9A7B1C);
+        assert_eq!(l.accent_amethyst.to_hex(), 0x6B46C1);
+        assert_eq!(l.status_success.to_hex(), 0x1E7E5A);
+        assert_eq!(l.status_warning.to_hex(), 0xA86D14);
+        assert_eq!(l.status_danger.to_hex(), 0xB82E43);
+        assert_eq!(l.status_info.to_hex(), 0x2B6CB0);
+    }
+
+    #[test]
+    fn typography_and_4px_grid_constants() {
+        assert_eq!(UI_FONT_FAMILY, "Inter");
+        assert_eq!(MONO_FONT_FAMILY, "JetBrains Mono");
+        assert_eq!(SPACE_1, 4.0);
+        assert_eq!(SPACE_2, 8.0);
+        assert_eq!(SPACE_3, 12.0);
+        assert_eq!(SPACE_4, 16.0);
+        assert_eq!(SPACE_6, 24.0);
     }
 }

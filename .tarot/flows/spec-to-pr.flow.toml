@@ -1,0 +1,72 @@
+# Tarot Workflow DAG: Spec-to-PR Pipeline
+version = "1.0"
+id = "spec-to-pr"
+name = "Spec to PR Pipeline"
+description = "Orchestrates EARS spec synthesis, implementation, bounded test retries, enforced review gate, and PR notification."
+default_spec = "auth-oauth2"
+
+[[nodes]]
+id = "trigger_spec"
+kind = "trigger"
+label = "Trigger: Spec"
+source = ".tarot/specs/auth-oauth2/tasks.md"
+initial_status = "passed"
+
+[[nodes]]
+id = "agent_design"
+kind = "agent"
+label = "Agent: Design"
+agent = "claude"
+mode = "spec"
+autonomy = "supervised"
+max_turns = 12
+checkpoint_before_run = true
+
+[[nodes]]
+id = "loop_tests"
+kind = "loop"
+label = "Loop: Tests"
+command = "cargo test --lib auth"
+max_iterations = 3
+retry_target = "agent_design"
+
+[[nodes]]
+id = "gate_review"
+kind = "gate"
+label = "Gate: Review"
+gate_mode = "enforced"
+policy_capability = "fs_write"
+require_hunk_approval = true
+
+[[nodes]]
+id = "notify_pr"
+kind = "notify"
+label = "Notify: PR"
+channel = "github-pr"
+require_explicit_confirmation = true
+
+[[edges]]
+from = "trigger_spec"
+to = "agent_design"
+condition = "on_ready"
+
+[[edges]]
+from = "agent_design"
+to = "loop_tests"
+condition = "on_success"
+
+[[edges]]
+from = "loop_tests"
+to = "agent_design"
+condition = "on_failure_within_max_iterations"
+bounded_by = "loop_tests"
+
+[[edges]]
+from = "loop_tests"
+to = "gate_review"
+condition = "on_pass"
+
+[[edges]]
+from = "gate_review"
+to = "notify_pr"
+condition = "on_approved"

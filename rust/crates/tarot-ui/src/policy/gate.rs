@@ -2,20 +2,10 @@ use tarot_protocol::permissions::{Capability, Effect, PermissionScope, Permissio
 use tarot_security::policy_engine::{
     EvaluationOptions, evaluate_capability, tarot_invariant_rules,
 };
+use tarot_security::safe_mode::{SAFE_MODE_ENV_VAR, parse_safe_mode_env_flag};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InspectorResourceKind {
-    DatabaseSchema,
-    OpenApiSpec,
-    GrpcService,
-    HttpReplay,
-}
-
-#[derive(Debug, Clone)]
-pub struct McpInspectorEntry {
-    pub server_name: String,
-    pub resource_kind: InspectorResourceKind,
-    pub label: String,
+pub fn is_safe_mode_from_env() -> bool {
+    parse_safe_mode_env_flag(std::env::var(SAFE_MODE_ENV_VAR).ok().as_deref())
 }
 
 pub fn check_mcp_inspector_access(tool_name: &str, extra_scopes: &[PermissionScope]) -> Effect {

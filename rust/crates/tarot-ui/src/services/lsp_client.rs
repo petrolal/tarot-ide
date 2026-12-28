@@ -37,4 +37,19 @@ impl LspDiagnosticsStore {
     pub fn get(&self, uri: &str) -> &[Diagnostic] {
         self.by_uri.get(uri).map(Vec::as_slice).unwrap_or(&[])
     }
+
+    pub fn total_counts(&self) -> (usize, usize) {
+        let mut errors = 0;
+        let mut warnings = 0;
+        for diags in self.by_uri.values() {
+            for d in diags {
+                match d.severity {
+                    Some(DiagnosticSeverity::ERROR) => errors += 1,
+                    Some(DiagnosticSeverity::WARNING) => warnings += 1,
+                    _ => {}
+                }
+            }
+        }
+        (errors, warnings)
+    }
 }
