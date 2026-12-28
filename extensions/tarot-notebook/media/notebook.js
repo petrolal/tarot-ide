@@ -49,6 +49,106 @@
 		});
 	}
 
+	const TAB_INDENT = '    ';
+	const DEAD_KEY_QUOTE_MAP = {
+		'\u00a8': '"', // diaeresis (¨) -> double quote
+		'\u00b4': "'", // acute accent (´) -> single quote
+	};
+
+	/**
+	 * Replaces non-ASCII dead-key diacritics (¨, ´) with ASCII quotes when committed
+	 * outside an active IME composition (e.g. Linux/Electron webview dead-key fallback).
+	 */
+	function normalizeDeadKeyQuote(ta, inputEvent) {
+		if (!inputEvent || inputEvent.isComposing || !inputEvent.data) {
+			return;
+		}
+		const replacement = DEAD_KEY_QUOTE_MAP[inputEvent.data];
+		if (!replacement) {
+			return;
+		}
+		const pos = ta.selectionStart;
+		if (typeof pos !== 'number' || pos < 1 || ta.value[pos - 1] !== inputEvent.data) {
+			return;
+		}
+		const end = ta.selectionEnd;
+		ta.value = ta.value.slice(0, pos - 1) + replacement + ta.value.slice(pos);
+		ta.setSelectionRange(pos, typeof end === 'number' ? end : pos);
+	}
+
+	/**
+	 * Indents or outdents the current selection inside a cell textarea using 4 spaces
+	 * so pressing Tab inserts indentation instead of moving focus to the next control.
+	 */
+	function applyTabIndent(ta, shiftKey) {
+		const start = ta.selectionStart ?? 0;
+		const end = ta.selectionEnd ?? 0;
+		const val = ta.value;
+
+		if (!shiftKey) {
+			const hasMultilineSelection = start !== end && val.slice(start, end).includes('\n');
+			if (!hasMultilineSelection) {
+				ta.value = val.slice(0, start) + TAB_INDENT + val.slice(end);
+				const nextPos = start + TAB_INDENT.length;
+				ta.setSelectionRange(nextPos, nextPos);
+				return;
+			}
+			const lineStart = start === 0 ? 0 : val.lastIndexOf('\n', start - 1) + 1;
+			const effectiveEnd = end > start && val[end - 1] === '\n' ? end - 1 : end;
+			const block = val.slice(lineStart, effectiveEnd);
+			const lines = block.split('\n');
+			const indented = lines.map(line => TAB_INDENT + line).join('\n');
+			ta.value = val.slice(0, lineStart) + indented + val.slice(effectiveEnd);
+			ta.setSelectionRange(start + TAB_INDENT.length, end + TAB_INDENT.length * lines.length);
+			return;
+		}
+
+		const lineStart = start === 0 ? 0 : val.lastIndexOf('\n', start - 1) + 1;
+		const effectiveEnd = end > start && val[end - 1] === '\n' ? end - 1 : end;
+		const nextNl = val.indexOf('\n', effectiveEnd);
+		const lineEnd = nextNl === -1 ? val.length : nextNl;
+		const block = val.slice(lineStart, lineEnd);
+		const lines = block.split('\n');
+
+		let firstRemoved = 0;
+		let totalRemoved = 0;
+		let lastLineOrigStart = lineStart;
+		let lastLineRemoved = 0;
+		const outdented = lines.map((line, idx) => {
+			let removed = 0;
+			if (line.startsWith('\t')) {
+				removed = 1;
+			} else {
+				while (removed < TAB_INDENT.length && removed < line.length && line[removed] === ' ') {
+					removed++;
+				}
+			}
+			if (idx === 0) {
+				firstRemoved = removed;
+			}
+			if (idx === lines.length - 1) {
+				lastLineRemoved = removed;
+			} else {
+				lastLineOrigStart += line.length + 1;
+			}
+			totalRemoved += removed;
+			return line.slice(removed);
+		}).join('\n');
+
+		if (totalRemoved === 0) {
+			return;
+		}
+		ta.value = val.slice(0, lineStart) + outdented + val.slice(lineEnd);
+		const newStart = Math.max(lineStart, start - firstRemoved);
+		if (start === end) {
+			ta.setSelectionRange(newStart, newStart);
+		} else {
+			const lastLineNewStart = lastLineOrigStart - (totalRemoved - lastLineRemoved);
+			const newEnd = Math.max(newStart, lastLineNewStart, end - totalRemoved);
+			ta.setSelectionRange(newStart, newEnd);
+		}
+	}
+
 	// `rows` only counts literal newlines, not the visual lines `white-space: pre-wrap`
 	// wraps long ones into, so it undersizes the textarea for wrapped prose and clips it
 	// (the box has `overflow: hidden`, no scrollbar, by design — see .nb-textarea-md).
@@ -559,13 +659,18 @@
 				const ta = el('textarea', 'nb-textarea nb-textarea-md');
 				ta.value = cell.source || '';
 				ta.dataset.cellId = cell.id;
-				ta.oninput = () => {
+				const syncMarkdown = () => {
 					cell.source = ta.value;
 					autoSizeMarkdownTextarea(ta);
 					post('updateCellSource', { cellId: cell.id, source: ta.value });
 				};
+				ta.oninput = syncMarkdown;
 				ta.onkeydown = e => {
-					if (e.key === 'Enter' && e.shiftKey) {
+					if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+						e.preventDefault();
+						applyTabIndent(ta, e.shiftKey);
+						syncMarkdown();
+					} else if (e.key === 'Enter' && e.shiftKey) {
 						e.preventDefault();
 						state.editingMarkdownIds.delete(cell.id);
 						scheduleRender();
@@ -581,13 +686,19 @@
 				ta.value = cell.source || '';
 				ta.dataset.cellId = cell.id;
 				ta.spellcheck = false;
-				ta.oninput = () => {
+				const syncCode = e => {
+					normalizeDeadKeyQuote(ta, e);
 					cell.source = ta.value;
 					renderPythonTokens(pre, ta.value);
 					post('updateCellSource', { cellId: cell.id, source: ta.value });
 				};
+				ta.oninput = syncCode;
 				ta.onkeydown = e => {
-					if (e.key === 'Enter' && e.shiftKey) {
+					if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+						e.preventDefault();
+						applyTabIndent(ta, e.shiftKey);
+						syncCode();
+					} else if (e.key === 'Enter' && e.shiftKey) {
 						e.preventDefault();
 						post('runCell', { cellId: cell.id, advance: true });
 					} else if (e.key === ' ' && e.ctrlKey) {
