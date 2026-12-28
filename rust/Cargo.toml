@@ -1,0 +1,38 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/tarot-protocol",
+    "crates/tarot-security",
+    "crates/tarot-agents",
+    "crates/tarot-sdd",
+    "crates/tarot-daemon",
+    "crates/tarot-cli",
+    "crates/tarot-ui",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+repository = "https://github.com/petrolal/tarot-ide"
+
+[workspace.dependencies]
+anyhow = "1.0"
+chrono = { version = "0.4", features = ["serde"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_yaml_ng = "0.10"
+thiserror = "2.0"
+tokio = { version = "1.43", features = ["full"] }
+tracing = "0.1"
+uuid = { version = "1.11", features = ["v4", "serde"] }
+url = "2.5"
+regex = "1.11"
+globset = "0.4"
+dirs = "6.0"
+
+tarot-protocol = { path = "crates/tarot-protocol" }
+tarot-security = { path = "crates/tarot-security" }
+tarot-agents = { path = "crates/tarot-agents" }
+tarot-sdd = { path = "crates/tarot-sdd" }
+tarot-daemon = { path = "crates/tarot-daemon" }

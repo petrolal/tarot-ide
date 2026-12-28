@@ -1,0 +1,15 @@
+[package]
+name = "tarot-security"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dirs.workspace = true
+regex.workspace = true
+sha2 = "0.10"
+tarot-protocol.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

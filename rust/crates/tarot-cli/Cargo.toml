@@ -1,0 +1,11 @@
+[package]
+name = "tarot-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+tarot-protocol.workspace = true
+tarot-sdd.workspace = true
+tarot-security.workspace = true
