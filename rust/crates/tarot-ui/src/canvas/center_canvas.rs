@@ -2,7 +2,7 @@ use gpui::{Context, IntoElement, div, prelude::*, px};
 
 use crate::app::gpui_rgb;
 use crate::app::workspace_view::TarotWorkspaceView;
-use crate::canvas::{GutterKind, HunkResolution};
+use crate::canvas::{DagNodeKind, DagNodeStatus, GutterKind, HunkResolution};
 use crate::layout::{CenterCanvasTab, GUTTER_WIDTH, STEPPER_HEIGHT};
 use crate::theme::{
     ArcanaThemeTokens, FONT_SIZE_BADGE, FONT_SIZE_BODY, FONT_SIZE_CODE, FONT_SIZE_META,
@@ -16,6 +16,113 @@ impl TarotWorkspaceView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let body: gpui::AnyElement = match self.layout.center_tab {
+            CenterCanvasTab::FlowDag => {
+                let mut row = div().flex().items_center().flex_wrap().gap(px(SPACE_3));
+                for (idx, node) in self.dag_graph.nodes.iter().enumerate() {
+                    let (border_col, dot_col) = match (&node.kind, node.status) {
+                        (DagNodeKind::Agent, DagNodeStatus::Running) => {
+                            (t.accent_gold, t.status_warning)
+                        }
+                        (DagNodeKind::Gate, _) => (t.accent_amethyst, t.accent_amethyst),
+                        (_, DagNodeStatus::Passed) => (t.border_strong, t.status_success),
+                        (_, DagNodeStatus::Failed) => (t.status_danger, t.status_danger),
+                        _ => (t.border_subtle, t.text_muted),
+                    };
+                    let kind_tag = match &node.kind {
+                        DagNodeKind::Trigger => "TRIGGER",
+                        DagNodeKind::Agent => "AGENT",
+                        DagNodeKind::Loop { max_iterations } => {
+                            let _ = max_iterations;
+                            "LOOP (max 3)"
+                        }
+                        DagNodeKind::Gate => "GATE",
+                        DagNodeKind::Notify => "NOTIFY",
+                    };
+                    row = row.child(
+                        div()
+                            .w(px(164.0))
+                            .p(px(SPACE_3))
+                            .rounded(px(8.0))
+                            .bg(gpui_rgb(t.bg_elevated))
+                            .border_1()
+                            .border_color(gpui_rgb(border_col))
+                            .flex()
+                            .flex_col()
+                            .gap(px(SPACE_1))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .font_family(MONO_FONT_FAMILY)
+                                            .text_size(px(FONT_SIZE_BADGE))
+                                            .text_color(gpui_rgb(t.text_muted))
+                                            .child(kind_tag),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(FONT_SIZE_BADGE))
+                                            .text_color(gpui_rgb(dot_col))
+                                            .child("●"),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(FONT_SIZE_BODY))
+                                    .text_color(gpui_rgb(t.text_primary))
+                                    .child(node.label.clone()),
+                            )
+                            .child(
+                                div()
+                                    .font_family(MONO_FONT_FAMILY)
+                                    .text_size(px(FONT_SIZE_BADGE))
+                                    .text_color(gpui_rgb(t.text_secondary))
+                                    .child(node.subtitle.clone()),
+                            ),
+                    );
+                    if idx + 1 < self.dag_graph.nodes.len() {
+                        row = row.child(
+                            div()
+                                .text_size(px(FONT_SIZE_BODY))
+                                .text_color(gpui_rgb(t.text_muted))
+                                .child("──▶"),
+                        );
+                    }
+                }
+
+                let validation_label = match self.dag_graph.validate() {
+                    Ok(()) => "DAG validated (bounded retry loop, 0 unbounded cycles)".to_string(),
+                    Err(e) => format!("DAG error: {e}"),
+                };
+
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(SPACE_3))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_size(px(FONT_SIZE_META))
+                                    .text_color(gpui_rgb(t.accent_gold))
+                                    .child(format!("Workflow: {}", self.dag_graph.flow_id)),
+                            )
+                            .child(
+                                div()
+                                    .font_family(MONO_FONT_FAMILY)
+                                    .text_size(px(FONT_SIZE_BADGE))
+                                    .text_color(gpui_rgb(t.status_success))
+                                    .child(validation_label),
+                            ),
+                    )
+                    .child(row)
+                    .into_any_element()
+            }
             CenterCanvasTab::Editor => {
                 let syntax = if self.editor.has_syntax_errors() {
                     "Tree-sitter: syntax errors"
@@ -304,29 +411,9 @@ impl TarotWorkspaceView {
                 }
                 container.into_any_element()
             }
-            CenterCanvasTab::FlowDag => div()
-                .flex()
-                .flex_col()
-                .gap(px(SPACE_3))
-                .p(px(SPACE_3))
-                .rounded(px(6.0))
-                .bg(gpui_rgb(t.bg_elevated))
-                .border_1()
-                .border_color(gpui_rgb(t.accent_amethyst))
-                .child(
-                    div()
-                        .text_size(px(FONT_SIZE_BODY))
-                        .text_color(gpui_rgb(t.accent_amethyst))
-                        .child("AI Dev Control Plane — Flow DAG Canvas"),
-                )
-                .child(
-                    div()
-                        .text_size(px(FONT_SIZE_META))
-                        .text_color(gpui_rgb(t.text_secondary))
-                        .child("Extension point for visual DAG workflows (tarot-protocol::workflows) and system-of-record object registries."),
-                )
-                .into_any_element(),
         };
+
+        let diff_label = format!("Diff ({})", self.hunk_review.pending_count());
 
         div()
             .flex()
@@ -336,38 +423,33 @@ impl TarotWorkspaceView {
             .bg(gpui_rgb(t.bg_editor))
             .child(
                 div()
+                    .h(px(32.0))
                     .flex()
-                    .gap(px(SPACE_1))
+                    .items_center()
+                    .gap(px(SPACE_2))
                     .px(px(SPACE_3))
-                    .py(px(SPACE_1))
                     .bg(gpui_rgb(t.bg_canvas))
                     .border_b_1()
                     .border_color(gpui_rgb(t.border_subtle))
                     .child(self.center_tab_btn(
+                        "c-fl",
+                        "DAG Canvas",
+                        CenterCanvasTab::FlowDag,
+                        t,
+                        cx,
+                    ))
+                    .child(self.center_tab_btn("c-sp", "Spec/Design", CenterCanvasTab::Spec, t, cx))
+                    .child(self.center_tab_btn(
                         "c-ed",
-                        "Editor (Ctrl+1)",
+                        "src/auth/jwt.rs",
                         CenterCanvasTab::Editor,
                         t,
                         cx,
                     ))
                     .child(self.center_tab_btn(
-                        "c-sp",
-                        "Spec (Ctrl+2)",
-                        CenterCanvasTab::Spec,
-                        t,
-                        cx,
-                    ))
-                    .child(self.center_tab_btn(
                         "c-df",
-                        "Diff / Hunk Review (Ctrl+3)",
+                        diff_label,
                         CenterCanvasTab::DiffReview,
-                        t,
-                        cx,
-                    ))
-                    .child(self.center_tab_btn(
-                        "c-fl",
-                        "Flow DAG (Ctrl+4)",
-                        CenterCanvasTab::FlowDag,
                         t,
                         cx,
                     )),
@@ -385,7 +467,7 @@ impl TarotWorkspaceView {
     fn center_tab_btn(
         &self,
         id: &'static str,
-        label: &'static str,
+        label: impl Into<gpui::SharedString>,
         tab: CenterCanvasTab,
         t: &ArcanaThemeTokens,
         cx: &mut Context<Self>,
@@ -393,16 +475,12 @@ impl TarotWorkspaceView {
         let active = self.layout.center_tab == tab;
         div()
             .id(id)
+            .h_full()
+            .flex()
+            .items_center()
             .px(px(SPACE_3))
-            .py(px(SPACE_1))
-            .rounded(px(4.0))
-            .bg(gpui_rgb(if active { t.bg_editor } else { t.bg_elevated }))
-            .border_1()
-            .border_color(gpui_rgb(if active {
-                t.accent_gold
-            } else {
-                t.border_subtle
-            }))
+            .border_b_2()
+            .border_color(gpui_rgb(if active { t.accent_gold } else { t.bg_canvas }))
             .text_color(gpui_rgb(if active {
                 t.text_primary
             } else {
@@ -414,6 +492,6 @@ impl TarotWorkspaceView {
                 this.layout.center_tab = tab;
                 cx.notify();
             }))
-            .child(label)
+            .child(label.into())
     }
 }

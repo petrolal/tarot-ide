@@ -4,7 +4,7 @@ use tarot_protocol::permissions::Effect;
 use crate::agent::{PolicyResolution, autocomplete_slash_commands};
 use crate::app::gpui_rgb;
 use crate::app::workspace_view::TarotWorkspaceView;
-use crate::layout::CenterCanvasTab;
+use crate::layout::{CenterCanvasTab, RightDockTab};
 use crate::theme::{
     ArcanaThemeTokens, FONT_SIZE_BADGE, FONT_SIZE_BODY, FONT_SIZE_META, MONO_FONT_FAMILY, SPACE_1,
     SPACE_2, SPACE_3,
@@ -17,13 +17,31 @@ impl TarotWorkspaceView {
         t: &ArcanaThemeTokens,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let (_errs, warns) = self.diagnostics.total_counts();
         let mut thread_items: Vec<gpui::AnyElement> = Vec::new();
+
+        if warns > 0 {
+            thread_items.push(
+                div()
+                    .px(px(SPACE_2))
+                    .py(px(SPACE_1))
+                    .rounded(px(4.0))
+                    .bg(gpui_rgb(t.bg_elevated))
+                    .border_1()
+                    .border_color(gpui_rgb(t.status_warning))
+                    .text_size(px(FONT_SIZE_BADGE))
+                    .text_color(gpui_rgb(t.status_warning))
+                    .child(format!("⚠ LSP: {warns} warning(s)"))
+                    .into_any_element(),
+            );
+        }
+
         if self.thread.messages.is_empty() && self.thread.policy_cards.is_empty() {
             thread_items.push(
                 div()
                     .text_size(px(FONT_SIZE_BODY))
                     .text_color(gpui_rgb(t.text_muted))
-                    .child("Agent Thread ready. Type below and press Enter.")
+                    .child("Agent Thread ready. Ask or /command below.")
                     .into_any_element(),
             );
         } else {
@@ -31,7 +49,7 @@ impl TarotWorkspaceView {
                 let mut card = div()
                     .p(px(SPACE_2))
                     .rounded(px(6.0))
-                    .bg(gpui_rgb(t.bg_editor))
+                    .bg(gpui_rgb(t.bg_elevated))
                     .border_1()
                     .border_color(gpui_rgb(t.border_subtle))
                     .flex()
@@ -50,7 +68,7 @@ impl TarotWorkspaceView {
                     let preview = if expanded {
                         thought.clone()
                     } else {
-                        "Thought (click to expand)".to_string()
+                        "> Thought (click to expand)".to_string()
                     };
                     card = card.child(
                         div()
@@ -60,7 +78,7 @@ impl TarotWorkspaceView {
                             .border_l_2()
                             .border_color(gpui_rgb(t.accent_amethyst))
                             .text_size(px(FONT_SIZE_META))
-                            .text_color(gpui_rgb(t.text_secondary))
+                            .text_color(gpui_rgb(t.accent_amethyst))
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.thread.toggle_thought(&msg_id);
@@ -87,7 +105,7 @@ impl TarotWorkspaceView {
                                 tool.output.as_deref().unwrap_or("")
                             )
                         } else {
-                            format!("⚙ {} [{:?}]", tool.name, tool.status)
+                            format!("✓ {} [{:?}]", tool.name, tool.status)
                         };
                         card = card.child(
                             div()
@@ -95,10 +113,10 @@ impl TarotWorkspaceView {
                                 .px(px(SPACE_2))
                                 .py(px(SPACE_1))
                                 .rounded(px(4.0))
-                                .bg(gpui_rgb(t.bg_elevated))
+                                .bg(gpui_rgb(t.bg_editor))
                                 .font_family(MONO_FONT_FAMILY)
                                 .text_size(px(FONT_SIZE_BADGE))
-                                .text_color(gpui_rgb(t.text_secondary))
+                                .text_color(gpui_rgb(t.status_success))
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.thread.toggle_tool(&key_click);
@@ -124,7 +142,8 @@ impl TarotWorkspaceView {
                             .px(px(SPACE_2))
                             .py(px(2.0))
                             .rounded(px(4.0))
-                            .bg(gpui_rgb(t.status_danger))
+                            .border_1()
+                            .border_color(gpui_rgb(t.border_strong))
                             .text_size(px(FONT_SIZE_BADGE))
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -146,7 +165,7 @@ impl TarotWorkspaceView {
                                 this.layout.center_tab = CenterCanvasTab::DiffReview;
                                 cx.notify();
                             }))
-                            .child("Diff"),
+                            .child("Inspect Diff"),
                     );
                 if !is_deny && p.resolution == PolicyResolution::Pending {
                     actions = actions.child(
@@ -155,7 +174,7 @@ impl TarotWorkspaceView {
                             .px(px(SPACE_2))
                             .py(px(2.0))
                             .rounded(px(4.0))
-                            .bg(gpui_rgb(t.status_success))
+                            .bg(gpui_rgb(t.accent_gold))
                             .text_color(gpui_rgb(t.bg_canvas))
                             .text_size(px(FONT_SIZE_BADGE))
                             .cursor_pointer()
@@ -163,19 +182,19 @@ impl TarotWorkspaceView {
                                 this.thread.resolve_policy_card(&card_id_allow, true);
                                 cx.notify();
                             }))
-                            .child("Allow Once"),
+                            .child("Allow"),
                     );
                 }
                 thread_items.push(
                     div()
                         .p(px(SPACE_2))
                         .rounded(px(6.0))
-                        .bg(gpui_rgb(t.bg_editor))
+                        .bg(gpui_rgb(t.bg_elevated))
                         .border_1()
                         .border_color(gpui_rgb(if is_deny {
                             t.status_danger
                         } else {
-                            t.status_warning
+                            t.accent_gold
                         }))
                         .flex()
                         .flex_col()
@@ -185,8 +204,8 @@ impl TarotWorkspaceView {
                                 .text_size(px(FONT_SIZE_BADGE))
                                 .text_color(gpui_rgb(t.text_primary))
                                 .child(format!(
-                                    "policyEngine [{:?}] {:?} -> {} ({:?})",
-                                    p.effect, p.capability, p.target, p.resolution
+                                    "Policy: {:?} — {:?} ({})",
+                                    p.effect, p.capability, p.target
                                 )),
                         )
                         .child(actions)
@@ -230,13 +249,13 @@ impl TarotWorkspaceView {
             .h_full()
             .flex()
             .flex_col()
-            .bg(gpui_rgb(t.bg_elevated))
+            .bg(gpui_rgb(t.bg_canvas))
             .border_l_1()
             .border_color(gpui_rgb(t.border_subtle))
             .child(
                 div()
+                    .h(px(32.0))
                     .px(px(SPACE_3))
-                    .py(px(SPACE_2))
                     .border_b_1()
                     .border_color(gpui_rgb(t.border_subtle))
                     .flex()
@@ -244,15 +263,34 @@ impl TarotWorkspaceView {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(FONT_SIZE_META))
-                            .text_color(gpui_rgb(t.accent_gold))
-                            .child("Agent Thread"),
+                            .flex()
+                            .gap(px(SPACE_2))
+                            .child(self.right_tab_btn(
+                                "rd-agent",
+                                "Agent",
+                                RightDockTab::Agent,
+                                t,
+                                cx,
+                            ))
+                            .child(self.right_tab_btn(
+                                "rd-runlog",
+                                "Run Log",
+                                RightDockTab::RunLog,
+                                t,
+                                cx,
+                            )),
                     )
                     .child(
                         div()
+                            .id("rd-collapse")
                             .text_size(px(FONT_SIZE_BADGE))
-                            .text_color(gpui_rgb(t.text_secondary))
-                            .child(self.thread.active_agent_id.clone()),
+                            .text_color(gpui_rgb(t.text_muted))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.layout.toggle_right_dock();
+                                cx.notify();
+                            }))
+                            .child("»"),
                     ),
             )
             .child(
@@ -271,6 +309,7 @@ impl TarotWorkspaceView {
                     .p(px(SPACE_2))
                     .border_t_1()
                     .border_color(gpui_rgb(t.border_subtle))
+                    .bg(gpui_rgb(t.bg_elevated))
                     .flex()
                     .flex_col()
                     .gap(px(SPACE_1))
@@ -290,7 +329,7 @@ impl TarotWorkspaceView {
                                 t.text_primary
                             }))
                             .child(if self.composer.text.is_empty() {
-                                "Prompt (#spec #diff #url:https://...) or /review...".to_string()
+                                "Ask or /command...".to_string()
                             } else {
                                 self.composer.text.clone()
                             }),
@@ -298,54 +337,89 @@ impl TarotWorkspaceView {
                     .child(
                         div()
                             .flex()
-                            .flex_wrap()
-                            .gap(px(SPACE_1))
+                            .items_center()
+                            .justify_between()
                             .child(
                                 div()
-                                    .id("sel-agent")
-                                    .px(px(SPACE_2))
-                                    .py(px(2.0))
-                                    .rounded(px(4.0))
-                                    .bg(gpui_rgb(t.bg_editor))
-                                    .text_size(px(FONT_SIZE_BADGE))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.thread.cycle_agent();
-                                        cx.notify();
-                                    }))
-                                    .child(self.thread.active_agent_id.clone()),
+                                    .flex()
+                                    .gap(px(SPACE_1))
+                                    .child(
+                                        div()
+                                            .id("sel-agent")
+                                            .px(px(SPACE_2))
+                                            .py(px(2.0))
+                                            .rounded(px(4.0))
+                                            .bg(gpui_rgb(t.bg_editor))
+                                            .text_size(px(FONT_SIZE_BADGE))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.thread.cycle_agent();
+                                                cx.notify();
+                                            }))
+                                            .child(self.thread.active_agent_id.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("sel-mode")
+                                            .px(px(SPACE_2))
+                                            .py(px(2.0))
+                                            .rounded(px(4.0))
+                                            .bg(gpui_rgb(t.bg_editor))
+                                            .text_size(px(FONT_SIZE_BADGE))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.thread.cycle_mode();
+                                                cx.notify();
+                                            }))
+                                            .child(format!("{:?}", self.thread.mode)),
+                                    ),
                             )
                             .child(
                                 div()
-                                    .id("sel-mode")
+                                    .id("composer-send")
                                     .px(px(SPACE_2))
                                     .py(px(2.0))
                                     .rounded(px(4.0))
-                                    .bg(gpui_rgb(t.bg_editor))
+                                    .bg(gpui_rgb(t.accent_gold))
+                                    .text_color(gpui_rgb(t.bg_canvas))
                                     .text_size(px(FONT_SIZE_BADGE))
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        this.thread.cycle_mode();
+                                        this.submit_composer();
                                         cx.notify();
                                     }))
-                                    .child(format!("{:?}", self.thread.mode)),
-                            )
-                            .child(
-                                div()
-                                    .id("sel-autonomy")
-                                    .px(px(SPACE_2))
-                                    .py(px(2.0))
-                                    .rounded(px(4.0))
-                                    .bg(gpui_rgb(t.bg_editor))
-                                    .text_size(px(FONT_SIZE_BADGE))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.thread.cycle_autonomy();
-                                        cx.notify();
-                                    }))
-                                    .child(format!("{:?}", self.thread.autonomy)),
+                                    .child("Send ↵"),
                             ),
                     ),
             )
+    }
+
+    fn right_tab_btn(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        tab: RightDockTab,
+        t: &ArcanaThemeTokens,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let active = self.layout.right_dock_tab == tab;
+        div()
+            .id(id)
+            .px(px(SPACE_2))
+            .py(px(2.0))
+            .rounded(px(4.0))
+            .bg(gpui_rgb(if active { t.bg_elevated } else { t.bg_canvas }))
+            .text_color(gpui_rgb(if active {
+                t.text_primary
+            } else {
+                t.text_secondary
+            }))
+            .text_size(px(FONT_SIZE_BADGE))
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.layout.right_dock_tab = tab;
+                cx.notify();
+            }))
+            .child(label)
     }
 }

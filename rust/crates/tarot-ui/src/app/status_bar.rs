@@ -10,8 +10,8 @@ impl TarotWorkspaceView {
         let (done, total) = self.canvas.progress_counts();
         let (errors, warnings) = self.diagnostics.total_counts();
         let theme_label = match self.theme_mode {
-            ThemeMode::ArcanaDark => "Arcana Dark",
-            ThemeMode::ArcanaLight => "Arcana Light",
+            ThemeMode::ArcanaDark => "Tarot Arcana Dark",
+            ThemeMode::ArcanaLight => "Tarot Arcana Light",
         };
 
         div()
@@ -35,13 +35,11 @@ impl TarotWorkspaceView {
                             .text_color(gpui_rgb(t.status_success))
                             .child("● Ready"),
                     )
-                    .child(div().child(self.status_banner.clone())),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(SPACE_3))
+                    .child(div().child(theme_label))
+                    .child(div().text_color(gpui_rgb(t.accent_gold)).child(format!(
+                        "Wave {} ({done}/{total})",
+                        self.canvas.current_wave_number()
+                    )))
                     .child(
                         div()
                             .text_color(gpui_rgb(if errors > 0 {
@@ -49,19 +47,25 @@ impl TarotWorkspaceView {
                             } else {
                                 t.text_secondary
                             }))
-                            .child(format!("E:{errors} W:{warnings}")),
+                            .child(format!("{errors} errors")),
                     )
-                    .child(div().text_color(gpui_rgb(t.accent_gold)).child(format!(
-                        "Wave {}: {done}/{total}",
-                        self.canvas.current_wave_number()
-                    )))
                     .child(
                         div()
-                            .px(px(SPACE_2))
-                            .rounded(px(3.0))
-                            .bg(gpui_rgb(t.bg_elevated))
-                            .child(theme_label),
+                            .text_color(gpui_rgb(if warnings > 0 {
+                                t.status_warning
+                            } else {
+                                t.text_secondary
+                            }))
+                            .child(format!("{warnings} warn")),
                     ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(SPACE_2))
+                    .text_color(gpui_rgb(t.text_muted))
+                    .child("gpui · 60fps"),
             )
     }
 }

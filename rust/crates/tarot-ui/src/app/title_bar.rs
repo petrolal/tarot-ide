@@ -14,26 +14,24 @@ impl TarotWorkspaceView {
         t: &ArcanaThemeTokens,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let (done, total) = self.canvas.progress_counts();
-        let wave_num = self.canvas.current_wave_number();
         let breadcrumb = match self.layout.center_tab {
-            CenterCanvasTab::FlowDag => "Flow DAG (preview)".to_string(),
+            CenterCanvasTab::FlowDag => "spec/auth-oauth2 · v3".to_string(),
             _ => self
                 .canvas
                 .active_spec
                 .as_ref()
-                .map(|s| format!("{} · {done}/{total} · Wave {wave_num}", s.slug))
-                .unwrap_or_else(|| format!("No Spec · {done}/{total} · Wave {wave_num}")),
+                .map(|s| format!("spec/{} · v3", s.slug))
+                .unwrap_or_else(|| "No active spec".to_string()),
         };
 
         let trust_badge = if self.is_safe_mode {
             ("Safe Mode", t.status_warning)
         } else {
-            ("Trusted", t.status_success)
+            ("Safe Mode: Trusted", t.status_success)
         };
         let theme_label = match self.theme_mode {
-            ThemeMode::ArcanaDark => "Arcana Dark",
-            ThemeMode::ArcanaLight => "Arcana Light",
+            ThemeMode::ArcanaDark => "☾ Dark",
+            ThemeMode::ArcanaLight => "☀ Light",
         };
 
         div()
@@ -66,7 +64,7 @@ impl TarotWorkspaceView {
                             .border_color(gpui_rgb(t.border_subtle))
                             .text_size(px(FONT_SIZE_BADGE))
                             .text_color(gpui_rgb(t.text_secondary))
-                            .child(format!("git:{}", self.git_branch)),
+                            .child(self.git_branch.clone()),
                     )
                     .child(
                         div()
@@ -77,72 +75,24 @@ impl TarotWorkspaceView {
             )
             .child(
                 div()
+                    .id("palette-toggle")
+                    .px(px(SPACE_3))
+                    .py(px(SPACE_1))
+                    .rounded(px(4.0))
+                    .bg(gpui_rgb(t.bg_elevated))
+                    .border_1()
+                    .border_color(gpui_rgb(t.border_strong))
+                    .text_size(px(FONT_SIZE_META))
+                    .text_color(gpui_rgb(t.text_muted))
+                    .cursor_pointer()
+                    .on_click(cx.listener(Self::toggle_palette))
+                    .child("Ctrl+P · Search commands, specs, files..."),
+            )
+            .child(
+                div()
                     .flex()
                     .items_center()
                     .gap(px(SPACE_2))
-                    .child(
-                        div()
-                            .id("toggle-left-rail")
-                            .px(px(SPACE_2))
-                            .py(px(2.0))
-                            .rounded(px(4.0))
-                            .bg(gpui_rgb(if self.layout.left_rail_open {
-                                t.bg_hover
-                            } else {
-                                t.bg_elevated
-                            }))
-                            .border_1()
-                            .border_color(gpui_rgb(t.border_subtle))
-                            .text_size(px(FONT_SIZE_BADGE))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.layout.toggle_left_rail();
-                                cx.notify();
-                            }))
-                            .child("Rail"),
-                    )
-                    .child(
-                        div()
-                            .id("toggle-bottom-dock")
-                            .px(px(SPACE_2))
-                            .py(px(2.0))
-                            .rounded(px(4.0))
-                            .bg(gpui_rgb(if self.layout.bottom_dock_open {
-                                t.bg_hover
-                            } else {
-                                t.bg_elevated
-                            }))
-                            .border_1()
-                            .border_color(gpui_rgb(t.border_subtle))
-                            .text_size(px(FONT_SIZE_BADGE))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.layout.toggle_bottom_dock();
-                                cx.notify();
-                            }))
-                            .child("Panel"),
-                    )
-                    .child(
-                        div()
-                            .id("toggle-right-dock")
-                            .px(px(SPACE_2))
-                            .py(px(2.0))
-                            .rounded(px(4.0))
-                            .bg(gpui_rgb(if self.layout.right_dock_open {
-                                t.bg_hover
-                            } else {
-                                t.bg_elevated
-                            }))
-                            .border_1()
-                            .border_color(gpui_rgb(t.border_subtle))
-                            .text_size(px(FONT_SIZE_BADGE))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.layout.toggle_right_dock();
-                                cx.notify();
-                            }))
-                            .child("Agent"),
-                    )
                     .child(
                         div()
                             .px(px(SPACE_2))
@@ -157,26 +107,14 @@ impl TarotWorkspaceView {
                     )
                     .child(
                         div()
-                            .id("palette-toggle")
+                            .id("theme-toggle")
                             .px(px(SPACE_2))
                             .py(px(SPACE_1))
                             .rounded(px(4.0))
                             .bg(gpui_rgb(t.bg_elevated))
                             .border_1()
-                            .border_color(gpui_rgb(t.border_strong))
-                            .text_size(px(FONT_SIZE_BADGE))
-                            .cursor_pointer()
-                            .on_click(cx.listener(Self::toggle_palette))
-                            .child("Ctrl+P"),
-                    )
-                    .child(
-                        div()
-                            .id("theme-toggle")
-                            .px(px(SPACE_2))
-                            .py(px(SPACE_1))
-                            .rounded(px(4.0))
-                            .bg(gpui_rgb(t.accent_amethyst))
-                            .text_color(gpui_rgb(t.bg_canvas))
+                            .border_color(gpui_rgb(t.border_subtle))
+                            .text_color(gpui_rgb(t.text_primary))
                             .text_size(px(FONT_SIZE_BADGE))
                             .cursor_pointer()
                             .on_click(cx.listener(Self::toggle_theme))

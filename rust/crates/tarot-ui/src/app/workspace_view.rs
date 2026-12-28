@@ -1,6 +1,6 @@
 use gpui::{
-    App, Context, FocusHandle, Focusable, IntoElement, KeyDownEvent, Render, Window, WindowBounds,
-    WindowOptions, div, prelude::*, px,
+    App, Context, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Render, Window, WindowBounds, WindowOptions, div, prelude::*, px,
 };
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -10,10 +10,10 @@ use crate::app::command_palette::{BUILTIN_COMMANDS, filter_commands};
 use crate::app::gpui_rgb;
 use crate::canvas::{
     EditorBuffer, GateEnforcement, GutterKind, HunkResolution, HunkReviewStage, StagedFileReview,
-    StagedHunk,
+    StagedHunk, WorkflowDagState,
 };
 use crate::layout::ZedLayoutState;
-use crate::layout::zed_layout::{BottomDockTab, CenterCanvasTab};
+use crate::layout::zed_layout::{ActiveSplitter, BottomDockTab, CenterCanvasTab};
 use crate::policy::is_safe_mode_from_env;
 use crate::services::{
     LspDiagnosticsStore, ServiceSupervisorViewState, TerminalBuffer, run_pty_oneshot,
@@ -36,6 +36,7 @@ pub struct TarotWorkspaceView {
     pub is_safe_mode: bool,
     pub focused_editor_line: Option<usize>,
     pub canvas: SpecCanvasState,
+    pub dag_graph: WorkflowDagState,
     pub thread: AgentThreadState,
     pub composer: ComposerState,
     pub hunk_review: HunkReviewStage,
@@ -127,6 +128,7 @@ impl TarotWorkspaceView {
             is_safe_mode: is_safe_mode_from_env(),
             focused_editor_line: None,
             canvas,
+            dag_graph: WorkflowDagState::default_spec_to_pr(),
             thread,
             composer: ComposerState::default(),
             hunk_review,
@@ -263,7 +265,7 @@ impl TarotWorkspaceView {
         cx.notify();
     }
 
-    fn submit_composer(&mut self) {
+    pub(crate) fn submit_composer(&mut self) {
         let raw = self.composer.text.trim().to_string();
         if raw.is_empty() {
             return;
@@ -370,7 +372,7 @@ impl TarotWorkspaceView {
         if ctrl {
             match key {
                 "1" => {
-                    self.layout.center_tab = CenterCanvasTab::Editor;
+                    self.layout.center_tab = CenterCanvasTab::FlowDag;
                     cx.notify();
                     return;
                 }
@@ -380,12 +382,12 @@ impl TarotWorkspaceView {
                     return;
                 }
                 "3" => {
-                    self.layout.center_tab = CenterCanvasTab::DiffReview;
+                    self.layout.center_tab = CenterCanvasTab::Editor;
                     cx.notify();
                     return;
                 }
                 "4" => {
-                    self.layout.center_tab = CenterCanvasTab::FlowDag;
+                    self.layout.center_tab = CenterCanvasTab::DiffReview;
                     cx.notify();
                     return;
                 }
@@ -464,6 +466,7 @@ impl Render for TarotWorkspaceView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = ArcanaThemeTokens::for_mode(self.theme_mode);
         let viewport_width = f32::from(window.viewport_size().width).max(360.0);
+        let viewport_height = f32::from(window.viewport_size().height).max(320.0);
         let geom = self.layout.compute_geometry(viewport_width);
 
         let mut center_col = div()
@@ -474,22 +477,96 @@ impl Render for TarotWorkspaceView {
             .child(self.render_center_canvas(&t, cx));
 
         if geom.show_bottom_dock {
-            center_col = center_col.child(self.render_bottom_dock(&t, cx));
+            center_col = center_col
+                .child(
+                    div()
+                        .id("bottom-splitter")
+                        .h(px(4.0))
+                        .w_full()
+                        .cursor_row_resize()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _ev: &MouseDownEvent, _win, cx| {
+                                this.layout.active_splitter = Some(ActiveSplitter::BottomDock);
+                                cx.notify();
+                            }),
+                        ),
+                )
+                .child(self.render_bottom_dock(geom.bottom_dock_height, &t, cx));
         }
 
         let mut body_row = div().flex().flex_1().size_full();
         if geom.show_left_rail {
-            body_row = body_row.child(self.render_left_rail(&t, cx));
+            body_row = body_row
+                .child(self.render_left_rail(geom.left_rail_width, &t, cx))
+                .child(
+                    div()
+                        .id("left-splitter")
+                        .w(px(4.0))
+                        .h_full()
+                        .cursor_col_resize()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _ev: &MouseDownEvent, _win, cx| {
+                                this.layout.active_splitter = Some(ActiveSplitter::LeftRail);
+                                cx.notify();
+                            }),
+                        ),
+                );
         }
         body_row = body_row.child(center_col);
         if geom.show_right_dock {
-            body_row = body_row.child(self.render_right_dock(geom.right_dock_width, &t, cx));
+            body_row = body_row
+                .child(
+                    div()
+                        .id("right-splitter")
+                        .w(px(4.0))
+                        .h_full()
+                        .cursor_col_resize()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _ev: &MouseDownEvent, _win, cx| {
+                                this.layout.active_splitter = Some(ActiveSplitter::RightDock);
+                                cx.notify();
+                            }),
+                        ),
+                )
+                .child(self.render_right_dock(geom.right_dock_width, &t, cx));
         }
 
         let mut root = div()
             .id("tarot-root")
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_key_down))
+            .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _win, cx| {
+                match this.layout.active_splitter {
+                    Some(ActiveSplitter::LeftRail) => {
+                        this.layout
+                            .resize_left_rail(f32::from(ev.position.x), viewport_width);
+                        cx.notify();
+                    }
+                    Some(ActiveSplitter::RightDock) => {
+                        this.layout
+                            .resize_right_dock(f32::from(ev.position.x), viewport_width);
+                        cx.notify();
+                    }
+                    Some(ActiveSplitter::BottomDock) => {
+                        this.layout
+                            .resize_bottom_dock(f32::from(ev.position.y), viewport_height);
+                        cx.notify();
+                    }
+                    None => {}
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _ev: &MouseUpEvent, _win, cx| {
+                    if this.layout.active_splitter.is_some() {
+                        this.layout.active_splitter = None;
+                        cx.notify();
+                    }
+                }),
+            )
             .flex()
             .flex_col()
             .size_full()

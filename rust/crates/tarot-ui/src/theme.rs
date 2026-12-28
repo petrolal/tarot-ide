@@ -170,4 +170,35 @@ mod tests {
         assert_eq!(SPACE_4, 16.0);
         assert_eq!(SPACE_6, 24.0);
     }
+
+    fn srgb_channel_linear(c: u8) -> f64 {
+        let s = c as f64 / 255.0;
+        if s <= 0.03928 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    }
+
+    fn relative_luminance(c: RgbColor) -> f64 {
+        0.2126 * srgb_channel_linear(c.r)
+            + 0.7152 * srgb_channel_linear(c.g)
+            + 0.0722 * srgb_channel_linear(c.b)
+    }
+
+    fn contrast_ratio(a: RgbColor, b: RgbColor) -> f64 {
+        let la = relative_luminance(a);
+        let lb = relative_luminance(b);
+        let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    #[test]
+    fn wcag_aa_contrast_on_canvas_and_editor() {
+        for tokens in [ArcanaThemeTokens::dark(), ArcanaThemeTokens::light()] {
+            assert!(contrast_ratio(tokens.text_primary, tokens.bg_canvas) >= 4.5);
+            assert!(contrast_ratio(tokens.text_primary, tokens.bg_editor) >= 4.5);
+            assert!(contrast_ratio(tokens.text_primary, tokens.bg_elevated) >= 4.5);
+        }
+    }
 }

@@ -3,7 +3,6 @@ use tarot_protocol::permissions::{Capability, Effect};
 
 use crate::app::gpui_rgb;
 use crate::app::workspace_view::TarotWorkspaceView;
-use crate::layout::BOTTOM_DOCK_HEIGHT;
 use crate::layout::zed_layout::BottomDockTab;
 use crate::theme::{
     ArcanaThemeTokens, FONT_SIZE_BADGE, FONT_SIZE_CODE, FONT_SIZE_META, MONO_FONT_FAMILY, SPACE_1,
@@ -13,6 +12,7 @@ use crate::theme::{
 impl TarotWorkspaceView {
     pub(crate) fn render_bottom_dock(
         &self,
+        height: f32,
         t: &ArcanaThemeTokens,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -177,42 +177,61 @@ impl TarotWorkspaceView {
         };
 
         div()
-            .h(px(BOTTOM_DOCK_HEIGHT))
+            .h(px(height))
             .flex()
             .flex_col()
-            .bg(gpui_rgb(t.bg_elevated))
+            .bg(gpui_rgb(t.bg_editor))
             .border_t_1()
             .border_color(gpui_rgb(t.border_subtle))
             .child(
                 div()
+                    .h(px(32.0))
                     .flex()
                     .items_center()
-                    .gap(px(SPACE_2))
+                    .justify_between()
                     .px(px(SPACE_3))
-                    .py(px(SPACE_1))
+                    .bg(gpui_rgb(t.bg_canvas))
                     .border_b_1()
                     .border_color(gpui_rgb(t.border_subtle))
-                    .child(self.bottom_tab_btn(
-                        "b-term",
-                        "Terminal",
-                        BottomDockTab::Terminal,
-                        t,
-                        cx,
-                    ))
-                    .child(self.bottom_tab_btn(
-                        "b-ver",
-                        "Verification",
-                        BottomDockTab::Verification,
-                        t,
-                        cx,
-                    ))
-                    .child(self.bottom_tab_btn(
-                        "b-mcp",
-                        "MCP & Logs",
-                        BottomDockTab::McpLogs,
-                        t,
-                        cx,
-                    )),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(SPACE_2))
+                            .child(self.bottom_tab_btn(
+                                "b-term",
+                                "Terminal",
+                                BottomDockTab::Terminal,
+                                t,
+                                cx,
+                            ))
+                            .child(self.bottom_tab_btn(
+                                "b-ver",
+                                "Verification / Tests",
+                                BottomDockTab::Verification,
+                                t,
+                                cx,
+                            ))
+                            .child(self.bottom_tab_btn(
+                                "b-mcp",
+                                "MCP & Logs",
+                                BottomDockTab::McpLogs,
+                                t,
+                                cx,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .id("bd-collapse")
+                            .text_size(px(FONT_SIZE_BADGE))
+                            .text_color(gpui_rgb(t.text_muted))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.layout.toggle_bottom_dock();
+                                cx.notify();
+                            }))
+                            .child("⌄"),
+                    ),
             )
             .child(
                 div()

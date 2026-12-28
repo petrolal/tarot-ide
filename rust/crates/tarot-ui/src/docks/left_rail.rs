@@ -2,8 +2,7 @@ use gpui::{Context, IntoElement, div, prelude::*, px};
 
 use crate::app::gpui_rgb;
 use crate::app::workspace_view::TarotWorkspaceView;
-use crate::layout::zed_layout::LeftRailTab;
-use crate::layout::{CenterCanvasTab, LEFT_RAIL_WIDTH};
+use crate::layout::{CenterCanvasTab, LeftRailTab};
 use crate::theme::{
     ArcanaThemeTokens, FONT_SIZE_BADGE, FONT_SIZE_BODY, FONT_SIZE_META, MONO_FONT_FAMILY, SPACE_1,
     SPACE_2,
@@ -12,17 +11,21 @@ use crate::theme::{
 impl TarotWorkspaceView {
     pub(crate) fn render_left_rail(
         &self,
+        width: f32,
         t: &ArcanaThemeTokens,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let body: gpui::AnyElement = match self.layout.left_rail_tab {
             LeftRailTab::Files => {
-                let items: Vec<_> = self
-                    .workspace_files
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, f)| {
-                        let file_name = f.clone();
+                let mut col = div().flex().flex_col().gap(px(SPACE_1)).child(
+                    div()
+                        .text_size(px(FONT_SIZE_BADGE))
+                        .text_color(gpui_rgb(t.text_muted))
+                        .child("src/"),
+                );
+                for (idx, f) in self.workspace_files.iter().enumerate() {
+                    let file_name = f.clone();
+                    col = col.child(
                         div()
                             .id(gpui::SharedString::from(format!("rail-file-{idx}")))
                             .px(px(SPACE_2))
@@ -35,18 +38,18 @@ impl TarotWorkspaceView {
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.open_workspace_file(&file_name, cx);
                             }))
-                            .child(f.clone())
-                    })
-                    .collect();
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(SPACE_1))
-                    .children(items)
-                    .into_any_element()
+                            .child(f.clone()),
+                    );
+                }
+                col.into_any_element()
             }
             LeftRailTab::Specs => {
-                let mut col = div().flex().flex_col().gap(px(SPACE_2));
+                let mut col = div().flex().flex_col().gap(px(SPACE_2)).child(
+                    div()
+                        .text_size(px(FONT_SIZE_BADGE))
+                        .text_color(gpui_rgb(t.text_muted))
+                        .child(".tarot/specs/"),
+                );
                 if let Some(ref spec) = self.canvas.active_spec {
                     col = col.child(
                         div()
@@ -85,6 +88,7 @@ impl TarotWorkspaceView {
                                 .py(px(SPACE_1))
                                 .rounded(px(4.0))
                                 .bg(gpui_rgb(t.bg_editor))
+                                .font_family(MONO_FONT_FAMILY)
                                 .text_size(px(FONT_SIZE_META))
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -110,6 +114,13 @@ impl TarotWorkspaceView {
                 .gap(px(SPACE_2))
                 .child(
                     div()
+                        .text_size(px(FONT_SIZE_BADGE))
+                        .text_color(gpui_rgb(t.text_muted))
+                        .child(".tarot/flows/"),
+                )
+                .child(
+                    div()
+                        .id("open-flow-canvas")
                         .p(px(SPACE_2))
                         .rounded(px(6.0))
                         .bg(gpui_rgb(t.bg_editor))
@@ -118,43 +129,34 @@ impl TarotWorkspaceView {
                         .flex()
                         .flex_col()
                         .gap(px(SPACE_1))
-                        .child(
-                            div()
-                                .text_size(px(FONT_SIZE_BODY))
-                                .text_color(gpui_rgb(t.accent_amethyst))
-                                .child("DAG Workflows (Control Plane)"),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(FONT_SIZE_BADGE))
-                                .text_color(gpui_rgb(t.text_secondary))
-                                .child("Plug-in target for workflow-dag & object-registry"),
-                        ),
-                )
-                .child(
-                    div()
-                        .id("open-flow-canvas")
-                        .px(px(SPACE_2))
-                        .py(px(SPACE_1))
-                        .rounded(px(4.0))
-                        .bg(gpui_rgb(t.bg_hover))
-                        .text_size(px(FONT_SIZE_META))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.layout.center_tab = CenterCanvasTab::FlowDag;
                             cx.notify();
                         }))
-                        .child("Open Flow DAG Canvas ->"),
+                        .child(
+                            div()
+                                .font_family(MONO_FONT_FAMILY)
+                                .text_size(px(FONT_SIZE_META))
+                                .text_color(gpui_rgb(t.accent_amethyst))
+                                .child(self.dag_graph.flow_id.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(FONT_SIZE_BADGE))
+                                .text_color(gpui_rgb(t.text_secondary))
+                                .child(format!("{} typed nodes", self.dag_graph.nodes.len())),
+                        ),
                 )
                 .into_any_element(),
         };
 
         div()
-            .w(px(LEFT_RAIL_WIDTH))
+            .w(px(width))
             .h_full()
             .flex()
             .flex_col()
-            .bg(gpui_rgb(t.bg_elevated))
+            .bg(gpui_rgb(t.bg_canvas))
             .border_r_1()
             .border_color(gpui_rgb(t.border_subtle))
             .child(
@@ -193,13 +195,15 @@ impl TarotWorkspaceView {
             .px(px(SPACE_2))
             .py(px(SPACE_1))
             .rounded(px(4.0))
-            .bg(gpui_rgb(if active {
-                t.accent_amethyst
+            .bg(gpui_rgb(if active { t.bg_elevated } else { t.bg_canvas }))
+            .border_1()
+            .border_color(gpui_rgb(if active {
+                t.accent_gold
             } else {
-                t.bg_editor
+                t.border_subtle
             }))
             .text_color(gpui_rgb(if active {
-                t.bg_canvas
+                t.text_primary
             } else {
                 t.text_secondary
             }))
