@@ -11,7 +11,7 @@
 
 ## Phase 2: Independent `gpui` Editor Shell (`tarot-ui`)
 
-- [ ] 2.1 Stand up `tarot-ui` on `gpui` with Tarot Arcana Dark/Light theme tokens, multi-pane layout, and command palette.
+- [x] 2.1 Stand up `tarot-ui` on `gpui` with Tarot Arcana Dark/Light theme tokens, multi-pane layout, and command palette.
 - [ ] 2.2 Integrate rope text buffer, incremental Tree-sitter syntax highlighting, and git diff gutters.
 - [ ] 2.3 Implement native LSP client (`lsp-types`) with inline diagnostics, hover, go-to-definition, and `diagnostics/updated` events to `tarot-daemon`.
 - [ ] 2.4 Embed native terminal emulator via `portable-pty` with output capture for `#terminal` context attachment.

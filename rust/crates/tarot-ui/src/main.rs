@@ -3,6 +3,7 @@ pub mod command_palette;
 pub mod composer;
 pub mod daemon_client;
 pub mod editor_buffer;
+pub mod gpui_app;
 pub mod hunk_review;
 pub mod layout;
 pub mod lsp_client;
@@ -24,6 +25,7 @@ fn main() {
         .find(|w| w[0] == "--workspace")
         .map(|w| PathBuf::from(&w[1]))
         .unwrap_or_else(|| PathBuf::from("."));
+    let headless = args.iter().any(|a| a == "--headless");
 
     let theme = ArcanaThemeTokens::for_mode(ThemeMode::ArcanaDark);
     let layout = LayoutNode::default_agentic_workspace();
@@ -35,26 +37,24 @@ fn main() {
         .unwrap_or_else(SpecCanvasState::empty);
     let thread = AgentThreadState::default();
 
-    println!(
-        "Tarot IDE (Rust) — theme={:?} panes={} primary=#{:02X}{:02X}{:02X} agent={}",
-        theme.mode,
-        layout.count_panes(),
-        theme.primary.r,
-        theme.primary.g,
-        theme.primary.b,
-        thread.active_agent_id,
-    );
-    if let Some(ref spec) = canvas.active_spec {
+    if headless {
         println!(
-            "Active Spec: {} ({}/{} tasks, {} wave(s))",
-            spec.slug,
-            spec.task_summary.done,
-            spec.task_summary.total,
-            canvas.waves.len()
+            "Tarot IDE (Rust) — theme={:?} panes={} primary=#{:02X}{:02X}{:02X} agent={}",
+            theme.mode,
+            layout.count_panes(),
+            theme.primary.r,
+            theme.primary.g,
+            theme.primary.b,
+            thread.active_agent_id,
         );
-    } else {
-        println!("No active .tarot/specs/ found in {}", workspace.display());
+        return;
     }
+
+    let editor = crate::editor_buffer::EditorBuffer::from_rust_source(
+        "// Tarot IDE (Rust + gpui)\nfn main() {\n    println!(\"Hello, Arcana!\");\n}\n",
+    )
+    .expect("valid sample buffer");
+    gpui_app::launch_gpui_app(canvas, thread, editor, String::new());
 }
 
 #[cfg(test)]
